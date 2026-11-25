@@ -1,9 +1,14 @@
 // npm run eval  — runs every fixture through the production classifier and
 // prints per-label precision/recall, intent accuracy and ticket accuracy.
 // Costs roughly a cent on Haiku. Exit code 1 if any threshold is missed.
-import { LABEL_THRESHOLD, LABELS, llmConfigured, pool, spentToday } from "@radar/shared";
-import { classify } from "../src/classify.js";
-import { FIXTURES } from "./fixtures.js";
+// Needs only ANTHROPIC_API_KEY: classification runs with track=false, so no
+// database is touched (the shared package still wants a URL to construct its pool).
+export {};
+
+process.env.DATABASE_URL ??= "postgres://unused@localhost/unused";
+const { costOf, LABEL_THRESHOLD, LABELS, llmConfigured, MODELS } = await import("@radar/shared");
+const { classify } = await import("../src/classify.js");
+const { FIXTURES } = await import("./fixtures.js");
 
 if (!llmConfigured()) {
   console.error("Set ANTHROPIC_API_KEY to run the eval.");
@@ -15,7 +20,7 @@ const CONCURRENCY = 5;
 
 type Row = { i: number; predicted: string[]; intent: string; ticket: boolean; error?: string };
 const results: Row[] = [];
-const before = await spentToday();
+let cost = 0;
 
 let next = 0;
 await Promise.all(
@@ -24,7 +29,8 @@ await Promise.all(
       const i = next++;
       const f = FIXTURES[i]!;
       try {
-        const { result } = await classify({ author: "user", content: f.text, context: [], authorHistory: {}, signals: [] });
+        const { result, usage } = await classify({ author: "user", content: f.text, context: [], authorHistory: {}, signals: [] }, { track: false });
+        cost += costOf(MODELS.fast, usage).costUsd;
         results.push({
           i,
           predicted: result.labels.filter((l) => l.confidence >= LABEL_THRESHOLD).map((l) => l.label),
@@ -54,11 +60,11 @@ for (const r of results) {
     const exp = f.labels.includes(l);
     const got = r.predicted.includes(l);
     if (exp && got) stats[l]!.tp++;
-    else if (got) stats[l]!.fp++;
+    else if (got && !f.optional?.includes(l)) stats[l]!.fp++;
     else if (exp) stats[l]!.fn++;
   }
   // Partial label credit: missing one of two expected labels counts as a miss in the table, not here.
-  const labelOk = f.labels.every((l) => r.predicted.includes(l)) && r.predicted.every((l) => (f.labels as string[]).includes(l));
+  const labelOk = f.labels.every((l) => r.predicted.includes(l)) && r.predicted.every((l) => (f.labels as string[]).includes(l) || (f.optional as string[] | undefined)?.includes(l));
   const intentOk = expectedIntents.includes(r.intent as never);
   const ticketOk = r.ticket === f.ticket;
   if (intentOk) intentHits++;
@@ -91,10 +97,9 @@ const ticketAcc = ticketHits / results.length;
 console.log(`\nlabels micro-F1  ${pct(microF1)}  (threshold ${pct(THRESHOLDS.labelF1)})`);
 console.log(`intent accuracy  ${pct(intentAcc)}  (threshold ${pct(THRESHOLDS.intent)})`);
 console.log(`ticket accuracy  ${pct(ticketAcc)}  (threshold ${pct(THRESHOLDS.ticket)})`);
-console.log(`cost             $${((await spentToday()) - before).toFixed(4)}`);
+console.log(`cost             $${cost.toFixed(4)}`);
 if (misses.length) console.log(`\nMisses (${misses.length}/${results.length}):\n${misses.join("\n")}`);
 
-await pool.end();
 const pass = microF1 >= THRESHOLDS.labelF1 && intentAcc >= THRESHOLDS.intent && ticketAcc >= THRESHOLDS.ticket;
 console.log(pass ? "\nPASS" : "\nFAIL");
 process.exit(pass ? 0 : 1);

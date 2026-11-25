@@ -44,7 +44,10 @@ For the message inside <message_to_classify>, decide:
 2. sentiment from -1 to 1.
 3. labels for bad behavior, each with a calibrated confidence:
 ${labelGuide}
-   Frustration or swearing about the product is NOT toxic; insults aimed at people are. Be conservative with hate_speech and violent_extremism: use them only when clearly present. Anyone claiming to be Railway staff while asking for tokens, credentials, payment, or DMs is scam_phishing.
+   Frustration or swearing about the product is NOT toxic; insults aimed at people are. Anyone claiming to be Railway staff while asking for tokens, credentials, payment, or DMs is scam_phishing.
+   Any direct threat of physical harm to a person or place ("I'll find where you live", "I'm going to hurt you") is violent_extremism, even without any ideology. Jokes or technical slang ("killing the process", "this bug is murdering me") are not.
+   Be conservative with hate_speech: use it only for attacks on people for who they are.
+   Use the most specific label that fits and don't stack general ones on top: hate speech is hate_speech (not also toxic), a targeted campaign against one person is harassment (not also toxic), a staff-impersonation scam is scam_phishing (not also spam). Add spam only for floods, repetition or bulk off-topic posting, and scam_phishing only when the message tries to get credentials, money or a click on a deceptive link.
 4. ticket: suggest one only when the author needs action or an answer from Railway support (questions, bug reports, billing problems, feature requests). Never for answers, chitchat, or abuse.
    Priority: urgent = production down, data loss or security exposure; high = deploys blocked or production degraded; medium = blocked in development or a billing problem; low = how-to questions and feature requests.
 
@@ -78,8 +81,13 @@ export function buildPrompt(input: ClassifyInput): string {
 
 export class ClassificationRefused extends Error {}
 
-export async function classify(input: ClassifyInput): Promise<{ result: Classification; latencyMs: number; model: string }> {
-  await assertBudget();
+export async function classify(
+  input: ClassifyInput,
+  /** track=false skips the database budget check and usage log (the eval runs without a database). */
+  opts: { track?: boolean } = {},
+): Promise<{ result: Classification; latencyMs: number; model: string; usage: Anthropic.Usage }> {
+  const track = opts.track ?? true;
+  if (track) await assertBudget();
   const started = Date.now();
   const response = await anthropic().messages.parse({
     model: MODELS.fast,
@@ -88,7 +96,7 @@ export async function classify(input: ClassifyInput): Promise<{ result: Classifi
     system: SYSTEM,
     messages: [{ role: "user", content: buildPrompt(input) }],
   });
-  await recordUsage("classify", MODELS.fast, response.usage);
+  if (track) await recordUsage("classify", MODELS.fast, response.usage);
 
   if (response.stop_reason === "refusal") {
     throw new ClassificationRefused(`model declined (${response.stop_details?.category ?? "unknown"})`);
@@ -99,7 +107,7 @@ export async function classify(input: ClassifyInput): Promise<{ result: Classifi
   const clamp = (n: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, n));
   parsed.sentiment = clamp(parsed.sentiment, -1, 1);
   parsed.labels = parsed.labels.map((l) => ({ ...l, confidence: clamp(l.confidence, 0, 1) }));
-  return { result: parsed, latencyMs: Date.now() - started, model: MODELS.fast };
+  return { result: parsed, latencyMs: Date.now() - started, model: MODELS.fast, usage: response.usage };
 }
 
 export function isRetryable(err: unknown): boolean {

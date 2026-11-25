@@ -21,7 +21,7 @@ export const LABEL_INFO: Record<Label, { name: string; description: string; risk
   spam: { name: "Spammer", description: "Repeated, off-topic or bulk messages, floods", riskWeight: 8 },
   self_promo: { name: "Self-promo", description: "Unsolicited advertising of products, servers, referral links", riskWeight: 4 },
   nsfw: { name: "NSFW", description: "Sexual or graphic content", riskWeight: 15 },
-  violent_extremism: { name: "Violent / extremist", description: "Threats of violence, glorifying terrorism or extremist groups", riskWeight: 50 },
+  violent_extremism: { name: "Violent / extremist", description: "Direct threats of physical harm to people or places, or glorifying terrorism and extremist groups", riskWeight: 50 },
 };
 
 export const INTENTS = [

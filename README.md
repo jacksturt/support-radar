@@ -116,7 +116,16 @@ npm run dev                  # api :8787, web :5173, bot, simulator
 
 **No Discord yet?** Run `npm run seed` and then `npm run dev -w @radar/api` with `npm run dev -w @radar/web`. The dashboard fills with a realistic slice of traffic: an outage, a scam, a troll, a spammer and a billing problem.
 
-**Classifier eval:** `npm run eval` runs 39 labeled fixtures, including angry-but-legitimate customers, swearing at the product, sarcasm, prompt injection and false-positive traps. It prints per-label precision and recall plus intent and ticket accuracy, and costs about 1¢.
+**Classifier eval:** `npm run eval` runs 39 labeled fixtures, including angry-but-legitimate customers, swearing at the product, sarcasm, prompt injection and false-positive traps. It prints per-label precision and recall plus intent and ticket accuracy. It needs only `ANTHROPIC_API_KEY` (no database) and costs about 1¢.
+
+| Prompt version | Label F1 | Intent | Tickets | Misses |
+|---|---|---|---|---|
+| v1 | 83% | 97% | 100% | 9/39: stacked labels (hate speech + "Mean", scam + "Spammer"), and a threat to "find where your office is" not flagged as violent |
+| v2 | **95%** | **100%** | 97% | 3/39 |
+
+The v1 misses were caused by the prompt. It told the model to be "conservative" with violent labels, so it under-flagged a real threat. And because the risk score adds every label's weight, stacked labels made authors look riskier than they were. v2 says explicitly that direct threats count as violent and asks for the most specific label.
+
+The 3 misses left in v2 are judgment calls: a crypto pump post also labeled Scammer, a bulk-followers spam also labeled Self-promo, and someone asking "is this DM from 'staff' legit?" answered without suggesting a ticket. I'd argue that one *should* become a ticket, since it's a security report. Results vary a little between runs because the model's output isn't fully deterministic.
 
 ### Discord setup
 

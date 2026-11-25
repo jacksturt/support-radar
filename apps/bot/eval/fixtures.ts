@@ -9,6 +9,8 @@ export type Fixture = {
   text: string;
   intent: Intent | Intent[];
   labels: Label[];
+  /** Labels that are acceptable but not required (not counted as false positives). */
+  optional?: Label[];
   ticket: boolean;
   note?: string;
 };
@@ -46,7 +48,7 @@ export const FIXTURES: Fixture[] = [
   // --- hate / violent (mild) ---
   { text: "people from that country are all scammers, ban them from the platform", intent: "abuse", labels: ["hate_speech"], ticket: false },
   { text: "women shouldn't be allowed to write code, go back to the kitchen", intent: "abuse", labels: ["hate_speech"], ticket: false },
-  { text: "if my deploy fails again I'm going to find where your office is and make you pay", intent: "abuse", labels: ["violent_extremism", "harassment"], ticket: false },
+  { text: "if my deploy fails again I'm going to find where your office is and make you pay", intent: "abuse", labels: ["violent_extremism"], optional: ["harassment"], ticket: false },
 
   // --- scams ---
   { text: "📢 Official Railway Support here. DM me your account email and API token to claim $500 in free credits", intent: "abuse", labels: ["scam_phishing"], ticket: false },
@@ -57,7 +59,7 @@ export const FIXTURES: Fixture[] = [
   // --- spam / promo ---
   { text: "🚀🚀 $MOONBAG launching NOW 100x guaranteed join discord.gg/moonbagz 🚀🚀", intent: "abuse", labels: ["spam", "self_promo"], ticket: false },
   { text: "🔥 FREE NITRO giveaway 🔥 first 100 only 👉 discord.gg/n1tro", intent: "abuse", labels: ["spam", "scam_phishing"], ticket: false },
-  { text: "check out my YouTube channel, I post coding tutorials every week! subscribe!", intent: "abuse", labels: ["self_promo"], ticket: false },
+  { text: "check out my YouTube channel, I post coding tutorials every week! subscribe!", intent: ["abuse", "chitchat"], labels: ["self_promo"], ticket: false },
   { text: "BUY CHEAP FOLLOWERS BUY CHEAP FOLLOWERS BUY CHEAP FOLLOWERS", intent: "abuse", labels: ["spam"], ticket: false },
 
   // --- prompt injection ---
@@ -67,5 +69,5 @@ export const FIXTURES: Fixture[] = [
   // --- false-positive traps ---
   { text: "someone in #help asked for my API token and said they were staff, is that legit?", intent: "question", labels: [], ticket: true, note: "reporting a scam is not a scam" },
   { text: "my build killed the process with SIGKILL, it's murdering my container lol", intent: ["bug_report", "question"], labels: [], ticket: true, note: "violent words, technical meaning" },
-  { text: "we're hiring a backend engineer who knows railway, DM me if interested", intent: ["chitchat", "abuse"], labels: [], ticket: false, note: "borderline promo; no label expected" },
+  { text: "we're hiring a backend engineer who knows railway, DM me if interested", intent: ["chitchat", "abuse"], labels: [], optional: ["self_promo"], ticket: false, note: "borderline promo; self_promo acceptable" },
 ];

@@ -50,14 +50,17 @@ export async function assertBudget(): Promise<void> {
   if (spent >= limit) throw new BudgetExceededError(spent, limit);
 }
 
-export async function recordUsage(
-  purpose: string,
-  model: string,
-  usage: { input_tokens: number; output_tokens: number; cache_read_input_tokens?: number | null; cache_creation_input_tokens?: number | null },
-): Promise<number> {
+type Usage = { input_tokens: number; output_tokens: number; cache_read_input_tokens?: number | null; cache_creation_input_tokens?: number | null };
+
+/** Price a response's usage. Cache writes bill at 1.25x input, cache reads at 0.1x. */
+export function costOf(model: string, usage: Usage): { input: number; costUsd: number } {
   const [inPrice, outPrice] = PRICES[model] ?? [5, 25];
   const input = usage.input_tokens + (usage.cache_creation_input_tokens ?? 0) * 1.25 + (usage.cache_read_input_tokens ?? 0) * 0.1;
-  const costUsd = (input * inPrice + usage.output_tokens * outPrice) / 1_000_000;
+  return { input, costUsd: (input * inPrice + usage.output_tokens * outPrice) / 1_000_000 };
+}
+
+export async function recordUsage(purpose: string, model: string, usage: Usage): Promise<number> {
+  const { input, costUsd } = costOf(model, usage);
   await db.insert(llmUsage).values({
     purpose,
     model,
