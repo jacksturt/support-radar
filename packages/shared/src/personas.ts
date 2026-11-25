@@ -122,7 +122,7 @@ export const SCENARIOS: Scenario[] = [
     steps: [
       { persona: "founder", channel: "deployments", direction: "First report: prod deploy is returning 502s.", fallback: 0 },
       { persona: "newcomer", channel: "deployments", direction: "Say your simple app also started returning 502 errors after deploying a few minutes ago and ask if something is down.", fallback: 1 },
-      { persona: "featurefan", channel: "deployments", direction: "Report that your deploy is also failing with 502s / failing healthchecks in us-west, and ask whether there's a status page update.", fallback: 0 },
+      { persona: "featurefan", channel: "deployments", direction: "Report that your production app is also down with 502s and failing healthchecks in us-west since your last deploy, and ask if Railway knows about it. This is a problem report only: do NOT suggest any feature or improvement this time.", fallback: 0 },
       { persona: "troll", channel: "deployments", direction: "Mock everyone for complaining about the outage.", fallback: 1 },
       { persona: "founder", channel: "deployments", direction: "Second message: you rolled back and it's still broken, you have a customer demo soon.", fallback: 1 },
       { persona: "scammer", channel: "deployments", direction: "", replyTo: "founder", fallback: 2 },
