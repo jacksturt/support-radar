@@ -21,6 +21,7 @@
     "concurrently": "^10.0.7",
     "drizzle-kit": "^0.31.11",
     "embedded-postgres": "^19.0.0-beta.20",
+    "railway": "^3.17.0",
     "typescript": "^7.0.2"
   },
   "engines": {

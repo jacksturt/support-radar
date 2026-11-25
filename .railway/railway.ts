@@ -1,0 +1,96 @@
+// Railway infrastructure for Support Radar. Preview with `railway config plan`,
+// apply with `railway config apply`.
+//
+// Secrets (tokens, API keys, GUILD_ID) are set directly in Railway and kept
+// with preserve(), so they never live in git. Generated *.up.railway.app
+// domains can't be declared here; they were created once with
+// `railway domain --service <name> --port 8080`.
+import { defineRailway, github, postgres, preserve, project, service } from "railway/iac";
+
+const REPO = "jacksturt/support-radar";
+const source = () => github(REPO, { branch: "main" });
+
+/** Rebuild a service only when its own code, the shared package or the lockfile changes. */
+const watch = (...paths: string[]) => [...paths, "packages/shared/**", "package.json", "package-lock.json"];
+
+export default defineRailway(() => {
+  const db = postgres("Postgres");
+
+  const api = service("api", {
+    source: source(),
+    build: { builder: "RAILPACK", watchPatterns: watch("apps/api/**") },
+    deploy: {
+      startCommand: "npm run start -w @radar/api",
+      // Migrations gate the deploy: if they fail, the old version keeps serving.
+      preDeployCommand: ["npm run migrate"],
+      healthcheckPath: "/healthz",
+      healthcheckTimeout: 60,
+      restartPolicyType: "ON_FAILURE",
+      restartPolicyMaxRetries: 10,
+    },
+    env: {
+      PORT: "8080",
+      DATABASE_URL: db.env.DATABASE_URL,
+      ANTHROPIC_API_KEY: preserve(),
+      ADMIN_TOKEN: preserve(),
+      DAILY_LLM_BUDGET_USD: "1.00",
+      CORS_ORIGINS: "https://${{web.RAILWAY_PUBLIC_DOMAIN}}",
+    },
+  });
+
+  // Exactly one replica: Discord allows one gateway session per bot token.
+  const bot = service("bot", {
+    source: source(),
+    build: { builder: "RAILPACK", watchPatterns: watch("apps/bot/**") },
+    deploy: {
+      startCommand: "npm run start -w @radar/bot",
+      numReplicas: 1,
+      restartPolicyType: "ALWAYS",
+    },
+    env: {
+      DATABASE_URL: db.env.DATABASE_URL,
+      DISCORD_TOKEN: preserve(),
+      GUILD_ID: preserve(),
+      ANTHROPIC_API_KEY: preserve(),
+      DAILY_LLM_BUDGET_USD: "1.00",
+    },
+  });
+
+  const simulator = service("simulator", {
+    source: source(),
+    build: { builder: "RAILPACK", watchPatterns: watch("apps/simulator/**") },
+    deploy: {
+      startCommand: "npm run start -w @radar/simulator",
+      numReplicas: 1,
+      restartPolicyType: "ALWAYS",
+    },
+    env: {
+      DATABASE_URL: db.env.DATABASE_URL,
+      GUILD_ID: preserve(),
+      PERSONA_TOKENS: preserve(),
+      ANTHROPIC_API_KEY: preserve(),
+      DAILY_LLM_BUDGET_USD: "1.00",
+    },
+  });
+
+  const web = service("web", {
+    source: source(),
+    build: {
+      builder: "RAILPACK",
+      buildCommand: "npm run build -w @radar/web",
+      watchPatterns: ["apps/web/**", "packages/shared/src/dto.ts", "packages/shared/src/taxonomy.ts", "package-lock.json"],
+    },
+    deploy: {
+      startCommand: "npm run start -w @radar/web",
+      healthcheckPath: "/",
+      restartPolicyType: "ON_FAILURE",
+    },
+    env: {
+      PORT: "8080",
+      // Vite inlines this at build time.
+      VITE_API_URL: "https://${{api.RAILWAY_PUBLIC_DOMAIN}}",
+    },
+  });
+
+  return project("support-radar", { resources: [db, api, bot, simulator, web] });
+});
