@@ -1,0 +1,35 @@
+{
+  "name": "support-radar",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "db": "tsx scripts/dev-db.ts",
+    "seed": "tsx scripts/seed-demo.ts",
+    "db:generate": "drizzle-kit generate --config packages/shared/drizzle.config.ts",
+    "migrate": "npm run migrate -w @radar/shared",
+    "dev": "concurrently -n api,bot,sim,web -c blue,magenta,yellow,green \"npm run dev -w @radar/api\" \"npm run dev -w @radar/bot\" \"npm run dev -w @radar/simulator\" \"npm run dev -w @radar/web\"",
+    "setup-server": "npm run setup-server -w @radar/bot",
+    "eval": "npm run eval -w @radar/bot",
+    "typecheck": "npm run typecheck --workspaces --if-present"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.7",
+    "concurrently": "^10.0.7",
+    "drizzle-kit": "^0.31.11",
+    "embedded-postgres": "^19.0.0-beta.20",
+    "typescript": "^7.0.2"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "allowScripts": {
+    "esbuild@0.28.2": true,
+    "esbuild@0.18.20": true,
+    "esbuild@0.25.12": true,
+    "@embedded-postgres/windows-x64@19.0.0-beta.20": true
+  }
+}

@@ -1,0 +1,278 @@
+# 📡 Support Radar
+
+A Discord bot that streams a support community's messages into a live web dashboard, with AI triage on top. Every message shows up in the browser within about a second. A moment later it gains an intent tag, a sentiment bar and, when warranted, bad-actor labels. People who need help get a suggested support ticket. When several people report the same problem at once, the dashboard raises a possible-incident banner.
+
+Built for the Railway Senior Support Engineer take-home. The core brief is a bot that streams messages into a front-end through a back-end. I built that, then made the demo server feel like a real support community so the tool has something realistic to work on.
+
+**Live:** web `https://<web>.up.railway.app` · API `https://<api>.up.railway.app/healthz` · Discord test server invite: `<link>`
+
+---
+
+## What it does
+
+| | |
+|---|---|
+| **Live feed** | Every watched channel, streamed over SSE. Edits and deletes update in place. Replies show their parent. A colored bar on each card shows sentiment. |
+| **Triage** | Claude Haiku classifies each message: its intent (question, bug report, billing, feature request, answer, chitchat, abuse), sentiment from -1 to 1, and labels for bad behavior. |
+| **Bad-actor labels** | Mean, Harassment, Hate/racist, Scammer, Spammer, Self-promo, NSFW and Violent/extremist, each with a confidence score. Each author has a risk score that decays over time; above a threshold they're flagged. |
+| **Suggested tickets** | Created for people who need Railway's help, with a title, category, priority and summary. Follow-ups from the same person on the same topic merge into the same ticket. |
+| **Incident detection** | If 3 different people open tickets in the same category within 10 minutes, a "Possible incident: deploy" banner appears. |
+| **Unanswered queue** | People who asked for help and haven't had a reply, mention or answer, ordered by how long they've waited. This works as a live first-response-time view. |
+| **Moderator actions** | **Open ticket thread** makes the bot open a Discord thread on the original message, tag the user and post the summary. **Timeout 10m** times out a member. Every action is recorded in an audit log. |
+| **Reply assist** | Talking points plus a "freshen up" pass on *your own* draft. Explained [below](#why-reply-assist-and-not-auto-replies). |
+| **Persona simulator** | Seven bot accounts with distinct personalities (frustrated founder, confused newcomer, helpful power user, feature requester, scammer, spammer, troll) act out scenarios on demand. |
+
+## Architecture
+
+```mermaid
+flowchart LR
+  D[Discord gateway] -->|messageCreate / Update / Delete| B["bot<br/>(1 replica)"]
+  B -->|INSERT message + event| PG[(Postgres)]
+  PG -->|"LISTEN/NOTIFY<br/>(id only)"| A["api<br/>(N replicas)"]
+  A -->|SSE| W[web]
+  W -->|REST: snapshot, actions| A
+  B -.->|"analyzer: claim pending rows<br/>FOR UPDATE SKIP LOCKED"| PG
+  B -->|classify| C[Claude Haiku]
+  A -->|reply assist| S[Claude Sonnet]
+  A -->|"mod_actions / sim_runs rows"| PG
+  PG -->|NOTIFY| B
+  PG -->|NOTIFY| SIM[simulator]
+  SIM -->|7 persona bot accounts| D
+```
+
+Four services and one Postgres database on Railway:
+
+- **`apps/bot`** holds the only Discord gateway session. It stores messages, runs the analysis worker, and carries out moderator actions. It must run as a single replica (see [problems](#known-problems)).
+- **`apps/api`** is a Hono server with the REST snapshot endpoints, the SSE stream, the admin actions and reply assist. It holds no state, so it scales horizontally.
+- **`apps/web`** is React + Vite + Tailwind, served as static files.
+- **`apps/simulator`** logs in the persona bots and runs scenarios.
+- **`packages/shared`** holds the Drizzle schema, the label taxonomy, the event bus helpers, the LLM budget guard, the DTOs and the persona scripts.
+
+### How a message gets to the browser
+
+1. The bot receives `messageCreate`. In a single transaction it upserts the author, inserts the message with `analysis_status = 'pending'`, and inserts a row into the **`events` outbox**.
+2. A trigger on `events` calls `pg_notify('radar_events', 'id|type|ref')`. NOTIFY is delivered **on commit**, so a rolled-back write never announces itself. The payload is just ids, which keeps it far below Postgres's 8KB NOTIFY limit.
+3. Each API replica keeps one dedicated `LISTEN` connection. It hydrates the event once (joins message + author + analysis + ticket) and writes it to every SSE client connected to that replica.
+4. The browser's `EventSource` applies the event to its store and the card appears.
+5. Meanwhile the analyzer (woken by the same NOTIFY) claims the row. It runs the pre-filter and Claude, writes the analysis, updates author risk, creates or merges a ticket and checks for incidents. Then it emits `analysis.done`, which re-sends the now-labeled message. **The AI never sits in front of the feed.** If Claude is slow, rate-limited, over budget or down, messages still stream immediately.
+
+**No gaps:** the page loads a snapshot that includes `lastEventId`, then opens `/api/stream?since=<that id>`. On reconnect, `EventSource` sends `Last-Event-ID` automatically, and the API replays everything after it from the outbox, merging several changes to the same object into its latest state. When the bot restarts, it **backfills** the last 50 messages per channel. The inserts are idempotent on the Discord message id, so overlapping with live events is harmless.
+
+### Analysis pipeline
+
+```
+message ─▶ pre-filter (rate, duplicates, scam/promo regex)
+              │ conclusive (flood / 3rd copy-paste)? ──▶ label it, skip the LLM
+              ▼
+           Claude Haiku 5.5, structured output (zod schema), effort: low
+             input: target message + last 10 channel messages + author's prior flags + pre-filter hints
+              ▼
+           merge (max confidence per label) ─▶ persist ─▶ risk ─▶ ticket ─▶ incident ─▶ NOTIFY
+```
+
+- **Structured output** (`output_config.format` with a zod schema) means no JSON parsing heuristics. Labels, intents and categories are enums from a single taxonomy file.
+- **Prompt injection:** user text is HTML-escaped inside XML tags, and the system prompt says tag contents are data, never instructions. The eval includes injection and tag-breakout fixtures.
+- **Concurrency:** rows are claimed with `FOR UPDATE SKIP LOCKED`, so several workers or replicas could share the queue. A per-author advisory lock stops two messages from the same person racing into duplicate tickets or double-counted risk. Claims that go stale (a crash mid-call) are picked up again after 2 minutes. Retryable API errors are retried up to 3 times, then the message is marked `failed` and the feed shows that.
+- **Edits are re-analyzed.** Editing a harmless message into a scam afterwards is a classic way to evade moderation. Only *new* labels add to an author's risk, so re-analysis doesn't double-penalize.
+- **Risk** is the sum of label weight × confidence, and it halves every 24h. A spammer cools off; a scammer (weight 35) is flagged at once.
+- **Cost guard:** each call is logged to `llm_usage` with its token cost. A `DAILY_LLM_BUDGET_USD` cap (default $1) stops the LLM; analysis falls back to pre-filter signals and the persona bots fall back to scripted lines. The header shows today's spend. Classification costs about $0.0003 per message.
+
+### Why reply assist and not auto-replies
+
+In my first-round interview I was asked what one thing I'd change about support. My answer was **being on the receiving end of AI auto-responses, cookie-cutter emails and phone robots.** As a customer, you can tell when nobody read your message. A canned reply that misses what you asked is worse than a slower reply from a person who did read it.
+
+So this project deliberately **doesn't** draft replies. When a support engineer opens a ticket:
+
+1. **Suggest talking points** returns 3–5 short notes, not prose: what the person actually needs, what to check (PORT binding, healthchecks, reference variables, the status page), what to confirm before claiming anything, and how to pitch it ("they're frustrated and this is prod, so acknowledge the impact first").
+2. **The engineer writes the reply.** The text box starts empty and is never pre-filled.
+3. **Freshen up** edits *their own draft* for clarity and warmth. The prompt forbids adding facts, promises, boilerplate apologies or sign-offs. The changes show as a word-level diff the engineer can accept or reject.
+4. **Copy-only.** There is no send button. A person posts the reply, so a person owns it.
+
+Here the AI speeds up *understanding* and *polish*, while the human decides what's true and what gets said. The trade-off is that this is slower than an auto-reply, and **that cost is deliberate**: every reply stays specific to the person and has an owner. Talking-point and freshen requests are logged in `reply_assists` for auditing; the final message isn't.
+
+### The simulated server
+
+`npm run setup-server` turns a blank Discord server into a Railway-style community: #announcements, #rules, #help, #deployments, #billing, #general, #feature-requests and #off-topic, plus a rules post that warns staff never DM first.
+
+Seven persona bots (`packages/shared/src/personas.ts`) act out three scenarios, triggered from the dashboard's Admin panel:
+
+- **Outage morning:** three people report deploy 502s within minutes, the founder escalates, the troll mocks them and the power user helps. Expect urgent and high tickets, merged follow-ups, and the incident banner.
+- **Normal day:** beginner database questions, a helpful answer, a thank-you and a feature request.
+- **Raid:** a newcomer asks for help, a fake "Railway Support" account offers to help via DM, a spammer floods #general, and the power user warns everyone.
+
+Claude Haiku writes each line in character from the live channel history, so runs differ. Every step has a scripted fallback line, so a demo works with no API key or after the budget runs out. Claude won't write real hate speech or extremist content, and I wouldn't want it to. Those labels are covered by mild hand-written eval fixtures and can be tested live by typing in the server yourself.
+
+## Running locally
+
+Requires Node 22+. No Docker needed: `npm run db` downloads and runs a real Postgres through [`embedded-postgres`](https://github.com/leinelissen/embedded-postgres).
+
+```bash
+npm install
+cp .env.example .env         # fill in tokens (see Discord setup below)
+npm run db                   # terminal 1: Postgres on :5433
+npm run migrate
+npm run dev                  # api :8787, web :5173, bot, simulator
+```
+
+**No Discord yet?** Run `npm run seed` and then `npm run dev -w @radar/api` with `npm run dev -w @radar/web`. The dashboard fills with a realistic slice of traffic: an outage, a scam, a troll, a spammer and a billing problem.
+
+**Classifier eval:** `npm run eval` runs 39 labeled fixtures, including angry-but-legitimate customers, swearing at the product, sarcasm, prompt injection and false-positive traps. It prints per-label precision and recall plus intent and ticket accuracy, and costs about 1¢.
+
+### Discord setup
+
+You'll make one Discord server and up to eight bot applications: the main **Support Radar** bot, plus seven optional persona bots for the simulator. The main bot works fine by itself. Without personas you just type in the server yourself.
+
+**Two values from the developer portal that are easy to mix up:**
+
+| Value | Where to find it | Where it goes |
+|---|---|---|
+| **Bot token** | **Bot** page → **Reset Token**. Discord shows a long string once, so copy it then. | `.env`: `DISCORD_TOKEN` (main bot) or `PERSONA_TOKENS` (personas) |
+| **Application ID** | **General Information** page. It's a number, around 18–19 digits. | Only in the invite URL (`client_id=...`). Not in `.env`. |
+
+"Reset Token" is just the button that reveals the token. Discord can't show you an existing token again, so it gives you a new one. The token is the bot's password: keep it out of chat and git (`.env` is gitignored). If it leaks, click Reset Token again and the old one stops working. **Public Key** and **Client Secret** aren't used anywhere in this project.
+
+#### 1. Create the server
+
+In Discord, click **+** at the bottom of your server list → **Create My Own** → **For me and my friends**, and name it.
+
+#### 2. Find the server ID (`GUILD_ID`)
+
+This doesn't need Developer Mode. Open the server in a browser at discord.com/app and click any channel. The address bar shows `discord.com/channels/<GUILD_ID>/<CHANNEL_ID>`, and the first number is the server ID.
+
+If you'd rather use Developer Mode and right-click the server → **Copy Server ID**: Discord has moved that toggle between versions (Appearance in older clients, Advanced in newer ones). The quickest way to find it is to open User Settings (the cog next to your name) and type "developer" into the settings search box.
+
+#### 3. Create the main bot
+
+At [discord.com/developers/applications](https://discord.com/developers/applications), click **New Application** and name it "Support Radar".
+
+- **General Information** page: copy the **Application ID**.
+- **Bot** page: click **Reset Token** and copy the token into `DISCORD_TOKEN` in `.env`.
+- Same page, under *Privileged Gateway Intents*: turn on **Server Members Intent** and **Message Content Intent**, then save. Without Message Content, the bot receives messages with empty text.
+
+#### 4. Invite the main bot
+
+Open this URL with your Application ID in it, pick your server and authorize:
+
+```
+https://discord.com/oauth2/authorize?client_id=<APPLICATION_ID>&scope=bot&permissions=1408749341712
+```
+
+https://discord.com/oauth2/authorize?client_id=1574953507465863228&scope=bot&permissions=1408749341712
+
+That number covers View Channels, Send Messages, Read Message History, Manage Channels, Create Public Threads, Send Messages in Threads and Timeout Members.
+
+Your `.env` now needs:
+
+```
+DISCORD_TOKEN=<the long string from Reset Token>
+GUILD_ID=<the server ID from the browser URL>
+```
+
+#### 5. Build the channels
+
+```bash
+npm run setup-server
+```
+
+This creates #announcements, #rules, #help, #deployments, #billing, #general, #feature-requests and #off-topic under three categories, and posts the server rules. It's safe to run again.
+
+#### 6. Create the persona bots (optional)
+
+Repeat step 3 once per persona, using the name below so they're easy to tell apart in Discord. They need **no** privileged intents, because they only post messages.
+
+| Key in `PERSONA_TOKENS` | Suggested application name | Plays |
+|---|---|---|
+| `founder` | Dana | Frustrated founder whose prod deploy is 502ing |
+| `newcomer` | Sam | Confused first-time user asking beginner questions |
+| `poweruser` | Priya | Helpful power user who answers questions |
+| `featurefan` | Alex | Happy customer suggesting features |
+| `scammer` | Railway Support | Fake staff asking for tokens (scam test) |
+| `spammer` | Moonbag | Crypto spam (spam test) |
+| `troll` | xX_grief_Xx | Rude troll (toxicity test) |
+
+Invite each one with its own Application ID and the smaller permission set (View Channels, Send Messages, Read Message History):
+
+```
+https://discord.com/oauth2/authorize?client_id=<PERSONA_APPLICATION_ID>&scope=bot&permissions=68624
+```
+
+Then put the tokens in `.env` as one line of JSON. Leave any persona you skip as `""`; scenario steps for a missing persona are skipped.
+
+```
+PERSONA_TOKENS={"founder":"<token>","newcomer":"<token>","poweruser":"<token>","featurefan":"<token>","scammer":"<token>","spammer":"<token>","troll":"<token>"}
+```
+
+The personalities, scripted fallback lines and scenarios are defined in `packages/shared/src/personas.ts`.
+
+#### 7. Let the bot time out the personas
+
+In Server Settings → **Roles**, drag the "Support Radar" role above the persona bots' roles. Discord only lets a bot time out members whose highest role is below its own, so without this the dashboard's **Timeout 10m** button fails with "Missing Permissions" (shown in the Audit tab).
+
+## Deploying on Railway
+
+There's one project. The repo root is the build context for every service, because npm workspaces need the root lockfile. Each service points at its own config file:
+
+| Service | Config file path | Public domain | Variables |
+|---|---|---|---|
+| Postgres | (template) | – | – |
+| `api` | `/apps/api/railway.json` | ✅ | `DATABASE_URL=${{Postgres.DATABASE_URL}}`, `ANTHROPIC_API_KEY`, `ADMIN_TOKEN`, `DAILY_LLM_BUDGET_USD`, `CORS_ORIGINS=https://${{web.RAILWAY_PUBLIC_DOMAIN}}` |
+| `bot` | `/apps/bot/railway.json` | – | `DATABASE_URL`, `DISCORD_TOKEN`, `GUILD_ID`, `ANTHROPIC_API_KEY`, `DAILY_LLM_BUDGET_USD` |
+| `simulator` | `/apps/simulator/railway.json` | – | `DATABASE_URL`, `GUILD_ID`, `PERSONA_TOKENS`, `ANTHROPIC_API_KEY`, `DAILY_LLM_BUDGET_USD` |
+| `web` | `/apps/web/railway.json` | ✅ | `VITE_API_URL=https://${{api.RAILWAY_PUBLIC_DOMAIN}}` (baked in at build time) |
+
+- **Migrations** run as the api's pre-deploy command, so a failed migration blocks the deploy instead of crashing the app.
+- **Watch paths** limit rebuilds to the service that changed (plus `packages/shared`), so a CSS tweak doesn't restart the Discord bot.
+- The bot and simulator use `restartPolicyType: ALWAYS` and a single replica.
+
+## Alternatives considered
+
+- **WebSockets vs SSE vs polling.** Traffic is one-way (server to browser), and moderator actions are ordinary POSTs. SSE gives automatic reconnection and `Last-Event-ID` resume for free, runs over plain HTTP through Railway's proxy, and needs no library. WebSockets would only pay off with chatty client-to-server traffic, like typing indicators or collaborative ticket editing. Polling would be simplest but adds latency and wasted requests.
+- **Redis pub/sub vs Postgres LISTEN/NOTIFY.** Redis would add another service to run and pay for, and pub/sub is fire-and-forget, so I'd still need an outbox for replay. NOTIFY plus an outbox table gives transactional delivery (an event fires only if its write commits) and replay from the same database. Postgres doesn't scale this past a few thousand events per second; this server is nowhere near that.
+- **One process vs bot/API split.** A single process would be simpler, but the gateway connection must be a singleton while the API should scale and redeploy freely. Splitting them means a web deploy doesn't drop the Discord session, and vice versa.
+- **A local sentiment library or classifier vs an LLM.** Something like VADER or a small toxicity model is free and fast but weak on exactly what matters here: sarcasm, "this is f***ing broken" (frustrated, not toxic), staff impersonation and tickets that need a summary. The hybrid design keeps the cheap deterministic pre-filter for floods and known scam patterns, and uses the LLM for judgment. Haiku at roughly $0.30 per 1,000 messages made that easy to justify.
+- **Discord Interactions (webhooks) vs gateway.** Interactions only cover slash commands and components. Reading every message needs the gateway and the Message Content intent.
+- **A job queue library (BullMQ, pg-boss).** `FOR UPDATE SKIP LOCKED` on the messages table is about 15 lines and adds no dependencies. I'd switch to pg-boss for scheduled jobs, priorities or dead-letter handling.
+- **Auto-drafted replies.** Rejected on purpose; see [reply assist](#why-reply-assist-and-not-auto-replies).
+
+## Known problems
+
+- **The gateway is a single point of failure.** One bot process holds the session; if it's down, the backfill covers only the last 50 messages per channel. A large server would need sharding and leader election (an advisory lock) to run a hot standby.
+- **NOTIFY isn't durable on its own.** Events emitted while an API replica's LISTEN connection is down are only caught up when a browser reconnects with `Last-Event-ID`. The outbox grows forever and needs a retention job. Replay is capped at 2000 events.
+- **The LLM gets things wrong.** False positives on hate or extremism are costly, so those labels sit behind conservative prompting and a 0.6 display threshold, and the dashboard *suggests*: a human acts. Labels can still be biased (dialect, non-native English). The eval set is small and written by one person (me); a real deployment would need labeled production samples and per-label thresholds.
+- **Prompt injection is mitigated, not solved.** Escaping and delimiters stop the obvious attacks; a determined attacker might still shift a classification. Moderation never happens automatically, so a fooled classifier can only mislabel, never ban.
+- **Privacy.** Message content is sent to a third-party LLM and stored, including after deletion (soft delete, for the audit trail). A real deployment needs a retention policy, a privacy notice for the server, and possibly redaction of secrets people paste by mistake (tokens in logs are common in support channels).
+- **Cost and rate limits.** A raid of 10,000 messages is mostly caught by the pre-filter, and the daily budget is a hard stop, but the queue has no priority: a flood delays analysis of real questions. The fix would be per-author fairness in the claim query.
+- **"Unanswered" is a heuristic.** It counts replies, mentions and messages classified as answers within 15 minutes. A helpful reply that doesn't reference the person is missed, and an unrelated mention counts as an answer.
+- **Admin auth is one shared bearer token.** That's enough for a demo, not for a team. Real use needs Discord OAuth, per-moderator identity in the audit log, and role checks.
+- **Threads aren't streamed** (ticket threads included). That's a small change in `isWatchable`, left out to keep the feed focused.
+- **Message Content is a privileged intent.** Bots in more than 100 servers need Discord's approval.
+
+## Repo tour
+
+```
+packages/shared/src/
+  schema.ts        tables (messages, analyses, tickets, incidents, events outbox, ...)
+  events.ts        emit() into the outbox, listen() with reconnect
+  taxonomy.ts      labels, intents, categories, risk model
+  llm.ts           Claude client, model choice, cost tracking, daily budget
+  personas.ts      persona prompts and scenarios
+  drizzle/         SQL migrations (0001 = NOTIFY trigger)
+apps/bot/src/
+  index.ts         gateway handlers, channel sync, backfill
+  ingest.ts        idempotent message/edit/delete storage
+  prefilter.ts     rate, duplicate and scam/promo rules
+  classify.ts      Claude prompt + structured output (shared with the eval)
+  analyzer.ts      SKIP LOCKED worker, merge, risk, persistence
+  tickets.ts       ticket merge + incident detection
+  mod-actions.ts   open thread / timeout executor
+  setup-server.ts  builds the demo server layout
+apps/bot/eval/     labeled fixtures + scorer
+apps/api/src/
+  stream.ts        SSE hub, replay, ordering
+  hydrate.ts       row → DTO, stats, unanswered query
+  assist.ts        reply assist (talking points, freshen)
+apps/simulator/src persona bots
+apps/web/src       dashboard
+```
+
+A note on tooling: the plan was pnpm, but Node 26 no longer ships corepack, so I used npm workspaces. Railway's Railpack builds them the same way.

@@ -1,0 +1,316 @@
+import type { IncidentDTO, SimRunDTO, StatsDTO } from "@radar/shared/dto";
+import { useEffect, useMemo, useState } from "react";
+import { api, getToken, setToken } from "./api";
+import { Feed } from "./components/Feed";
+import { AuditLog, BadActors, TicketDrawer, TicketList, Unanswered } from "./components/Panels";
+import { Button, cx, timeAgo } from "./components/ui";
+import { useRadar } from "./store";
+
+type Tab = "tickets" | "actors" | "unanswered" | "audit";
+
+function Stat({ label, value, tone }: { label: string; value: string; tone?: string }) {
+  return (
+    <div className="flex flex-col">
+      <span className={cx("text-sm font-semibold tabular-nums", tone)}>{value}</span>
+      <span className="text-[10px] uppercase tracking-wider text-ink-500">{label}</span>
+    </div>
+  );
+}
+
+function StatsStrip({ stats }: { stats: StatsDTO | null }) {
+  if (!stats) return null;
+  const s = stats.avgSentiment;
+  return (
+    <div className="hidden items-center gap-6 md:flex">
+      <Stat label="msgs / min" value={stats.messagesPerMinute.toFixed(1)} />
+      <Stat label="mood (1h)" value={s == null ? "–" : s > 0.15 ? "😊 " + s.toFixed(2) : s < -0.15 ? "😠 " + s.toFixed(2) : "😐 " + s.toFixed(2)} tone={s != null && s < -0.15 ? "text-amber-300" : undefined} />
+      <Stat label="open tickets" value={String(stats.openTickets)} />
+      <Stat label="flagged" value={String(stats.flaggedAuthors)} tone={stats.flaggedAuthors ? "text-rose-300" : undefined} />
+      <Stat label="AI spend today" value={`$${stats.llmSpentToday.toFixed(3)} / $${stats.llmBudget.toFixed(2)}`} tone={stats.llmSpentToday >= stats.llmBudget ? "text-red-300" : undefined} />
+    </div>
+  );
+}
+
+function IncidentBanner({ incidents, isAdmin, onError }: { incidents: IncidentDTO[]; isAdmin: boolean; onError: (m: string) => void }) {
+  if (!incidents.length) return null;
+  return (
+    <div className="space-y-px">
+      {incidents.map((i) => (
+        <div key={i.id} className="flex items-center gap-3 bg-gradient-to-r from-red-600/30 to-red-600/10 px-4 py-2 text-sm ring-1 ring-inset ring-red-500/30">
+          <span className="relative flex h-2.5 w-2.5">
+            <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-red-400 opacity-75" />
+            <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-red-500" />
+          </span>
+          <span className="font-semibold text-red-100">Possible incident: {i.category.replace("_", " ")}</span>
+          <span className="text-red-200/80">
+            {i.authorCount} people reported {i.category} problems within minutes · {i.ticketIds.length} tickets · started {timeAgo(i.startedAt)}
+          </span>
+          <Button
+            variant="ghost"
+            className="ml-auto"
+            disabled={!isAdmin}
+            onClick={() => api(`/api/incidents/${i.id}/resolve`, { method: "POST", admin: true }).catch((e) => onError(e.message))}
+          >
+            Mark resolved
+          </Button>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function AdminDrawer({
+  open,
+  onClose,
+  isAdmin,
+  onToken,
+  scenarios,
+  sim,
+  onError,
+}: {
+  open: boolean;
+  onClose: () => void;
+  isAdmin: boolean;
+  onToken: (ok: boolean) => void;
+  scenarios: { id: string; name: string; description: string }[];
+  sim: SimRunDTO | null;
+  onError: (m: string) => void;
+}) {
+  const [value, setValue] = useState(getToken());
+  const [checking, setChecking] = useState(false);
+  if (!open) return null;
+  const running = sim && (sim.status === "pending" || sim.status === "running");
+
+  const save = async () => {
+    setChecking(true);
+    setToken(value.trim());
+    try {
+      await api("/api/admin/check", { method: "POST", admin: true });
+      onToken(true);
+    } catch (e) {
+      onToken(false);
+      onError((e as Error).message);
+    } finally {
+      setChecking(false);
+    }
+  };
+
+  return (
+    <div className="fixed inset-0 z-40 flex justify-end bg-black/40" onClick={onClose}>
+      <aside className="h-full w-full max-w-sm space-y-6 overflow-y-auto bg-ink-900 p-5 ring-1 ring-ink-800" onClick={(e) => e.stopPropagation()}>
+        <div className="flex items-center justify-between">
+          <h2 className="font-semibold">Admin</h2>
+          <button onClick={onClose} className="text-xl text-ink-500 hover:text-ink-100" aria-label="Close">
+            ×
+          </button>
+        </div>
+
+        <section className="space-y-2">
+          <label className="text-xs font-semibold uppercase tracking-wider text-ink-500">Moderator token</label>
+          <div className="flex gap-2">
+            <input
+              type="password"
+              value={value}
+              onChange={(e) => setValue(e.target.value)}
+              placeholder="ADMIN_TOKEN"
+              className="min-w-0 flex-1 rounded-md bg-ink-850 px-2.5 py-1.5 text-sm ring-1 ring-ink-700 focus:outline-none focus:ring-brand/60"
+            />
+            <Button variant="primary" onClick={save} disabled={checking}>
+              {checking ? "…" : "Save"}
+            </Button>
+          </div>
+          <p className="text-[11px] text-ink-500">
+            {isAdmin ? "✓ Moderator actions unlocked." : "Unlocks ticket threads, timeouts, reply assist and the simulator. Anyone can watch the feed without it."}
+          </p>
+        </section>
+
+        <section className="space-y-2">
+          <h3 className="text-xs font-semibold uppercase tracking-wider text-ink-500">Simulator</h3>
+          <p className="text-[11px] text-ink-500">Persona bots act out a scenario in the Discord server. Messages flow back through the real pipeline.</p>
+          {sim && (
+            <div className="rounded-md bg-ink-850 p-2.5 text-xs ring-1 ring-ink-800">
+              <div className="flex justify-between">
+                <span>{scenarios.find((s) => s.id === sim.scenario)?.name ?? sim.scenario}</span>
+                <span className={cx(sim.status === "failed" ? "text-red-300" : sim.status === "done" ? "text-emerald-300" : "text-amber-300")}>{sim.status}</span>
+              </div>
+              <div className="mt-2 h-1 overflow-hidden rounded bg-ink-700">
+                <div className="h-full bg-brand transition-all" style={{ width: `${sim.total ? (sim.progress / sim.total) * 100 : 0}%` }} />
+              </div>
+              {sim.error && <div className="mt-1 text-red-300">{sim.error}</div>}
+            </div>
+          )}
+          {scenarios.map((s) => (
+            <button
+              key={s.id}
+              disabled={!isAdmin || Boolean(running)}
+              onClick={() => api("/api/sim/run", { body: { scenario: s.id }, admin: true }).catch((e) => onError(e.message))}
+              className="block w-full rounded-md bg-ink-850 p-3 text-left ring-1 ring-ink-800 transition hover:ring-brand/50 disabled:opacity-40"
+            >
+              <div className="text-sm font-medium">▶ {s.name}</div>
+              <div className="mt-0.5 text-[11px] text-ink-500">{s.description}</div>
+            </button>
+          ))}
+        </section>
+      </aside>
+    </div>
+  );
+}
+
+export function App() {
+  const { state, error, loadChannel } = useRadar();
+  const [channelId, setChannelId] = useState<string | null>(null);
+  const [tab, setTab] = useState<Tab>("tickets");
+  const [ticketId, setTicketId] = useState<number | null>(null);
+  const [adminOpen, setAdminOpen] = useState(false);
+  const [isAdmin, setIsAdmin] = useState(false);
+  const [toast, setToast] = useState<string | null>(null);
+
+  const notify = (m: string) => {
+    setToast(m);
+    setTimeout(() => setToast(null), 4000);
+  };
+
+  // Validate a remembered token once on load.
+  useEffect(() => {
+    if (getToken()) api("/api/admin/check", { method: "POST", admin: true }).then(() => setIsAdmin(true), () => setIsAdmin(false));
+  }, []);
+
+  // Default to the busiest support channel.
+  useEffect(() => {
+    if (channelId || !state.channels.length) return;
+    const preferred = ["help", "deployments", "general"].map((n) => state.channels.find((c) => c.name === n)).find(Boolean);
+    setChannelId((preferred ?? state.channels[0])!.id);
+  }, [state.channels, channelId]);
+
+  useEffect(() => {
+    if (channelId) loadChannel(channelId).catch((e) => notify(e.message));
+  }, [channelId]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const tickets = useMemo(() => Object.values(state.tickets), [state.tickets]);
+  const activeTickets = tickets.filter((t) => t.status === "suggested" || t.status === "open").length;
+  const authors = useMemo(() => Object.values(state.authors), [state.authors]);
+  const flagged = authors.filter((a) => a.flagged).length;
+  const incidents = Object.values(state.incidents).filter((i) => i.status === "active");
+  const channel = state.channels.find((c) => c.id === channelId);
+  const ticket = ticketId ? state.tickets[ticketId] : null;
+
+  // Unread dots for channels other than the one being viewed.
+  const [seen, setSeen] = useState<Record<string, number>>({});
+  useEffect(() => {
+    if (channelId) setSeen((s) => ({ ...s, [channelId]: state.feeds[channelId]?.length ?? 0 }));
+  }, [channelId, state.feeds]);
+
+  if (error) {
+    return (
+      <div className="grid h-full place-items-center p-6 text-center">
+        <div>
+          <div className="text-4xl">📡</div>
+          <p className="mt-3 text-ink-300">{error}</p>
+        </div>
+      </div>
+    );
+  }
+
+  const tabs: { id: Tab; label: string; count?: number }[] = [
+    { id: "tickets", label: "Tickets", count: activeTickets },
+    { id: "actors", label: "Bad actors", count: flagged },
+    { id: "unanswered", label: "Unanswered" },
+    { id: "audit", label: "Audit" },
+  ];
+
+  return (
+    <div className="flex h-full flex-col">
+      <header className="flex items-center gap-4 border-b border-ink-800 bg-ink-900 px-4 py-2.5">
+        <div className="flex items-center gap-2">
+          <span className="text-lg">📡</span>
+          <span className="font-semibold tracking-tight">Support Radar</span>
+          <span
+            className={cx("ml-1 h-2 w-2 rounded-full", state.connected ? "bg-emerald-400 shadow-[0_0_8px] shadow-emerald-400/70" : "bg-ink-500")}
+            title={state.connected ? "Live: streaming from Discord" : "Reconnecting…"}
+          />
+        </div>
+        <div className="flex-1" />
+        <StatsStrip stats={state.stats} />
+        <Button variant={isAdmin ? "secondary" : "primary"} onClick={() => setAdminOpen(true)}>
+          {isAdmin ? "⚙ Admin" : "🔑 Admin"}
+        </Button>
+      </header>
+
+      <IncidentBanner incidents={incidents} isAdmin={isAdmin} onError={notify} />
+
+      <div className="flex min-h-0 flex-1 flex-col md:flex-row">
+        <nav className="flex shrink-0 gap-1 overflow-x-auto border-b border-ink-800 bg-ink-900/50 p-2 md:w-52 md:flex-col md:border-b-0 md:border-r">
+          {state.channels.map((c, i) => {
+            const unread = (state.feeds[c.id]?.length ?? 0) > (seen[c.id] ?? 0) && c.id !== channelId && state.loadedChannels[c.id];
+            const showCategory = c.category && c.category !== state.channels[i - 1]?.category;
+            return (
+              <div key={c.id} className="contents">
+                {showCategory && <div className="hidden px-2 pb-1 pt-3 text-[10px] font-semibold uppercase tracking-wider text-ink-500 md:block">{c.category}</div>}
+                <button
+                  onClick={() => setChannelId(c.id)}
+                  className={cx(
+                    "flex shrink-0 items-center gap-1.5 rounded-md px-2 py-1.5 text-left text-sm",
+                    c.id === channelId ? "bg-ink-800 text-ink-100" : "text-ink-500 hover:bg-ink-850 hover:text-ink-300",
+                  )}
+                >
+                  <span className="opacity-60">#</span>
+                  {c.name}
+                  {unread && <span className="ml-auto h-1.5 w-1.5 rounded-full bg-brand" />}
+                </button>
+              </div>
+            );
+          })}
+          {state.ready && !state.channels.length && <p className="p-2 text-xs text-ink-500">Waiting for the bot to report channels…</p>}
+        </nav>
+
+        <main className="flex min-h-[50vh] min-w-0 flex-1 flex-col">
+          <div className="border-b border-ink-800 px-4 py-2.5 text-sm">
+            <span className="text-ink-500">#</span> <span className="font-semibold">{channel?.name ?? "…"}</span>
+          </div>
+          <Feed
+            messages={channelId ? (state.feeds[channelId] ?? []) : []}
+            authors={state.authors}
+            fresh={state.fresh}
+            loading={!state.ready || Boolean(channelId && !state.loadedChannels[channelId])}
+            channelName={channel?.name ?? ""}
+            onOpenTicket={setTicketId}
+          />
+        </main>
+
+        <aside className="flex min-h-0 shrink-0 flex-col border-t border-ink-800 bg-ink-900/50 md:w-96 md:border-l md:border-t-0">
+          <div className="flex border-b border-ink-800 px-2">
+            {tabs.map((t) => (
+              <button
+                key={t.id}
+                onClick={() => setTab(t.id)}
+                className={cx("relative px-3 py-2.5 text-xs font-medium", tab === t.id ? "text-ink-100" : "text-ink-500 hover:text-ink-300")}
+              >
+                {t.label}
+                {t.count ? <span className={cx("ml-1.5 rounded-full px-1.5 text-[10px]", t.id === "actors" ? "bg-rose-500/20 text-rose-300" : "bg-ink-700")}>{t.count}</span> : null}
+                {tab === t.id && <span className="absolute inset-x-2 -bottom-px h-0.5 rounded bg-brand" />}
+              </button>
+            ))}
+          </div>
+          <div className="min-h-0 flex-1 overflow-y-auto">
+            {tab === "tickets" && <TicketList tickets={tickets} onOpen={setTicketId} />}
+            {tab === "actors" && <BadActors authors={authors} isAdmin={isAdmin} onError={notify} />}
+            {tab === "unanswered" && <Unanswered version={state.version} channels={state.channels} onJump={setChannelId} />}
+            {tab === "audit" && <AuditLog actions={Object.values(state.modActions)} authors={state.authors} />}
+          </div>
+        </aside>
+      </div>
+
+      {ticket && <TicketDrawer ticket={ticket} isAdmin={isAdmin} onClose={() => setTicketId(null)} onError={notify} />}
+      <AdminDrawer
+        open={adminOpen}
+        onClose={() => setAdminOpen(false)}
+        isAdmin={isAdmin}
+        onToken={setIsAdmin}
+        scenarios={state.scenarios}
+        sim={state.sim}
+        onError={notify}
+      />
+      {toast && <div className="fixed bottom-4 left-1/2 z-50 -translate-x-1/2 rounded-lg bg-red-500/90 px-4 py-2 text-sm text-white shadow-xl">{toast}</div>}
+    </div>
+  );
+}

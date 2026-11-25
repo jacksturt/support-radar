@@ -1,0 +1,254 @@
+// Turns rows into the DTOs the browser consumes. Every SSE event and REST
+// response goes through here so the live stream and initial page load agree.
+import {
+  db,
+  dailyBudget,
+  decayedRisk,
+  FLAG_THRESHOLD,
+  schema,
+  spentToday,
+  SUPPORT_INTENTS,
+} from "@radar/shared";
+import type {
+  AuthorDTO,
+  ChannelDTO,
+  IncidentDTO,
+  MessageDTO,
+  ModActionDTO,
+  SimRunDTO,
+  StatsDTO,
+  TicketDTO,
+  UnansweredDTO,
+} from "@radar/shared/dto";
+import { and, asc, desc, eq, gt, inArray, lt, sql, type SQL } from "drizzle-orm";
+
+const { messages, authors, analyses, tickets, incidents, channels, modActions, simRuns } = schema;
+
+const iso = (d: Date | null) => (d ? d.toISOString() : null);
+
+export function toAuthor(a: typeof authors.$inferSelect): AuthorDTO {
+  const risk = decayedRisk(a.riskScore, a.riskUpdatedAt);
+  return {
+    id: a.id,
+    username: a.username,
+    displayName: a.displayName,
+    avatarUrl: a.avatarUrl,
+    isBot: a.isBot,
+    risk: Math.round(risk * 10) / 10,
+    flagged: risk >= FLAG_THRESHOLD,
+    labelCounts: a.labelCounts,
+  };
+}
+
+const ticketForMessage = sql<number | null>`(select t.id from tickets t where ${messages.id} = any(t.message_ids) order by t.id limit 1)`;
+
+async function selectMessages(where: SQL | undefined, order: "asc" | "desc", limit: number): Promise<MessageDTO[]> {
+  const rows = await db
+    .select({ m: messages, a: authors, an: analyses, ticketId: ticketForMessage })
+    .from(messages)
+    .innerJoin(authors, eq(authors.id, messages.authorId))
+    .leftJoin(analyses, eq(analyses.messageId, messages.id))
+    .where(where)
+    .orderBy(order === "asc" ? asc(messages.createdAt) : desc(messages.createdAt), order === "asc" ? asc(messages.id) : desc(messages.id))
+    .limit(limit);
+  return rows.map(({ m, a, an, ticketId }) => ({
+    id: m.id,
+    discordId: m.discordId,
+    channelId: m.channelId,
+    content: m.deletedAt ? "" : m.content,
+    createdAt: m.createdAt.toISOString(),
+    editedAt: iso(m.editedAt),
+    deletedAt: iso(m.deletedAt),
+    replyToDiscordId: m.replyToDiscordId,
+    analysisStatus: m.analysisStatus,
+    author: toAuthor(a),
+    analysis: an
+      ? {
+          sentiment: an.sentiment,
+          intent: an.intent,
+          labels: an.labels,
+          labelConfidence: an.labelConfidence,
+          rationale: an.rationale,
+          source: an.source,
+          latencyMs: an.latencyMs,
+        }
+      : null,
+    ticketId: ticketId == null ? null : Number(ticketId),
+  }));
+}
+
+export async function messageById(id: number): Promise<MessageDTO | null> {
+  return (await selectMessages(eq(messages.id, id), "asc", 1))[0] ?? null;
+}
+
+export async function messagesByIds(ids: number[]): Promise<MessageDTO[]> {
+  if (!ids.length) return [];
+  return selectMessages(inArray(messages.id, ids), "asc", ids.length);
+}
+
+/** Latest `limit` messages in a channel (optionally before a cursor), oldest first. */
+export async function channelMessages(channelId: string, beforeId: number | null, limit: number): Promise<MessageDTO[]> {
+  const where = and(eq(messages.channelId, channelId), beforeId ? lt(messages.id, beforeId) : undefined);
+  return (await selectMessages(where, "desc", limit)).reverse();
+}
+
+export async function authorById(id: string): Promise<AuthorDTO | null> {
+  const a = await db.query.authors.findFirst({ where: (t, { eq }) => eq(t.id, id) });
+  return a ? toAuthor(a) : null;
+}
+
+export async function riskyAuthors(): Promise<AuthorDTO[]> {
+  const rows = await db.select().from(authors).where(gt(authors.riskScore, 0)).orderBy(desc(authors.riskScore)).limit(100);
+  return rows.map(toAuthor).filter((a) => a.risk >= 1).sort((x, y) => y.risk - x.risk);
+}
+
+async function selectTickets(where: SQL | undefined, limit = 200): Promise<TicketDTO[]> {
+  const rows = await db
+    .select({ t: tickets, a: authors })
+    .from(tickets)
+    .innerJoin(authors, eq(authors.id, tickets.authorId))
+    .where(where)
+    .orderBy(desc(tickets.updatedAt))
+    .limit(limit);
+  return rows.map(({ t, a }) => ({
+    id: t.id,
+    status: t.status,
+    title: t.title,
+    category: t.category,
+    priority: t.priority,
+    summary: t.summary,
+    channelId: t.channelId,
+    messageIds: t.messageIds,
+    discordThreadId: t.discordThreadId,
+    createdAt: t.createdAt.toISOString(),
+    updatedAt: t.updatedAt.toISOString(),
+    author: toAuthor(a),
+  }));
+}
+
+export async function ticketById(id: number): Promise<TicketDTO | null> {
+  return (await selectTickets(eq(tickets.id, id), 1))[0] ?? null;
+}
+
+export async function ticketList(statuses: string[]): Promise<TicketDTO[]> {
+  return selectTickets(statuses.length ? inArray(tickets.status, statuses) : undefined);
+}
+
+export function toIncident(i: typeof incidents.$inferSelect): IncidentDTO {
+  return {
+    id: i.id,
+    category: i.category,
+    status: i.status,
+    ticketIds: i.ticketIds,
+    authorCount: i.authorCount,
+    startedAt: i.startedAt.toISOString(),
+    resolvedAt: iso(i.resolvedAt),
+  };
+}
+
+export async function incidentById(id: number): Promise<IncidentDTO | null> {
+  const i = await db.query.incidents.findFirst({ where: (t, { eq }) => eq(t.id, id) });
+  return i ? toIncident(i) : null;
+}
+
+export async function activeIncidents(): Promise<IncidentDTO[]> {
+  const rows = await db.select().from(incidents).where(eq(incidents.status, "active")).orderBy(desc(incidents.startedAt));
+  return rows.map(toIncident);
+}
+
+export async function channelList(): Promise<ChannelDTO[]> {
+  return db
+    .select({ id: channels.id, name: channels.name, category: channels.category, position: channels.position })
+    .from(channels)
+    .orderBy(asc(channels.position));
+}
+
+export function toModAction(m: typeof modActions.$inferSelect): ModActionDTO {
+  return {
+    id: m.id,
+    type: m.type,
+    targetAuthorId: m.targetAuthorId,
+    ticketId: m.ticketId,
+    status: m.status,
+    result: m.result,
+    requestedAt: m.requestedAt.toISOString(),
+  };
+}
+
+export async function modActionById(id: number): Promise<ModActionDTO | null> {
+  const m = await db.query.modActions.findFirst({ where: (t, { eq }) => eq(t.id, id) });
+  return m ? toModAction(m) : null;
+}
+
+export async function recentModActions(): Promise<ModActionDTO[]> {
+  return (await db.select().from(modActions).orderBy(desc(modActions.id)).limit(25)).map(toModAction);
+}
+
+export async function simRunById(id: number): Promise<SimRunDTO | null> {
+  const r = await db.query.simRuns.findFirst({ where: (t, { eq }) => eq(t.id, id) });
+  return r ? { id: r.id, scenario: r.scenario, status: r.status, progress: r.progress, total: r.total, error: r.error } : null;
+}
+
+export async function latestSimRun(): Promise<SimRunDTO | null> {
+  const [r] = await db.select({ id: simRuns.id }).from(simRuns).orderBy(desc(simRuns.id)).limit(1);
+  return r ? simRunById(r.id) : null;
+}
+
+export async function stats(): Promise<StatsDTO> {
+  const [row] = (
+    await db.execute<{ last_hour: number; last_10m: number; avg_sentiment: number | null; open_tickets: number }>(sql`
+      select
+        (select count(*)::int from messages where created_at > now() - interval '1 hour' and deleted_at is null) as last_hour,
+        (select count(*)::int from messages where created_at > now() - interval '10 minutes' and deleted_at is null) as last_10m,
+        (select avg(a.sentiment)::float from analyses a join messages m on m.id = a.message_id
+           where m.created_at > now() - interval '1 hour') as avg_sentiment,
+        (select count(*)::int from tickets where status in ('suggested', 'open')) as open_tickets`)
+  ).rows;
+  const flagged = (await riskyAuthors()).filter((a) => a.flagged).length;
+  return {
+    messagesLastHour: row?.last_hour ?? 0,
+    messagesPerMinute: Math.round(((row?.last_10m ?? 0) / 10) * 10) / 10,
+    avgSentiment: row?.avg_sentiment ?? null,
+    openTickets: row?.open_tickets ?? 0,
+    flaggedAuthors: flagged,
+    llmSpentToday: Math.round((await spentToday()) * 10000) / 10000,
+    llmBudget: dailyBudget(),
+  };
+}
+
+/**
+ * People who asked for help and haven't heard back. "Answered" is a heuristic:
+ * a later message from someone else in the same channel that replies to them,
+ * mentions them, or was classified as an answer, or a ticket thread exists.
+ */
+export async function unanswered(minMinutes = 2): Promise<UnansweredDTO[]> {
+  const result = await db.execute<{ id: number }>(sql`
+    select distinct on (m.author_id, m.channel_id) m.id
+    from messages m
+    join analyses a on a.message_id = m.id
+    where a.intent in (${sql.join(SUPPORT_INTENTS.map((i) => sql`${i}`), sql`, `)})
+      and m.deleted_at is null
+      and m.created_at < now() - ${`${minMinutes} minutes`}::interval
+      and m.created_at > now() - interval '24 hours'
+      and not exists (
+        select 1 from messages r
+        left join analyses ra on ra.message_id = r.id
+        where r.channel_id = m.channel_id
+          and r.author_id <> m.author_id
+          and r.created_at > m.created_at
+          and r.deleted_at is null
+          and (r.reply_to_discord_id = m.discord_id
+               or m.author_id = any(r.mentions)
+               or (ra.intent = 'answer' and r.created_at < m.created_at + interval '15 minutes'))
+      )
+      and not exists (
+        select 1 from tickets t where m.id = any(t.message_ids) and (t.discord_thread_id is not null or t.status in ('dismissed', 'resolved'))
+      )
+    order by m.author_id, m.channel_id, m.created_at asc`);
+  const ids = result.rows.map((r) => Number(r.id));
+  const msgs = await messagesByIds(ids);
+  const now = Date.now();
+  return msgs
+    .map((message) => ({ message, waitingMinutes: Math.floor((now - new Date(message.createdAt).getTime()) / 60_000) }))
+    .sort((a, b) => b.waitingMinutes - a.waitingMinutes);
+}

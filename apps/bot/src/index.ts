@@ -1,0 +1,161 @@
+import {
+  ChannelType,
+  Client,
+  Events,
+  GatewayIntentBits,
+  Partials,
+  PermissionFlagsBits,
+  type Guild,
+  type GuildBasedChannel,
+  type Message,
+} from "discord.js";
+import { db, emit, listen, optionalEnv, requireEnv, schema } from "@radar/shared";
+import { notInArray } from "drizzle-orm";
+import { startAnalyzer } from "./analyzer.js";
+import { ingestDelete, ingestEdit, ingestMessage } from "./ingest.js";
+import { runModAction, runPendingModActions } from "./mod-actions.js";
+
+const GUILD_ID = requireEnv("GUILD_ID");
+const BACKFILL_LIMIT = 50;
+const explicitChannels = new Set(optionalEnv("WATCH_CHANNEL_IDS").split(",").map((s) => s.trim()).filter(Boolean));
+
+const client = new Client({
+  intents: [
+    GatewayIntentBits.Guilds,
+    GatewayIntentBits.GuildMessages,
+    GatewayIntentBits.MessageContent,
+    GatewayIntentBits.GuildMembers,
+  ],
+  // Lets us receive edits/deletes for messages sent before this process started.
+  partials: [Partials.Message, Partials.Channel],
+});
+
+function isWatchable(channel: GuildBasedChannel | null | undefined): channel is Extract<GuildBasedChannel, { type: ChannelType.GuildText | ChannelType.GuildAnnouncement }> {
+  if (!channel || (channel.type !== ChannelType.GuildText && channel.type !== ChannelType.GuildAnnouncement)) return false;
+  if (explicitChannels.size) return explicitChannels.has(channel.id);
+  const me = channel.guild.members.me;
+  return Boolean(me && channel.permissionsFor(me).has([PermissionFlagsBits.ViewChannel, PermissionFlagsBits.ReadMessageHistory]));
+}
+
+const watched = (msg: { guildId: string | null; channel: unknown }) =>
+  msg.guildId === GUILD_ID && isWatchable(msg.channel as GuildBasedChannel);
+
+async function syncChannels(guild: Guild): Promise<void> {
+  const all = await guild.channels.fetch();
+  const rows = [...all.values()].filter(isWatchable).map((c) => ({
+    id: c.id,
+    name: c.name,
+    category: c.parent?.name ?? null,
+    position: (c.parent?.position ?? 0) * 1000 + c.position,
+  }));
+  await db.transaction(async (tx) => {
+    for (const row of rows) {
+      await tx
+        .insert(schema.channels)
+        .values(row)
+        .onConflictDoUpdate({ target: schema.channels.id, set: { ...row, updatedAt: new Date() } });
+    }
+    if (rows.length) await tx.delete(schema.channels).where(notInArray(schema.channels.id, rows.map((r) => r.id)));
+    await emit("channel.changed", "all", tx);
+  });
+  console.log(`[bot] watching ${rows.length} channels: ${rows.map((r) => "#" + r.name).join(", ")}`);
+}
+
+/**
+ * Close the gap left by downtime: re-read the latest messages in each channel.
+ * Inserts are idempotent on the Discord id, so overlap with live events is harmless.
+ */
+async function backfill(guild: Guild): Promise<void> {
+  const selfId = client.user!.id;
+  let added = 0;
+  for (const channel of guild.channels.cache.values()) {
+    if (!isWatchable(channel)) continue;
+    try {
+      const batch = await channel.messages.fetch({ limit: BACKFILL_LIMIT });
+      for (const msg of [...batch.values()].reverse()) if (await ingestMessage(msg, { selfId })) added++;
+    } catch (err) {
+      console.warn(`[bot] backfill #${channel.name} failed: ${(err as Error).message}`);
+    }
+  }
+  console.log(`[bot] backfill complete, ${added} new messages`);
+}
+
+const analyzer = startAnalyzer();
+
+client.once(Events.ClientReady, async (c) => {
+  console.log(`[bot] logged in as ${c.user.tag}`);
+  const guild = await c.guilds.fetch(GUILD_ID);
+  await syncChannels(guild);
+  await backfill(guild);
+  await runPendingModActions(c);
+  analyzer.wake();
+});
+
+const safe =
+  <T extends unknown[]>(name: string, fn: (...args: T) => Promise<void>) =>
+  (...args: T) =>
+    fn(...args).catch((err) => console.error(`[bot] ${name} failed:`, err));
+
+client.on(
+  Events.MessageCreate,
+  safe("messageCreate", async (msg: Message) => {
+    if (!watched(msg)) return;
+    await ingestMessage(msg, { selfId: client.user!.id });
+  }),
+);
+
+client.on(
+  Events.MessageUpdate,
+  safe("messageUpdate", async (_old, msg) => {
+    if (!watched(msg)) return;
+    const full = msg.partial ? await msg.fetch() : msg;
+    // Embed unfurls also fire updates; only real content edits matter.
+    if (!full.editedTimestamp) return;
+    await ingestEdit(full, { selfId: client.user!.id });
+  }),
+);
+
+client.on(
+  Events.MessageDelete,
+  safe("messageDelete", async (msg) => {
+    if (msg.guildId !== GUILD_ID) return;
+    await ingestDelete(msg);
+  }),
+);
+
+for (const event of [Events.ChannelCreate, Events.ChannelUpdate, Events.ChannelDelete] as const) {
+  client.on(
+    event,
+    safe(event, async () => {
+      await syncChannels(await client.guilds.fetch(GUILD_ID));
+    }),
+  );
+}
+
+listen(
+  (event) => {
+    if (event.type === "message.created" || event.type === "message.updated") analyzer.wake();
+    if (event.type === "mod_action.requested") void runModAction(client, Number(event.refId));
+  },
+  { label: "bot", onReconnect: () => void runPendingModActions(client) },
+);
+
+try {
+  await client.login(requireEnv("DISCORD_TOKEN"));
+} catch (err) {
+  if ((err as Error).message.includes("disallowed intents")) {
+    console.error("[bot] Discord rejected the gateway intents. In the developer portal, open this application -> Bot and enable");
+    console.error("      \"Server Members Intent\" and \"Message Content Intent\", then Save Changes.");
+    process.exit(1);
+  }
+  throw err;
+}
+
+const shutdown = async () => {
+  console.log("[bot] shutting down");
+  await client.destroy();
+  process.exit(0);
+};
+process.on("SIGTERM", shutdown);
+process.on("SIGINT", shutdown);
+

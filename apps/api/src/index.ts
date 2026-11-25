@@ -1,0 +1,176 @@
+import { serve } from "@hono/node-server";
+import { BudgetExceededError, db, emit, optionalEnv, pool, requireEnv, schema, SCENARIOS } from "@radar/shared";
+import type { BootstrapDTO } from "@radar/shared/dto";
+import { desc, eq, inArray, sql } from "drizzle-orm";
+import { Hono, type MiddlewareHandler } from "hono";
+import { bearerAuth } from "hono/bearer-auth";
+import { cors } from "hono/cors";
+import { logger } from "hono/logger";
+import { streamSSE } from "hono/streaming";
+import { z } from "zod";
+import { freshen, suggestPoints } from "./assist.js";
+import {
+  activeIncidents,
+  channelList,
+  channelMessages,
+  latestSimRun,
+  messagesByIds,
+  recentModActions,
+  riskyAuthors,
+  stats,
+  ticketById,
+  ticketList,
+  unanswered,
+} from "./hydrate.js";
+import { clientCount, startHub, subscribe } from "./stream.js";
+
+const { tickets, incidents, modActions, simRuns, events } = schema;
+
+const app = new Hono();
+const origins = optionalEnv("CORS_ORIGINS", "http://localhost:5173").split(",").map((s) => s.trim());
+
+app.use("*", logger((line) => (line.includes("/api/stream") ? undefined : console.log(line))));
+app.use("/api/*", cors({ origin: origins.includes("*") ? "*" : origins, allowHeaders: ["Authorization", "Content-Type"] }));
+
+app.onError((err, c) => {
+  if (err instanceof BudgetExceededError) return c.json({ error: err.message }, 429);
+  if (err instanceof z.ZodError) return c.json({ error: "invalid request", issues: err.issues }, 400);
+  if ("getResponse" in err) return (err as unknown as { getResponse: () => Response }).getResponse();
+  console.error("[api]", err);
+  return c.json({ error: err.message || "internal error" }, 500);
+});
+
+app.get("/healthz", async (c) => {
+  await pool.query("select 1");
+  return c.json({ ok: true, sseClients: clientCount() });
+});
+
+// ---------- read API (public) ----------
+
+app.get("/api/bootstrap", async (c) => {
+  const [last] = await db.select({ id: events.id }).from(events).orderBy(desc(events.id)).limit(1);
+  const body: BootstrapDTO = {
+    lastEventId: last?.id ?? 0,
+    channels: await channelList(),
+    stats: await stats(),
+    incidents: await activeIncidents(),
+    scenarios: SCENARIOS.map(({ id, name, description }) => ({ id, name, description })),
+  };
+  return c.json(body);
+});
+
+app.get("/api/stream", (c) => {
+  const header = c.req.header("Last-Event-ID") ?? c.req.query("since");
+  const since = header && /^\d+$/.test(header) ? Number(header) : null;
+  return streamSSE(c, async (stream) => {
+    const unsubscribe = await subscribe(since, (msg) => {
+      void stream.writeSSE({ id: String(msg.id), event: msg.event, data: JSON.stringify(msg.data) });
+    });
+    // Proxies drop idle connections; a comment line every 20s keeps it open.
+    const ping = setInterval(() => void stream.write(": ping\n\n"), 20_000);
+    await new Promise<void>((resolve) => stream.onAbort(resolve));
+    clearInterval(ping);
+    unsubscribe();
+  });
+});
+
+app.get("/api/messages", async (c) => {
+  const q = z
+    .object({ channel: z.string(), before: z.coerce.number().optional(), limit: z.coerce.number().min(1).max(200).default(50) })
+    .parse(c.req.query());
+  return c.json(await channelMessages(q.channel, q.before ?? null, q.limit));
+});
+
+app.get("/api/channels", async (c) => c.json(await channelList()));
+app.get("/api/stats", async (c) => c.json(await stats()));
+app.get("/api/authors/risky", async (c) => c.json(await riskyAuthors()));
+app.get("/api/unanswered", async (c) => c.json(await unanswered()));
+app.get("/api/incidents", async (c) => c.json(await activeIncidents()));
+app.get("/api/mod-actions", async (c) => c.json(await recentModActions()));
+app.get("/api/sim/latest", async (c) => c.json(await latestSimRun()));
+
+app.get("/api/tickets", async (c) => {
+  const statuses = (c.req.query("status") ?? "suggested,open").split(",").filter(Boolean);
+  return c.json(await ticketList(statuses));
+});
+
+app.get("/api/tickets/:id", async (c) => {
+  const ticket = await ticketById(Number(c.req.param("id")));
+  if (!ticket) return c.json({ error: "not found" }, 404);
+  return c.json({ ticket, messages: await messagesByIds(ticket.messageIds) });
+});
+
+// ---------- moderator actions (ADMIN_TOKEN) ----------
+
+const admin: MiddlewareHandler = bearerAuth({ token: requireEnv("ADMIN_TOKEN") });
+
+app.post("/api/admin/check", admin, (c) => c.json({ ok: true }));
+
+async function requestModAction(values: typeof modActions.$inferInsert) {
+  return db.transaction(async (tx) => {
+    const [row] = await tx.insert(modActions).values(values).returning();
+    await emit("mod_action.requested", row!.id, tx);
+    return row!;
+  });
+}
+
+app.post("/api/tickets/:id/open-thread", admin, async (c) => {
+  const id = Number(c.req.param("id"));
+  return c.json(await requestModAction({ type: "open_thread", ticketId: id }), 202);
+});
+
+app.post("/api/tickets/:id/status", admin, async (c) => {
+  const id = Number(c.req.param("id"));
+  const { status } = z.object({ status: z.enum(["dismissed", "resolved", "suggested"]) }).parse(await c.req.json());
+  await db.transaction(async (tx) => {
+    await tx.update(tickets).set({ status, updatedAt: new Date() }).where(eq(tickets.id, id));
+    await emit("ticket.changed", id, tx);
+  });
+  return c.json(await ticketById(id));
+});
+
+app.post("/api/authors/:id/timeout", admin, async (c) => {
+  const body = z.object({ minutes: z.number().int().min(1).max(10_080).default(10), reason: z.string().max(400).optional() }).parse(await c.req.json().catch(() => ({})));
+  return c.json(
+    await requestModAction({ type: "timeout", targetAuthorId: c.req.param("id"), params: { minutes: body.minutes, reason: body.reason ?? "Flagged by Support Radar" } }),
+    202,
+  );
+});
+
+app.post("/api/incidents/:id/resolve", admin, async (c) => {
+  const id = Number(c.req.param("id"));
+  await db.transaction(async (tx) => {
+    await tx.update(incidents).set({ status: "resolved", resolvedAt: new Date(), updatedAt: new Date() }).where(eq(incidents.id, id));
+    await emit("incident.changed", id, tx);
+  });
+  return c.json({ ok: true });
+});
+
+app.post("/api/sim/run", admin, async (c) => {
+  const { scenario } = z.object({ scenario: z.enum(SCENARIOS.map((s) => s.id) as [string, ...string[]]) }).parse(await c.req.json());
+  const busy = await db.select({ id: simRuns.id }).from(simRuns).where(inArray(simRuns.status, ["pending", "running"])).limit(1);
+  if (busy.length) return c.json({ error: "a scenario is already running" }, 409);
+  const total = SCENARIOS.find((s) => s.id === scenario)!.steps.length;
+  const run = await db.transaction(async (tx) => {
+    const [row] = await tx.insert(simRuns).values({ scenario, total }).returning();
+    await emit("sim.requested", row!.id, tx);
+    return row!;
+  });
+  return c.json(run, 202);
+});
+
+app.post("/api/tickets/:id/assist/points", admin, async (c) => c.json(await suggestPoints(Number(c.req.param("id")))));
+
+app.post("/api/tickets/:id/assist/freshen", admin, async (c) => {
+  const { draft } = z.object({ draft: z.string().min(1).max(4000) }).parse(await c.req.json());
+  return c.json(await freshen(Number(c.req.param("id")), draft));
+});
+
+// ---------- boot ----------
+
+startHub();
+// Stale-but-harmless sims from a crashed simulator shouldn't block new runs forever.
+await db.execute(sql`update sim_runs set status = 'failed', error = 'abandoned' where status in ('pending','running') and created_at < now() - interval '15 minutes'`);
+
+const port = Number(process.env.PORT ?? 8787);
+serve({ fetch: app.fetch, port }, () => console.log(`[api] listening on :${port}`));

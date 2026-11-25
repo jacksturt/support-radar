@@ -1,0 +1,170 @@
+import {
+  bigint,
+  bigserial,
+  boolean,
+  date,
+  index,
+  integer,
+  jsonb,
+  pgTable,
+  real,
+  serial,
+  text,
+  timestamp,
+} from "drizzle-orm/pg-core";
+
+const ts = (name: string) => timestamp(name, { withTimezone: true });
+
+export const channels = pgTable("channels", {
+  id: text("id").primaryKey(),
+  name: text("name").notNull(),
+  category: text("category"),
+  position: integer("position").notNull().default(0),
+  updatedAt: ts("updated_at").notNull().defaultNow(),
+});
+
+export const authors = pgTable("authors", {
+  id: text("id").primaryKey(),
+  username: text("username").notNull(),
+  displayName: text("display_name").notNull(),
+  avatarUrl: text("avatar_url"),
+  isBot: boolean("is_bot").notNull().default(false),
+  riskScore: real("risk_score").notNull().default(0),
+  riskUpdatedAt: ts("risk_updated_at"),
+  labelCounts: jsonb("label_counts").$type<Record<string, number>>().notNull().default({}),
+  firstSeen: ts("first_seen").notNull().defaultNow(),
+  lastSeen: ts("last_seen").notNull().defaultNow(),
+});
+
+export const messages = pgTable(
+  "messages",
+  {
+    id: bigserial("id", { mode: "number" }).primaryKey(),
+    discordId: text("discord_id").notNull().unique(),
+    channelId: text("channel_id").notNull(),
+    authorId: text("author_id").notNull(),
+    content: text("content").notNull(),
+    replyToDiscordId: text("reply_to_discord_id"),
+    mentions: text("mentions").array().notNull().default([]),
+    createdAt: ts("created_at").notNull(),
+    editedAt: ts("edited_at"),
+    deletedAt: ts("deleted_at"),
+    // pending -> processing -> done | failed | skipped
+    analysisStatus: text("analysis_status").notNull().default("pending"),
+    claimedAt: ts("claimed_at"),
+    attempts: integer("attempts").notNull().default(0),
+  },
+  (t) => [
+    index("messages_channel_created_idx").on(t.channelId, t.createdAt),
+    index("messages_author_created_idx").on(t.authorId, t.createdAt),
+    index("messages_analysis_status_idx").on(t.analysisStatus),
+  ],
+);
+
+export type TicketSuggestion = {
+  title: string;
+  category: string;
+  priority: string;
+  summary: string;
+};
+
+export const analyses = pgTable("analyses", {
+  messageId: bigint("message_id", { mode: "number" })
+    .primaryKey()
+    .references(() => messages.id, { onDelete: "cascade" }),
+  sentiment: real("sentiment").notNull(),
+  intent: text("intent").notNull(),
+  labels: text("labels").array().notNull().default([]),
+  labelConfidence: jsonb("label_confidence").$type<Record<string, number>>().notNull().default({}),
+  rationale: text("rationale").notNull().default(""),
+  ticket: jsonb("ticket").$type<TicketSuggestion | null>(),
+  source: text("source").notNull(), // llm | prefilter | llm+prefilter
+  model: text("model"),
+  latencyMs: integer("latency_ms"),
+  createdAt: ts("created_at").notNull().defaultNow(),
+});
+
+export const tickets = pgTable(
+  "tickets",
+  {
+    id: serial("id").primaryKey(),
+    status: text("status").notNull().default("suggested"),
+    title: text("title").notNull(),
+    category: text("category").notNull(),
+    priority: text("priority").notNull(),
+    summary: text("summary").notNull(),
+    authorId: text("author_id").notNull(),
+    channelId: text("channel_id").notNull(),
+    messageIds: bigint("message_ids", { mode: "number" }).array().notNull().default([]),
+    discordThreadId: text("discord_thread_id"),
+    createdAt: ts("created_at").notNull().defaultNow(),
+    updatedAt: ts("updated_at").notNull().defaultNow(),
+  },
+  (t) => [index("tickets_category_created_idx").on(t.category, t.createdAt)],
+);
+
+export const incidents = pgTable("incidents", {
+  id: serial("id").primaryKey(),
+  category: text("category").notNull(),
+  status: text("status").notNull().default("active"),
+  ticketIds: integer("ticket_ids").array().notNull().default([]),
+  authorCount: integer("author_count").notNull().default(0),
+  startedAt: ts("started_at").notNull().defaultNow(),
+  updatedAt: ts("updated_at").notNull().defaultNow(),
+  resolvedAt: ts("resolved_at"),
+});
+
+export const modActions = pgTable("mod_actions", {
+  id: serial("id").primaryKey(),
+  type: text("type").notNull(), // open_thread | timeout
+  targetAuthorId: text("target_author_id"),
+  ticketId: integer("ticket_id"),
+  params: jsonb("params").$type<Record<string, unknown>>().notNull().default({}),
+  status: text("status").notNull().default("pending"), // pending | done | failed
+  result: text("result"),
+  requestedAt: ts("requested_at").notNull().defaultNow(),
+  completedAt: ts("completed_at"),
+});
+
+export const simRuns = pgTable("sim_runs", {
+  id: serial("id").primaryKey(),
+  scenario: text("scenario").notNull(),
+  status: text("status").notNull().default("pending"), // pending | running | done | failed
+  progress: integer("progress").notNull().default(0),
+  total: integer("total").notNull().default(0),
+  error: text("error"),
+  createdAt: ts("created_at").notNull().defaultNow(),
+  finishedAt: ts("finished_at"),
+});
+
+export const replyAssists = pgTable("reply_assists", {
+  id: serial("id").primaryKey(),
+  ticketId: integer("ticket_id").notNull(),
+  kind: text("kind").notNull(), // points | freshen
+  input: text("input"),
+  output: jsonb("output").notNull(),
+  model: text("model").notNull(),
+  createdAt: ts("created_at").notNull().defaultNow(),
+});
+
+export const llmUsage = pgTable("llm_usage", {
+  id: serial("id").primaryKey(),
+  day: date("day").notNull().defaultNow(),
+  purpose: text("purpose").notNull(),
+  model: text("model").notNull(),
+  inputTokens: integer("input_tokens").notNull(),
+  outputTokens: integer("output_tokens").notNull(),
+  costUsd: real("cost_usd").notNull(),
+  createdAt: ts("created_at").notNull().defaultNow(),
+});
+
+// Transactional outbox. A trigger (see the custom migration) fires
+// pg_notify('radar_events', 'id|type|ref') on every insert, so an event is only
+// broadcast if the transaction that wrote it commits, and the bigserial id
+// doubles as the SSE event id for Last-Event-ID replay.
+export const events = pgTable("events", {
+  id: bigserial("id", { mode: "number" }).primaryKey(),
+  type: text("type").notNull(),
+  refId: text("ref_id").notNull(),
+  createdAt: ts("created_at").notNull().defaultNow(),
+});

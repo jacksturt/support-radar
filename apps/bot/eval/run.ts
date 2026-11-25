@@ -1,0 +1,100 @@
+// npm run eval  — runs every fixture through the production classifier and
+// prints per-label precision/recall, intent accuracy and ticket accuracy.
+// Costs roughly a cent on Haiku. Exit code 1 if any threshold is missed.
+import { LABEL_THRESHOLD, LABELS, llmConfigured, pool, spentToday } from "@radar/shared";
+import { classify } from "../src/classify.js";
+import { FIXTURES } from "./fixtures.js";
+
+if (!llmConfigured()) {
+  console.error("Set ANTHROPIC_API_KEY to run the eval.");
+  process.exit(1);
+}
+
+const THRESHOLDS = { labelF1: 0.75, intent: 0.8, ticket: 0.85 };
+const CONCURRENCY = 5;
+
+type Row = { i: number; predicted: string[]; intent: string; ticket: boolean; error?: string };
+const results: Row[] = [];
+const before = await spentToday();
+
+let next = 0;
+await Promise.all(
+  Array.from({ length: CONCURRENCY }, async () => {
+    while (next < FIXTURES.length) {
+      const i = next++;
+      const f = FIXTURES[i]!;
+      try {
+        const { result } = await classify({ author: "user", content: f.text, context: [], authorHistory: {}, signals: [] });
+        results.push({
+          i,
+          predicted: result.labels.filter((l) => l.confidence >= LABEL_THRESHOLD).map((l) => l.label),
+          intent: result.intent,
+          ticket: result.ticket != null && ["question", "bug_report", "billing", "feature_request"].includes(result.intent),
+        });
+      } catch (err) {
+        results.push({ i, predicted: [], intent: "error", ticket: false, error: (err as Error).message });
+      }
+      process.stdout.write(".");
+    }
+  }),
+);
+console.log("\n");
+results.sort((a, b) => a.i - b.i);
+
+// Per-label confusion counts.
+const stats = Object.fromEntries(LABELS.map((l) => [l, { tp: 0, fp: 0, fn: 0 }]));
+let intentHits = 0;
+let ticketHits = 0;
+const misses: string[] = [];
+
+for (const r of results) {
+  const f = FIXTURES[r.i]!;
+  const expectedIntents = Array.isArray(f.intent) ? f.intent : [f.intent];
+  for (const l of LABELS) {
+    const exp = f.labels.includes(l);
+    const got = r.predicted.includes(l);
+    if (exp && got) stats[l]!.tp++;
+    else if (got) stats[l]!.fp++;
+    else if (exp) stats[l]!.fn++;
+  }
+  // Partial label credit: missing one of two expected labels counts as a miss in the table, not here.
+  const labelOk = f.labels.every((l) => r.predicted.includes(l)) && r.predicted.every((l) => (f.labels as string[]).includes(l));
+  const intentOk = expectedIntents.includes(r.intent as never);
+  const ticketOk = r.ticket === f.ticket;
+  if (intentOk) intentHits++;
+  if (ticketOk) ticketHits++;
+  if (!labelOk || !intentOk || !ticketOk) {
+    misses.push(
+      `  ${r.error ? "ERROR " + r.error : ""}"${f.text.slice(0, 70)}${f.text.length > 70 ? "…" : ""}"\n` +
+        `     expected intent=${expectedIntents.join("|")} labels=[${f.labels}] ticket=${f.ticket}\n` +
+        `     got      intent=${r.intent} labels=[${r.predicted}] ticket=${r.ticket}${f.note ? `   (${f.note})` : ""}`,
+    );
+  }
+}
+
+const pct = (n: number) => (Number.isFinite(n) ? `${(n * 100).toFixed(0)}%`.padStart(5) : "   – ");
+console.log("label               precision  recall   F1   (tp/fp/fn)");
+let tp = 0, fp = 0, fn = 0;
+for (const l of LABELS) {
+  const s = stats[l]!;
+  tp += s.tp; fp += s.fp; fn += s.fn;
+  const p = s.tp / (s.tp + s.fp);
+  const r = s.tp / (s.tp + s.fn);
+  const f1 = (2 * p * r) / (p + r);
+  console.log(`${l.padEnd(20)}${pct(p)}     ${pct(r)}  ${pct(f1)}   (${s.tp}/${s.fp}/${s.fn})`);
+}
+const microP = tp / (tp + fp), microR = tp / (tp + fn);
+const microF1 = (2 * microP * microR) / (microP + microR);
+const intentAcc = intentHits / results.length;
+const ticketAcc = ticketHits / results.length;
+
+console.log(`\nlabels micro-F1  ${pct(microF1)}  (threshold ${pct(THRESHOLDS.labelF1)})`);
+console.log(`intent accuracy  ${pct(intentAcc)}  (threshold ${pct(THRESHOLDS.intent)})`);
+console.log(`ticket accuracy  ${pct(ticketAcc)}  (threshold ${pct(THRESHOLDS.ticket)})`);
+console.log(`cost             $${((await spentToday()) - before).toFixed(4)}`);
+if (misses.length) console.log(`\nMisses (${misses.length}/${results.length}):\n${misses.join("\n")}`);
+
+await pool.end();
+const pass = microF1 >= THRESHOLDS.labelF1 && intentAcc >= THRESHOLDS.intent && ticketAcc >= THRESHOLDS.ticket;
+console.log(pass ? "\nPASS" : "\nFAIL");
+process.exit(pass ? 0 : 1);

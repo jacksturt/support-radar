@@ -1,0 +1,118 @@
+import {
+  emit,
+  PRIORITIES,
+  schema,
+  type Tx,
+  type TicketStatus,
+} from "@radar/shared";
+import { and, desc, eq, gt, inArray, ne, sql } from "drizzle-orm";
+import type { Classification } from "./classify.js";
+
+const { tickets, incidents } = schema;
+
+/** Follow-ups from the same author on the same category within this window join the existing ticket. */
+const MERGE_WINDOW_MS = 2 * 3_600_000;
+/** This many distinct people reporting the same category within the window is a probable incident. */
+const INCIDENT_AUTHORS = 3;
+const INCIDENT_WINDOW_MS = 10 * 60_000;
+const INCIDENT_CATEGORIES = new Set(["deploy", "build", "networking", "database", "billing", "account"]);
+
+const maxPriority = (a: string, b: string) =>
+  PRIORITIES.indexOf(a as (typeof PRIORITIES)[number]) >= PRIORITIES.indexOf(b as (typeof PRIORITIES)[number]) ? a : b;
+
+/**
+ * Create or extend a suggested ticket. Callers hold a per-author advisory lock
+ * so two messages from the same person can't race into duplicate tickets.
+ */
+export async function upsertTicket(
+  tx: Tx,
+  msg: { id: number; authorId: string; channelId: string },
+  suggestion: NonNullable<Classification["ticket"]>,
+): Promise<{ ticketId: number; created: boolean }> {
+  const active: TicketStatus[] = ["suggested", "open"];
+  const [existing] = await tx
+    .select()
+    .from(tickets)
+    .where(
+      and(
+        eq(tickets.authorId, msg.authorId),
+        eq(tickets.category, suggestion.category),
+        inArray(tickets.status, active),
+        gt(tickets.updatedAt, new Date(Date.now() - MERGE_WINDOW_MS)),
+      ),
+    )
+    .orderBy(desc(tickets.updatedAt))
+    .limit(1);
+
+  if (existing) {
+    await tx
+      .update(tickets)
+      .set({
+        priority: maxPriority(existing.priority, suggestion.priority),
+        messageIds: existing.messageIds.includes(msg.id) ? existing.messageIds : [...existing.messageIds, msg.id],
+        updatedAt: new Date(),
+      })
+      .where(eq(tickets.id, existing.id));
+    await emit("ticket.changed", existing.id, tx);
+    return { ticketId: existing.id, created: false };
+  }
+
+  const [row] = await tx
+    .insert(tickets)
+    .values({
+      title: suggestion.title,
+      category: suggestion.category,
+      priority: suggestion.priority,
+      summary: suggestion.summary,
+      authorId: msg.authorId,
+      channelId: msg.channelId,
+      messageIds: [msg.id],
+    })
+    .returning({ id: tickets.id });
+  await emit("ticket.changed", row!.id, tx);
+  await detectIncident(tx, suggestion.category);
+  return { ticketId: row!.id, created: true };
+}
+
+/**
+ * One angry user is a ticket; three different users hitting the same thing
+ * within minutes is probably an outage, and support should know before the
+ * fourth report lands.
+ */
+async function detectIncident(tx: Tx, category: string): Promise<void> {
+  if (!INCIDENT_CATEGORIES.has(category)) return;
+  // Serialize incident creation per category.
+  await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${"incident:" + category}))`);
+
+  const recent = await tx
+    .select({ id: tickets.id, authorId: tickets.authorId })
+    .from(tickets)
+    .where(
+      and(
+        eq(tickets.category, category),
+        ne(tickets.status, "dismissed"),
+        gt(tickets.createdAt, new Date(Date.now() - INCIDENT_WINDOW_MS)),
+      ),
+    );
+  const authorCount = new Set(recent.map((t) => t.authorId)).size;
+  if (authorCount < INCIDENT_AUTHORS) return;
+
+  const ticketIds = recent.map((t) => t.id);
+  const [active] = await tx
+    .select()
+    .from(incidents)
+    .where(and(eq(incidents.category, category), eq(incidents.status, "active")))
+    .limit(1);
+
+  if (active) {
+    const merged = [...new Set([...active.ticketIds, ...ticketIds])];
+    await tx
+      .update(incidents)
+      .set({ ticketIds: merged, authorCount: Math.max(active.authorCount, authorCount), updatedAt: new Date() })
+      .where(eq(incidents.id, active.id));
+    await emit("incident.changed", active.id, tx);
+  } else {
+    const [row] = await tx.insert(incidents).values({ category, ticketIds, authorCount }).returning({ id: incidents.id });
+    await emit("incident.changed", row!.id, tx);
+  }
+}

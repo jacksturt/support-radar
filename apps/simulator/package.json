@@ -1,0 +1,16 @@
+{
+  "name": "@radar/simulator",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "tsx watch --clear-screen=false src/index.ts",
+    "start": "tsx src/index.ts",
+    "typecheck": "tsc -p ."
+  },
+  "dependencies": {
+    "@radar/shared": "*",
+    "discord.js": "^14.28.1",
+    "drizzle-orm": "^0.45.4",
+    "tsx": "^4.23.15"
+  }
+}
