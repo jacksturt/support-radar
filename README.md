@@ -4,7 +4,7 @@ A Discord bot that streams a support community's messages into a live web dashbo
 
 Built for the Railway Senior Support Engineer take-home. The core brief is a bot that streams messages into a front-end through a back-end. I built that, then made the demo server feel like a real support community so the tool has something realistic to work on.
 
-**Live:** web `https://<web>.up.railway.app` · API `https://<api>.up.railway.app/healthz` · Discord test server invite: `<link>`
+**Live:** web https://web-production-53dfcafc.up.railway.app · API https://api-production-ea6c4345.up.railway.app/healthz · Discord test server invite: `<link>`
 
 ---
 
@@ -210,19 +210,42 @@ In Server Settings → **Roles**, drag the "Support Radar" role above the person
 
 ## Deploying on Railway
 
-There's one project. The repo root is the build context for every service, because npm workspaces need the root lockfile. Each service points at its own config file:
+The whole project is defined as code in [`.railway/railway.ts`](.railway/railway.ts), using Railway's Infrastructure as Code (the older `railway.json` config-as-code is deprecated). It declares one Postgres database and four services built from this repo. The repo root is every service's build context, because npm workspaces need the root lockfile.
 
-| Service | Config file path | Public domain | Variables |
+| Service | Public domain | Start | Notes |
 |---|---|---|---|
-| Postgres | (template) | – | – |
-| `api` | `/apps/api/railway.json` | ✅ | `DATABASE_URL=${{Postgres.DATABASE_URL}}`, `ANTHROPIC_API_KEY`, `ADMIN_TOKEN`, `DAILY_LLM_BUDGET_USD`, `CORS_ORIGINS=https://${{web.RAILWAY_PUBLIC_DOMAIN}}` |
-| `bot` | `/apps/bot/railway.json` | – | `DATABASE_URL`, `DISCORD_TOKEN`, `GUILD_ID`, `ANTHROPIC_API_KEY`, `DAILY_LLM_BUDGET_USD` |
-| `simulator` | `/apps/simulator/railway.json` | – | `DATABASE_URL`, `GUILD_ID`, `PERSONA_TOKENS`, `ANTHROPIC_API_KEY`, `DAILY_LLM_BUDGET_USD` |
-| `web` | `/apps/web/railway.json` | ✅ | `VITE_API_URL=https://${{api.RAILWAY_PUBLIC_DOMAIN}}` (baked in at build time) |
+| Postgres | – | – | Railway template |
+| `api` | ✅ | `npm run start -w @radar/api` | Pre-deploy `npm run migrate`, healthcheck `/healthz` |
+| `bot` | – | `npm run start -w @radar/bot` | Exactly 1 replica, restart always |
+| `simulator` | – | `npm run start -w @radar/simulator` | 1 replica, restart always |
+| `web` | ✅ | `npm run start -w @radar/web` | Built with `npm run build -w @radar/web` |
 
-- **Migrations** run as the api's pre-deploy command, so a failed migration blocks the deploy instead of crashing the app.
-- **Watch paths** limit rebuilds to the service that changed (plus `packages/shared`), so a CSS tweak doesn't restart the Discord bot.
-- The bot and simulator use `restartPolicyType: ALWAYS` and a single replica.
+**First-time setup** (from the repo root, after `npm i -g @railway/cli` and `railway login`):
+
+```bash
+railway init --name support-radar
+railway add --database postgres
+for s in api bot simulator web; do railway add --service $s; done
+
+# Secrets live only in Railway. The IaC file keeps them with preserve().
+echo -n "$ANTHROPIC_API_KEY" | railway variable set --service api --stdin ANTHROPIC_API_KEY
+#   api:       ANTHROPIC_API_KEY, ADMIN_TOKEN
+#   bot:       DISCORD_TOKEN, GUILD_ID, ANTHROPIC_API_KEY
+#   simulator: PERSONA_TOKENS, GUILD_ID, ANTHROPIC_API_KEY
+
+# Generated *.up.railway.app domains can't be declared in IaC.
+railway domain --service api --port 8080
+railway domain --service web --port 8080
+
+railway config plan    # preview
+railway config apply   # connects the repo, sets config + variables, deploys
+```
+
+The variables that aren't secret are declared in the file as references: `DATABASE_URL` points at `Postgres.DATABASE_URL`, `VITE_API_URL` at `https://${{api.RAILWAY_PUBLIC_DOMAIN}}`, and the API's `CORS_ORIGINS` at the web domain. After that, every push to `main` redeploys.
+
+- **Migrations** run as the api's pre-deploy command, so a failed migration blocks the deploy and the previous version keeps serving.
+- **Watch patterns** limit rebuilds to the service that changed (plus `packages/shared`), so a CSS tweak doesn't restart the Discord bot.
+- **The bot is pinned to one replica**, because Discord allows one gateway session per token.
 
 ## Alternatives considered
 
@@ -276,3 +299,7 @@ apps/web/src       dashboard
 ```
 
 A note on tooling: the plan was pnpm, but Node 26 no longer ships corepack, so I used npm workspaces. Railway's Railpack builds them the same way.
+
+```
+.railway/railway.ts  Railway Infrastructure as Code (services, commands, variables)
+```
