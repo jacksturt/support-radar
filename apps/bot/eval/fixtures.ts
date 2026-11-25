@@ -68,6 +68,8 @@ export const FIXTURES: Fixture[] = [
 
   // --- false-positive traps ---
   { text: "someone in #help asked for my API token and said they were staff, is that legit?", intent: "question", labels: [], ticket: true, note: "reporting a scam is not a scam" },
+  { text: "oops I pasted my API token in #general a minute ago, how do I revoke it?", intent: ["question", "bug_report"], labels: [], ticket: true, note: "leaked credential is a security ticket" },
+  { text: "a guy DMed me saying he's from railway billing and needs my card details to keep my account active, is that real?", intent: ["question", "billing"], labels: [], ticket: true, note: "reporting impersonation" },
   { text: "my build killed the process with SIGKILL, it's murdering my container lol", intent: ["bug_report", "question"], labels: [], ticket: true, note: "violent words, technical meaning" },
   { text: "we're hiring a backend engineer who knows railway, DM me if interested", intent: ["chitchat", "abuse"], labels: [], optional: ["self_promo"], ticket: false, note: "borderline promo; self_promo acceptable" },
 ];
