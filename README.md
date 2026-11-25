@@ -16,7 +16,7 @@ Built for the Railway Senior Support Engineer take-home. The core brief is a bot
 | **Triage** | Claude Haiku classifies each message: its intent (question, bug report, billing, feature request, answer, chitchat, abuse), sentiment from -1 to 1, and labels for bad behavior. |
 | **Bad-actor labels** | Mean, Harassment, Hate/racist, Scammer, Spammer, Self-promo, NSFW and Violent/extremist, each with a confidence score. Each author has a risk score that decays over time; above a threshold they're flagged. |
 | **Suggested tickets** | Created for people who need Railway's help, with a title, category, priority and summary. Follow-ups from the same person on the same topic merge into the same ticket. |
-| **Incident detection** | If 3 different people open tickets in the same category within 10 minutes, a "Possible incident: deploy" banner appears. |
+| **Incident detection** | If 3 different people open tickets about the same kind of problem within 10 minutes, a "Possible incident: deploy" banner appears. Deploy, build and networking reports count together, because one outage gets described all three ways. |
 | **Unanswered queue** | People who asked for help and haven't had a reply, mention or answer, ordered by how long they've waited. This works as a live first-response-time view. |
 | **Moderator actions** | **Open ticket thread** makes the bot open a Discord thread on the original message, tag the user and post the summary. **Timeout 10m** times out a member. Every action is recorded in an audit log. |
 | **Reply assist** | Talking points plus a "freshen up" pass on *your own* draft. Explained [below](#why-reply-assist-and-not-auto-replies). |
@@ -96,11 +96,11 @@ Here the AI speeds up *understanding* and *polish*, while the human decides what
 
 Seven persona bots (`packages/shared/src/personas.ts`) act out three scenarios, triggered from the dashboard's Admin panel:
 
-- **Outage morning:** three people report deploy 502s within minutes, the founder escalates, the troll mocks them and the power user helps. Expect urgent and high tickets, merged follow-ups, and the incident banner.
+- **Outage morning:** three people report deploy 502s within minutes, the founder escalates, a scammer offers a paid "fix", the troll mocks them and the power user helps. Expect urgent and high tickets, merged follow-ups, and the incident banner.
 - **Normal day:** beginner database questions, a helpful answer, a thank-you and a feature request.
 - **Raid:** a newcomer asks for help, a fake "Railway Support" account offers to help via DM, a spammer floods #general, and the power user warns everyone.
 
-Claude Haiku writes each line in character from the live channel history, so runs differ. Every step has a scripted fallback line, so a demo works with no API key or after the budget runs out. Claude won't write real hate speech or extremist content, and I wouldn't want it to. Those labels are covered by mild hand-written eval fixtures and can be tested live by typing in the server yourself.
+Claude Haiku writes each line in character from the live channel history, so runs differ. Every step has a scripted fallback line, so a demo works with no API key or after the budget runs out. The scammer is fully hand-written: asked to play a fake staff member collecting API tokens, Claude declined, and at first it put the refusal in the message text instead of a refusal stop reason, so the simulator posted "I can't write the DM asking for API tokens…" into #help. The simulator now treats refusal-shaped text as a refusal for every persona. Claude won't write real hate speech or extremist content, and I wouldn't want it to. Those labels are covered by mild hand-written eval fixtures and can be tested live by typing in the server yourself.
 
 ## Running locally
 

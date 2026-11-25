@@ -60,10 +60,12 @@ async function history(channelId: string) {
   return rows.reverse();
 }
 
+const OUT_OF_CHARACTER = /^(I can['’]?t|I cannot|I won['’]?t|I'm not able|I am not able|I'm not going to|Sorry,? (but )?I)|(as an AI|role-?play|phishing lure|I can write a)/i;
+
 async function writeLine(step: ScenarioStep, channelId: string): Promise<string> {
   const persona = PERSONAS[step.persona];
   const fallback = persona.fallbackLines[step.fallback ?? 0] ?? persona.fallbackLines[0]!;
-  if (!llmConfigured()) return fallback;
+  if (persona.scripted || !llmConfigured()) return fallback;
   try {
     await assertBudget();
     const recent = (await history(channelId)).map((m) => `${m.author}: ${m.content}`).join("\n");
@@ -85,7 +87,9 @@ async function writeLine(step: ScenarioStep, channelId: string): Promise<string>
       .join("")
       .trim()
       .replace(/^["']|["']$/g, "");
-    if (response.stop_reason === "refusal" || !text) return fallback;
+    // Claude sometimes declines in plain text instead of with a refusal stop
+    // reason; never post an out-of-character "I can't write that" to the server.
+    if (response.stop_reason === "refusal" || !text || OUT_OF_CHARACTER.test(text)) return fallback;
     return text.slice(0, 1900);
   } catch (err) {
     console.warn(`[sim] LLM unavailable for ${step.persona}, using fallback: ${(err as Error).message}`);

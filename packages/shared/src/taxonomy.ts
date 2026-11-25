@@ -18,7 +18,7 @@ export const LABEL_INFO: Record<Label, { name: string; description: string; risk
   harassment: { name: "Harassment", description: "Targeted, repeated or threatening abuse of a specific person", riskWeight: 20 },
   hate_speech: { name: "Hate / racist", description: "Attacks on people for race, religion, gender, sexuality, disability, etc.", riskWeight: 40 },
   scam_phishing: { name: "Scammer", description: "Impersonating staff, asking for tokens/credentials/payment, fake giveaways, suspicious links", riskWeight: 35 },
-  spam: { name: "Spammer", description: "Repeated, off-topic or bulk messages, floods", riskWeight: 8 },
+  spam: { name: "Spammer", description: "Repeated, off-topic or bulk messages, floods", riskWeight: 12 },
   self_promo: { name: "Self-promo", description: "Unsolicited advertising of products, servers, referral links", riskWeight: 4 },
   nsfw: { name: "NSFW", description: "Sexual or graphic content", riskWeight: 15 },
   violent_extremism: { name: "Violent / extremist", description: "Direct threats of physical harm to people or places, or glorifying terrorism and extremist groups", riskWeight: 50 },

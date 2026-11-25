@@ -31,9 +31,11 @@ function renderContent(msg: Message): string {
  * backfill can overlap safely. Returns true if the row was new.
  */
 export async function ingestMessage(msg: Message, opts: { selfId: string }): Promise<boolean> {
+  // Joins, pins and boosts have no content; they'd render as empty cards.
+  if (msg.system) return false;
   await upsertAuthor(msg.author, msg.member);
   const fresh = Date.now() - msg.createdTimestamp < ANALYZE_MAX_AGE_MS;
-  const skip = msg.author.id === opts.selfId || msg.system || !fresh;
+  const skip = msg.author.id === opts.selfId || !fresh;
 
   return db.transaction(async (tx) => {
     const inserted = await tx

@@ -16,6 +16,16 @@ const MERGE_WINDOW_MS = 2 * 3_600_000;
 const INCIDENT_AUTHORS = 3;
 const INCIDENT_WINDOW_MS = 10 * 60_000;
 const INCIDENT_CATEGORIES = new Set(["deploy", "build", "networking", "database", "billing", "account"]);
+/**
+ * One outage gets reported several ways ("502 after deploy", "build stuck",
+ * "domain not resolving"), so these categories count together. The incident
+ * is named after the category that triggered it.
+ */
+const INCIDENT_FAMILY: Record<string, string[]> = {
+  deploy: ["deploy", "build", "networking"],
+  build: ["deploy", "build", "networking"],
+  networking: ["deploy", "build", "networking"],
+};
 
 const maxPriority = (a: string, b: string) =>
   PRIORITIES.indexOf(a as (typeof PRIORITIES)[number]) >= PRIORITIES.indexOf(b as (typeof PRIORITIES)[number]) ? a : b;
@@ -82,14 +92,14 @@ export async function upsertTicket(
 async function detectIncident(tx: Tx, category: string): Promise<void> {
   if (!INCIDENT_CATEGORIES.has(category)) return;
   // Serialize incident creation per category.
-  await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${"incident:" + category}))`);
+  await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${"incident:" + (INCIDENT_FAMILY[category]?.[0] ?? category)}))`);
 
   const recent = await tx
     .select({ id: tickets.id, authorId: tickets.authorId })
     .from(tickets)
     .where(
       and(
-        eq(tickets.category, category),
+        inArray(tickets.category, INCIDENT_FAMILY[category] ?? [category]),
         ne(tickets.status, "dismissed"),
         gt(tickets.createdAt, new Date(Date.now() - INCIDENT_WINDOW_MS)),
       ),
@@ -101,7 +111,7 @@ async function detectIncident(tx: Tx, category: string): Promise<void> {
   const [active] = await tx
     .select()
     .from(incidents)
-    .where(and(eq(incidents.category, category), eq(incidents.status, "active")))
+    .where(and(inArray(incidents.category, INCIDENT_FAMILY[category] ?? [category]), eq(incidents.status, "active")))
     .limit(1);
 
   if (active) {
