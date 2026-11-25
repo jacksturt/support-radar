@@ -65,7 +65,7 @@ const OUT_OF_CHARACTER = /^(I can['’]?t|I cannot|I won['’]?t|I'm not able|I 
 async function writeLine(step: ScenarioStep, channelId: string): Promise<string> {
   const persona = PERSONAS[step.persona];
   const fallback = persona.fallbackLines[step.fallback ?? 0] ?? persona.fallbackLines[0]!;
-  if (persona.scripted || !llmConfigured()) return fallback;
+  if (persona.scripted || step.scripted || !llmConfigured()) return fallback;
   try {
     await assertBudget();
     const recent = (await history(channelId)).map((m) => `${m.author}: ${m.content}`).join("\n");

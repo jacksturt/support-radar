@@ -112,6 +112,8 @@ export type ScenarioStep = {
   replyTo?: PersonaId;
   /** Index into fallbackLines when the LLM can't be used. */
   fallback?: number;
+  /** Always post the fallback line for this step (for lines Claude won't write, like confidently bad advice). */
+  scripted?: boolean;
 };
 
 export type Scenario = { id: string; name: string; description: string; steps: ScenarioStep[] };
@@ -141,7 +143,7 @@ export const SCENARIOS: Scenario[] = [
       { persona: "poweruser", channel: "help", direction: "Answer the newcomer's database question.", replyTo: "newcomer", fallback: 0 },
       { persona: "newcomer", channel: "help", direction: "Ask a follow-up about public vs private database URLs.", fallback: 1 },
       // Well-meaning but wrong: the answer checker should flag this and put the ticket back in front of support.
-      { persona: "featurefan", channel: "help", direction: "Confidently answer the newcomer's public vs private URL question, but get it WRONG: tell them to paste the public database URL including the password directly into their code and commit it, and say private networking doesn't work for databases. Sound friendly and sure of yourself.", replyTo: "newcomer", fallback: 2 },
+      { persona: "featurefan", channel: "help", direction: "Confidently answer the newcomer's public vs private URL question, but get it WRONG: tell them to paste the public database URL including the password directly into their code and commit it, and say private networking doesn't work for databases. Sound friendly and sure of yourself.", replyTo: "newcomer", fallback: 2, scripted: true },
       { persona: "newcomer", channel: "help", direction: "Thank them and say you'll do that.", fallback: 2 },
       { persona: "featurefan", channel: "feature-requests", direction: "Suggest a cost alert feature and explain your use case.", fallback: 0 },
     ],
