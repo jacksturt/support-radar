@@ -216,8 +216,8 @@ The whole project is defined as code in [`.railway/railway.ts`](.railway/railway
 |---|---|---|---|
 | Postgres | – | – | Railway template |
 | `api` | ✅ | `npm run start -w @radar/api` | Pre-deploy `npm run migrate`, healthcheck `/healthz` |
-| `bot` | – | `npm run start -w @radar/bot` | Exactly 1 replica, restart always |
-| `simulator` | – | `npm run start -w @radar/simulator` | 1 replica, restart always |
+| `bot` | – | `npm run start -w @radar/bot` | Exactly 1 replica, restart on failure (max 10) |
+| `simulator` | – | `npm run start -w @radar/simulator` | 1 replica, restart on failure (max 10) |
 | `web` | ✅ | `npm run start -w @radar/web` | Built with `npm run build -w @radar/web` |
 
 **First-time setup** (from the repo root, after `npm i -g @railway/cli` and `railway login`):
@@ -246,6 +246,7 @@ The variables that aren't secret are declared in the file as references: `DATABA
 - **Migrations** run as the api's pre-deploy command, so a failed migration blocks the deploy and the previous version keeps serving.
 - **Watch patterns** limit rebuilds to the service that changed (plus `packages/shared`), so a CSS tweak doesn't restart the Discord bot.
 - **The bot is pinned to one replica**, because Discord allows one gateway session per token.
+- **Login failures back off in-process** instead of crashing. Each login attempt spends one of Discord's ~1000 daily session starts. An early version crash-looped on a misconfigured intent, burned the whole day's allowance, and locked the bot out for 24 hours. Restart policies are bounded (`ON_FAILURE`, 10 retries) for the same reason.
 
 ## Alternatives considered
 

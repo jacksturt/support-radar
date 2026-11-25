@@ -45,7 +45,9 @@ export default defineRailway(() => {
     deploy: {
       startCommand: "npm run start -w @radar/bot",
       numReplicas: 1,
-      restartPolicyType: "ALWAYS",
+      // Bounded: an unbounded restart loop burns Discord session starts (the bot also retries logins in-process).
+      restartPolicyType: "ON_FAILURE",
+      restartPolicyMaxRetries: 10,
     },
     env: {
       DATABASE_URL: db.env.DATABASE_URL,
@@ -62,7 +64,9 @@ export default defineRailway(() => {
     deploy: {
       startCommand: "npm run start -w @radar/simulator",
       numReplicas: 1,
-      restartPolicyType: "ALWAYS",
+      // Bounded: an unbounded restart loop burns Discord session starts (the bot also retries logins in-process).
+      restartPolicyType: "ON_FAILURE",
+      restartPolicyMaxRetries: 10,
     },
     env: {
       DATABASE_URL: db.env.DATABASE_URL,

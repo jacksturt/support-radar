@@ -140,16 +140,39 @@ listen(
   { label: "bot", onReconnect: () => void runPendingModActions(client) },
 );
 
-try {
-  await client.login(requireEnv("DISCORD_TOKEN"));
-} catch (err) {
-  if ((err as Error).message.includes("disallowed intents")) {
-    console.error("[bot] Discord rejected the gateway intents. In the developer portal, open this application -> Bot and enable");
-    console.error("      \"Server Members Intent\" and \"Message Content Intent\", then Save Changes.");
-    process.exit(1);
+/**
+ * Log in, retrying in-process instead of exiting. Every login attempt spends
+ * one of Discord's ~1000 daily session starts, so a crash -> platform restart
+ * -> crash loop can exhaust them within an hour and lock the bot out for a day.
+ */
+async function loginWithBackoff(): Promise<void> {
+  const token = requireEnv("DISCORD_TOKEN");
+  for (let attempt = 0; ; attempt++) {
+    try {
+      await client.login(token);
+      return;
+    } catch (err) {
+      const message = (err as Error).message;
+      let waitMs = Math.min(15 * 60_000, 30_000 * 2 ** attempt);
+      if (message.includes("disallowed intents")) {
+        console.error(
+          '[bot] Discord rejected the gateway intents. In the developer portal, open this application -> Bot, enable "Server Members Intent" and "Message Content Intent", then Save Changes.',
+        );
+      } else if (message.includes("Not enough sessions remaining")) {
+        const resetsAt = Date.parse(message.match(/resets at (\S+)/)?.[1] ?? "");
+        if (Number.isFinite(resetsAt)) waitMs = Math.max(waitMs, resetsAt - Date.now() + 5_000);
+        console.error(`[bot] Discord daily session-start limit reached; waiting until ${new Date(Date.now() + waitMs).toISOString()}`);
+      } else {
+        console.error(`[bot] login failed: ${message}`);
+      }
+      await client.destroy().catch(() => {});
+      console.error(`[bot] retrying login in ${Math.round(waitMs / 1000)}s`);
+      await new Promise((r) => setTimeout(r, waitMs));
+    }
   }
-  throw err;
 }
+
+await loginWithBackoff();
 
 const shutdown = async () => {
   console.log("[bot] shutting down");
