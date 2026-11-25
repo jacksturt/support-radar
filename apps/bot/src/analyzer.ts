@@ -17,6 +17,7 @@ import { and, desc, eq, lt, sql } from "drizzle-orm";
 import { classify, ClassificationRefused, isRetryable, type Classification } from "./classify.js";
 import { prefilter, type Signal } from "./prefilter.js";
 import { upsertTicket } from "./tickets.js";
+import { checkLinkedAnswer, linkAnswer } from "./answers.js";
 
 const { messages, analyses, authors } = schema;
 
@@ -120,7 +121,7 @@ async function persist(msg: Claimed, r: Result): Promise<void> {
     .filter(([, c]) => c >= LABEL_THRESHOLD)
     .map(([l]) => l);
 
-  await db.transaction(async (tx) => {
+  const replyId = await db.transaction(async (tx) => {
     // One author at a time: keeps risk math and ticket merging race-free.
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${"author:" + msg.authorId}))`);
 
@@ -161,8 +162,13 @@ async function persist(msg: Claimed, r: Result): Promise<void> {
     }
 
     if (r.ticket) await upsertTicket(tx, msg, r.ticket);
+    const linked = await linkAnswer(tx, msg, r.intent);
     await emit("analysis.done", msg.id, tx);
+    return linked;
   });
+  // Checking an answer is a slower LLM call; do it after commit so the feed
+  // and the author lock aren't held up.
+  if (replyId) void checkLinkedAnswer(replyId).catch((err) => console.error("[answers]", (err as Error).message));
 }
 
 async function fail(msg: Claimed, err: unknown): Promise<void> {

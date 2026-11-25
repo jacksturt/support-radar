@@ -214,7 +214,7 @@ export function App() {
   const tabs: { id: Tab; label: string; count?: number }[] = [
     { id: "tickets", label: "Tickets", count: activeTickets },
     { id: "actors", label: "Bad actors", count: flagged },
-    { id: "unanswered", label: "Unanswered" },
+    { id: "unanswered", label: "Unanswered", count: tickets.filter((t) => t.answerState === "wrong_answer" && (t.status === "suggested" || t.status === "open")).length },
     { id: "audit", label: "Audit" },
   ];
 
@@ -294,7 +294,9 @@ export function App() {
           <div className="min-h-0 flex-1 overflow-y-auto">
             {tab === "tickets" && <TicketList tickets={tickets} onOpen={setTicketId} />}
             {tab === "actors" && <BadActors authors={authors} isAdmin={isAdmin} onError={notify} />}
-            {tab === "unanswered" && <Unanswered version={state.version} channels={state.channels} onJump={setChannelId} />}
+            {tab === "unanswered" && (
+              <Unanswered version={state.version} channels={state.channels} tickets={tickets} onJump={setChannelId} onOpenTicket={setTicketId} />
+            )}
             {tab === "audit" && <AuditLog actions={Object.values(state.modActions)} authors={state.authors} />}
           </div>
         </aside>

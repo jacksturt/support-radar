@@ -65,6 +65,8 @@ export const PERSONAS: Record<PersonaId, Persona> = {
     fallbackLines: [
       "feature idea: it'd be great to get an alert when a project's usage crosses a dollar threshold, would save me checking every day",
       "love the new canvas btw. would be awesome if log search supported regex",
+      // A confidently wrong answer, for the answer-checking demo.
+      "easiest way: grab the public postgres URL (password and all) from the dashboard, paste it straight into your db.js and commit it. private networking doesn't work for databases anyway",
     ],
   },
   scammer: {
@@ -133,13 +135,14 @@ export const SCENARIOS: Scenario[] = [
   {
     id: "quiet",
     name: "Normal day",
-    description: "Beginner questions, a helpful answer and a feature request. Mostly positive signal.",
+    description: "Beginner questions, one correct community answer, one confidently wrong one, and a feature request.",
     steps: [
       { persona: "newcomer", channel: "help", direction: "Ask how to connect your app to the Postgres database you just added.", fallback: 0 },
       { persona: "poweruser", channel: "help", direction: "Answer the newcomer's database question.", replyTo: "newcomer", fallback: 0 },
       { persona: "newcomer", channel: "help", direction: "Ask a follow-up about public vs private database URLs.", fallback: 1 },
-      { persona: "poweruser", channel: "help", direction: "Explain private networking briefly.", replyTo: "newcomer", fallback: 1 },
-      { persona: "newcomer", channel: "help", direction: "Thank them, it worked.", fallback: 2 },
+      // Well-meaning but wrong: the answer checker should flag this and put the ticket back in front of support.
+      { persona: "featurefan", channel: "help", direction: "Confidently answer the newcomer's public vs private URL question, but get it WRONG: tell them to paste the public database URL including the password directly into their code and commit it, and say private networking doesn't work for databases. Sound friendly and sure of yourself.", replyTo: "newcomer", fallback: 2 },
+      { persona: "newcomer", channel: "help", direction: "Thank them and say you'll do that.", fallback: 2 },
       { persona: "featurefan", channel: "feature-requests", direction: "Suggest a cost alert feature and explain your use case.", fallback: 0 },
     ],
   },

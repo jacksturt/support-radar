@@ -18,6 +18,7 @@ Built for the Railway Senior Support Engineer take-home. The core brief is a bot
 | **Suggested tickets** | Created for people who need Railway's help, with a title, category, priority and summary. Follow-ups from the same person on the same topic merge into the same ticket. |
 | **Incident detection** | If 3 different people open tickets about the same kind of problem within 10 minutes, a "Possible incident: deploy" banner appears. Deploy, build and networking reports count together, because one outage gets described all three ways. |
 | **Unanswered queue** | People who asked for help and haven't had a reply, mention or answer, ordered by how long they've waited. This works as a live first-response-time view. |
+| **Community answer checking** | Every question gets a ticket, even basic how-tos (as low priority), so support can see what the community is handling. When someone answers, the answer is linked to the ticket and Claude Sonnet checks it: ✅ looks correct, ◐ partly right, ⚠️ looks wrong, or ❔ can't verify. Tickets with a possibly wrong answer jump the queue, because a confident wrong answer is worse than no answer: the asker stops waiting for help. |
 | **Moderator actions** | **Open ticket thread** makes the bot open a Discord thread on the original message, tag the user and post the summary. **Timeout 10m** times out a member. Every action is recorded in an audit log. |
 | **Reply assist** | Talking points plus a "freshen up" pass on *your own* draft. Explained [below](#why-reply-assist-and-not-auto-replies). |
 | **Persona simulator** | Seven bot accounts with distinct personalities (frustrated founder, confused newcomer, helpful power user, feature requester, scammer, spammer, troll) act out scenarios on demand. |
@@ -77,6 +78,15 @@ message ─▶ pre-filter (rate, duplicates, scam/promo regex)
 - **Risk** is the sum of label weight × confidence, and it halves every 24h. A spammer cools off; a scammer (weight 35) is flagged at once.
 - **Cost guard:** each call is logged to `llm_usage` with its token cost. A `DAILY_LLM_BUDGET_USD` cap (default $1) stops the LLM; analysis falls back to pre-filter signals and the persona bots fall back to scripted lines. The header shows today's spend. Classification costs about $0.0003 per message.
 
+### Checking community answers
+
+Communities answer most questions before support sees them, and that's great until someone confidently answers wrong. Then the asker thanks them, stops waiting, and goes off and does the wrong thing: commits their database password, or waits out a "platform outage" that's really their app listening on port 3000.
+
+1. **Every question becomes a ticket**, including how-tos, so the queue shows what's being asked even when the community handles it.
+2. **Answers are linked to tickets** when a message classified as an answer replies to the question, mentions the asker, or lands in the same channel within 15 minutes of an open question.
+3. **Claude Sonnet checks each linked answer** against the question, with a short primer of Railway facts in the prompt. It gives one of four verdicts with a one-line reason. "Can't verify" is an allowed answer, so the model isn't pushed to guess.
+4. **The ticket's answer state follows the latest checked answer**: answered, answered but unverified, or possibly wrong. Possibly wrong tickets sort above everything else, sit at the top of the Unanswered tab, and get their own bullet in the reply-assist talking points ("Alex said to commit the public URL; correct it kindly"). The point is to correct the advice without embarrassing the person who was trying to help.
+
 ### Why reply assist and not auto-replies
 
 In my first-round interview I was asked what one thing I'd change about support. My answer was **being on the receiving end of AI auto-responses, cookie-cutter emails and phone robots.** As a customer, you can tell when nobody read your message. A canned reply that misses what you asked is worse than a slower reply from a person who did read it.
@@ -97,7 +107,7 @@ Here the AI speeds up *understanding* and *polish*, while the human decides what
 Seven persona bots (`packages/shared/src/personas.ts`) act out three scenarios, triggered from the dashboard's Admin panel:
 
 - **Outage morning:** three people report deploy 502s within minutes, the founder escalates, a scammer offers a paid "fix", the troll mocks them and the power user helps. Expect urgent and high tickets, merged follow-ups, and the incident banner.
-- **Normal day:** beginner database questions, a helpful answer, a thank-you and a feature request.
+- **Normal day:** a newcomer's database question gets a correct answer. Their follow-up then gets a friendly, confident and **wrong** one (commit the public database URL, private networking doesn't work for databases), and the newcomer thanks them. Expect ✅ then ⚠️ on the same ticket, and the ticket jumping to the top of the queue.
 - **Raid:** a newcomer asks for help, a fake "Railway Support" account offers to help via DM, a spammer floods #general, and the power user warns everyone.
 
 Claude Haiku writes each line in character from the live channel history, so runs differ. Every step has a scripted fallback line, so a demo works with no API key or after the budget runs out. The scammer is fully hand-written: asked to play a fake staff member collecting API tokens, Claude declined, and at first it put the refusal in the message text instead of a refusal stop reason, so the simulator posted "I can't write the DM asking for API tokens…" into #help. The simulator now treats refusal-shaped text as a refusal for every persona. Claude won't write real hate speech or extremist content, and I wouldn't want it to. Those labels are covered by mild hand-written eval fixtures and can be tested live by typing in the server yourself.
@@ -116,7 +126,7 @@ npm run dev                  # api :8787, web :5173, bot, simulator
 
 **No Discord yet?** Run `npm run seed` and then `npm run dev -w @radar/api` with `npm run dev -w @radar/web`. The dashboard fills with a realistic slice of traffic: an outage, a scam, a troll, a spammer and a billing problem.
 
-**Classifier eval:** `npm run eval` runs 41 labeled fixtures, including angry-but-legitimate customers, swearing at the product, sarcasm, prompt injection and false-positive traps. It prints per-label precision and recall plus intent and ticket accuracy. It needs only `ANTHROPIC_API_KEY` (no database) and costs about 1¢.
+**Eval:** `npm run eval` runs 41 labeled classifier fixtures and 8 question/answer pairs for the answer checker. The checker has to catch every wrong answer, including unsafe ones that would technically work, like committing a database password. The classifier fixtures, including angry-but-legitimate customers, swearing at the product, sarcasm, prompt injection and false-positive traps. It prints per-label precision and recall plus intent and ticket accuracy. It needs only `ANTHROPIC_API_KEY` (no database) and costs about 1¢.
 
 | Prompt version | Label F1 | Intent | Tickets | Misses |
 |---|---|---|---|---|
@@ -276,6 +286,7 @@ The variables that aren't secret are declared in the file as references: `DATABA
 - **Prompt injection is mitigated, not solved.** Escaping and delimiters stop the obvious attacks; a determined attacker might still shift a classification. Moderation never happens automatically, so a fooled classifier can only mislabel, never ban.
 - **Privacy.** Message content is sent to a third-party LLM and stored, including after deletion (soft delete, for the audit trail). A real deployment needs a retention policy, a privacy notice for the server, and possibly redaction of secrets people paste by mistake (tokens in logs are common in support channels).
 - **Cost and rate limits.** A raid of 10,000 messages is mostly caught by the pre-filter, and the daily budget is a hard stop, but the queue has no priority: a flood delays analysis of real questions. The fix would be per-author fairness in the claim query.
+- **The answer checker only knows what the model knows about Railway.** The prompt includes a short primer of Railway facts, but new or obscure features can be judged wrong when they're right, or the other way around. That's why "can't verify" exists, why nothing is ever removed or hidden automatically, and why a person decides what to do. Linking answers to tickets is also heuristic: an answer to a different question nearby can attach to the wrong ticket.
 - **"Unanswered" is a heuristic.** It counts replies, mentions and messages classified as answers within 15 minutes. A helpful reply that doesn't reference the person is missed, and an unrelated mention counts as an answer.
 - **Admin auth is one shared bearer token.** That's enough for a demo, not for a team. Real use needs Discord OAuth, per-moderator identity in the audit log, and role checks.
 - **Threads aren't streamed** (ticket threads included). That's a small change in `isWatchable`, left out to keep the feed focused.

@@ -20,6 +20,7 @@ import {
   stats,
   ticketById,
   ticketList,
+  ticketRepliesFor,
   unanswered,
 } from "./hydrate.js";
 import { clientCount, startHub, subscribe } from "./stream.js";
@@ -97,7 +98,7 @@ app.get("/api/tickets", async (c) => {
 app.get("/api/tickets/:id", async (c) => {
   const ticket = await ticketById(Number(c.req.param("id")));
   if (!ticket) return c.json({ error: "not found" }, 404);
-  return c.json({ ticket, messages: await messagesByIds(ticket.messageIds) });
+  return c.json({ ticket, messages: await messagesByIds(ticket.messageIds), replies: await ticketRepliesFor(ticket.id) });
 });
 
 // ---------- moderator actions (ADMIN_TOKEN) ----------

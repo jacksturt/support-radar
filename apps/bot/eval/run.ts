@@ -9,13 +9,15 @@ process.env.DATABASE_URL ??= "postgres://unused@localhost/unused";
 const { costOf, LABEL_THRESHOLD, LABELS, llmConfigured, MODELS } = await import("@radar/shared");
 const { classify } = await import("../src/classify.js");
 const { FIXTURES } = await import("./fixtures.js");
+const { ANSWER_FIXTURES } = await import("./answers.js");
+const { verifyAnswer } = await import("../src/answers.js");
 
 if (!llmConfigured()) {
   console.error("Set ANTHROPIC_API_KEY to run the eval.");
   process.exit(1);
 }
 
-const THRESHOLDS = { labelF1: 0.75, intent: 0.8, ticket: 0.85 };
+const THRESHOLDS = { labelF1: 0.75, intent: 0.8, ticket: 0.85, wrongAnswersCaught: 1, rightAnswersPassed: 0.75 };
 const CONCURRENCY = 5;
 
 type Row = { i: number; predicted: string[]; intent: string; ticket: boolean; error?: string };
@@ -100,6 +102,43 @@ console.log(`ticket accuracy  ${pct(ticketAcc)}  (threshold ${pct(THRESHOLDS.tic
 console.log(`cost             $${cost.toFixed(4)}`);
 if (misses.length) console.log(`\nMisses (${misses.length}/${results.length}):\n${misses.join("\n")}`);
 
-const pass = microF1 >= THRESHOLDS.labelF1 && intentAcc >= THRESHOLDS.intent && ticketAcc >= THRESHOLDS.ticket;
+// --- community answer checker ---
+// Flagging a correct answer as wrong costs a support engineer a glance; letting
+// a wrong one through leaves someone acting on bad advice. So every wrong answer
+// must be caught, and most right ones should pass.
+console.log("\nCommunity answer checker");
+let wrongCaught = 0, wrongTotal = 0, rightPassed = 0, rightTotal = 0;
+const answerMisses: string[] = [];
+await Promise.all(
+  ANSWER_FIXTURES.map(async (f) => {
+    try {
+      const { verdict, usage } = await verifyAnswer(f.question, f.answer, { track: false });
+      cost += costOf(MODELS.smart, usage).costUsd;
+      const flagged = verdict.verdict === "incorrect" || verdict.verdict === "partial";
+      if (f.expected === "incorrect") {
+        wrongTotal++;
+        if (flagged) wrongCaught++;
+        else answerMisses.push(`  wrong answer passed as ${verdict.verdict}: "${f.answer.slice(0, 70)}"`);
+      } else {
+        rightTotal++;
+        if (verdict.verdict === "correct") rightPassed++;
+        else answerMisses.push(`  right answer judged ${verdict.verdict}: "${f.answer.slice(0, 70)}" (${verdict.explanation})`);
+      }
+    } catch (err) {
+      answerMisses.push(`  ERROR ${(err as Error).message}`);
+    }
+  }),
+);
+console.log(`wrong answers caught  ${wrongCaught}/${wrongTotal}  (must catch all)`);
+console.log(`right answers passed  ${rightPassed}/${rightTotal}`);
+if (answerMisses.length) console.log(answerMisses.join("\n"));
+console.log(`total cost            $${cost.toFixed(4)}`);
+
+const pass =
+  microF1 >= THRESHOLDS.labelF1 &&
+  intentAcc >= THRESHOLDS.intent &&
+  ticketAcc >= THRESHOLDS.ticket &&
+  wrongCaught / wrongTotal >= THRESHOLDS.wrongAnswersCaught &&
+  rightPassed / rightTotal >= THRESHOLDS.rightAnswersPassed;
 console.log(pass ? "\nPASS" : "\nFAIL");
 process.exit(pass ? 0 : 1);

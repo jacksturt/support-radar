@@ -46,9 +46,19 @@ export type TicketDTO = {
   channelId: string;
   messageIds: number[];
   discordThreadId: string | null;
+  /** unanswered | answered | wrong_answer | unverified */
+  answerState: string;
+  replyCount: number;
   createdAt: string;
   updatedAt: string;
   author: AuthorDTO;
+};
+
+export type TicketReplyDTO = {
+  id: number;
+  verdict: string;
+  explanation: string | null;
+  message: MessageDTO;
 };
 
 export type IncidentDTO = {

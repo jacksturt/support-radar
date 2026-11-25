@@ -1,4 +1,4 @@
-import type { AuthorDTO, ChannelDTO, MessageDTO, ModActionDTO, TicketDTO, UnansweredDTO } from "@radar/shared/dto";
+import type { AuthorDTO, ChannelDTO, MessageDTO, ModActionDTO, TicketDTO, TicketReplyDTO, UnansweredDTO } from "@radar/shared/dto";
 import { useEffect, useState } from "react";
 import { api } from "../api";
 import { Avatar, Button, cx, Empty, LabelChip, PriorityBadge, timeAgo, useTick } from "./ui";
@@ -6,12 +6,44 @@ import { ReplyAssist } from "./ReplyAssist";
 
 const PRIORITY_ORDER: Record<string, number> = { urgent: 0, high: 1, medium: 2, low: 3 };
 
+/** How the community has responded to a ticket. A wrong answer is worse than none. */
+const ANSWER_STATE: Record<string, { label: string; className: string; title: string }> = {
+  unanswered: { label: "no reply", className: "text-ink-500", title: "Nobody has answered yet" },
+  answered: { label: "✅ answered", className: "text-emerald-400", title: "A community answer was checked and looks correct" },
+  unverified: { label: "❔ answered, unverified", className: "text-sky-300", title: "Answered, but the answer is incomplete or couldn't be verified" },
+  wrong_answer: { label: "⚠️ possibly wrong answer", className: "text-amber-300 font-semibold", title: "A community answer looks incorrect; support should step in" },
+};
+
+export function AnswerState({ state }: { state: string }) {
+  const s = ANSWER_STATE[state] ?? ANSWER_STATE.unanswered!;
+  return (
+    <span className={s.className} title={s.title}>
+      {s.label}
+    </span>
+  );
+}
+
+const VERDICT: Record<string, { label: string; className: string }> = {
+  pending: { label: "checking…", className: "bg-ink-700 text-ink-300 animate-pulse" },
+  correct: { label: "✅ looks correct", className: "bg-emerald-500/15 text-emerald-300" },
+  partial: { label: "◐ partly right", className: "bg-sky-500/15 text-sky-300" },
+  incorrect: { label: "⚠️ looks wrong", className: "bg-amber-500/20 text-amber-200" },
+  unsure: { label: "❔ can't verify", className: "bg-ink-700 text-ink-300" },
+  failed: { label: "check failed", className: "bg-ink-700 text-ink-500" },
+};
+
 export function TicketList({ tickets, onOpen }: { tickets: TicketDTO[]; onOpen: (id: number) => void }) {
   useTick();
   const [showClosed, setShowClosed] = useState(false);
   const visible = tickets
     .filter((t) => (showClosed ? t.status === "resolved" || t.status === "dismissed" : t.status === "suggested" || t.status === "open"))
-    .sort((a, b) => (PRIORITY_ORDER[a.priority] ?? 9) - (PRIORITY_ORDER[b.priority] ?? 9) || b.updatedAt.localeCompare(a.updatedAt));
+    // Someone acting on a wrong answer outranks priority: they've stopped waiting for help.
+    .sort(
+      (a, b) =>
+        Number(b.answerState === "wrong_answer") - Number(a.answerState === "wrong_answer") ||
+        (PRIORITY_ORDER[a.priority] ?? 9) - (PRIORITY_ORDER[b.priority] ?? 9) ||
+        b.updatedAt.localeCompare(a.updatedAt),
+    );
   return (
     <div>
       <div className="flex gap-1 px-3 py-2 text-xs">
@@ -27,7 +59,11 @@ export function TicketList({ tickets, onOpen }: { tickets: TicketDTO[]; onOpen: 
       </div>
       {visible.length === 0 && <Empty>{showClosed ? "No closed tickets." : "No tickets yet. They appear when someone asks for help."}</Empty>}
       {visible.map((t) => (
-        <button key={t.id} onClick={() => onOpen(t.id)} className="block w-full border-b border-ink-800/70 px-3 py-2.5 text-left hover:bg-ink-850">
+        <button
+          key={t.id}
+          onClick={() => onOpen(t.id)}
+          className={cx("block w-full border-b border-ink-800/70 px-3 py-2.5 text-left hover:bg-ink-850", t.answerState === "wrong_answer" && "bg-amber-500/5")}
+        >
           <div className="flex items-center gap-2">
             <PriorityBadge priority={t.priority} />
             <span className="truncate text-sm font-medium">{t.title}</span>
@@ -40,7 +76,10 @@ export function TicketList({ tickets, onOpen }: { tickets: TicketDTO[]; onOpen: 
             <span>·</span>
             <span>{timeAgo(t.updatedAt)}</span>
             {t.messageIds.length > 1 && <span>· {t.messageIds.length} msgs</span>}
-            {t.status === "open" && <span className="ml-auto text-emerald-400">● thread open</span>}
+            {t.status === "open" && <span className="text-emerald-400">● thread open</span>}
+            <span className="ml-auto">
+              <AnswerState state={t.answerState} />
+            </span>
           </div>
         </button>
       ))}
@@ -91,7 +130,20 @@ export function BadActors({ authors, isAdmin, onError }: { authors: AuthorDTO[];
   );
 }
 
-export function Unanswered({ version, channels, onJump }: { version: number; channels: ChannelDTO[]; onJump: (channelId: string) => void }) {
+export function Unanswered({
+  version,
+  channels,
+  tickets,
+  onJump,
+  onOpenTicket,
+}: {
+  version: number;
+  channels: ChannelDTO[];
+  tickets: TicketDTO[];
+  onJump: (channelId: string) => void;
+  onOpenTicket: (id: number) => void;
+}) {
+  const wrong = tickets.filter((t) => t.answerState === "wrong_answer" && (t.status === "suggested" || t.status === "open"));
   const [items, setItems] = useState<UnansweredDTO[] | null>(null);
   useEffect(() => {
     const load = () => api<UnansweredDTO[]>("/api/unanswered").then(setItems).catch(() => {});
@@ -104,9 +156,29 @@ export function Unanswered({ version, channels, onJump }: { version: number; cha
   }, [version]);
   const name = (id: string) => channels.find((c) => c.id === id)?.name ?? "unknown";
   if (!items) return <Empty>Loading…</Empty>;
-  if (!items.length) return <Empty>Everyone who asked for help has had a reply.</Empty>;
+  const wrongSection = wrong.length > 0 && (
+    <div className="border-b border-amber-500/30 bg-amber-500/5">
+      <p className="px-3 pt-2 text-[11px] font-semibold text-amber-300">⚠️ Answered, but the answer looks wrong. Worse than no answer.</p>
+      {wrong.map((t) => (
+        <button key={t.id} onClick={() => onOpenTicket(t.id)} className="block w-full px-3 py-2 text-left hover:bg-ink-850">
+          <div className="text-sm font-medium">{t.title}</div>
+          <div className="text-[11px] text-ink-500">
+            #{t.id} · {t.author.displayName}
+          </div>
+        </button>
+      ))}
+    </div>
+  );
+  if (!items.length)
+    return (
+      <div>
+        {wrongSection}
+        <Empty>Everyone who asked for help has had a reply.</Empty>
+      </div>
+    );
   return (
     <div>
+      {wrongSection}
       <p className="px-3 pt-2 text-[11px] text-ink-500">Questions with no reply, mention or answer from anyone else, oldest first.</p>
       {items.map(({ message, waitingMinutes }) => (
         <button key={message.id} onClick={() => onJump(message.channelId)} className="block w-full border-b border-ink-800/70 px-3 py-2.5 text-left hover:bg-ink-850">
@@ -157,10 +229,17 @@ export function TicketDrawer({
   onError: (m: string) => void;
 }) {
   const [messages, setMessages] = useState<MessageDTO[]>([]);
+  const [replies, setReplies] = useState<TicketReplyDTO[]>([]);
   const [requested, setRequested] = useState(false);
   useEffect(() => {
-    api<{ messages: MessageDTO[] }>(`/api/tickets/${ticket.id}`).then((r) => setMessages(r.messages)).catch(() => {});
-  }, [ticket.id, ticket.messageIds.length]);
+    api<{ messages: MessageDTO[]; replies: TicketReplyDTO[] }>(`/api/tickets/${ticket.id}`)
+      .then((r) => {
+        setMessages(r.messages);
+        setReplies(r.replies);
+      })
+      .catch(() => {});
+    // updatedAt changes whenever a reply is linked or checked
+  }, [ticket.id, ticket.messageIds.length, ticket.updatedAt]);
 
   const setStatus = (status: string) => api(`/api/tickets/${ticket.id}/status`, { body: { status }, admin: true }).catch((e) => onError(e.message));
   const openThread = () => {
@@ -223,6 +302,32 @@ export function TicketDrawer({
                 </div>
               ))}
             </div>
+          </section>
+
+          <section>
+            <h3 className="mb-2 flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-ink-500">
+              Community answers <AnswerState state={ticket.answerState} />
+            </h3>
+            {replies.length === 0 ? (
+              <p className="text-xs text-ink-500">Nobody has answered yet.</p>
+            ) : (
+              <div className="space-y-2">
+                {replies.map((r) => {
+                  const v = VERDICT[r.verdict] ?? VERDICT.unsure!;
+                  return (
+                    <div key={r.id} className={cx("rounded-lg bg-ink-850 p-3 text-sm ring-1", r.verdict === "incorrect" ? "ring-amber-500/40" : "ring-ink-800")}>
+                      <div className="mb-1 flex items-center gap-2 text-[11px] text-ink-500">
+                        <span className="font-medium text-ink-300">{r.message.author.displayName}</span>
+                        <span>{timeAgo(r.message.createdAt)}</span>
+                        <span className={cx("ml-auto rounded px-1.5 py-0.5 text-[10px] font-semibold", v.className)}>{v.label}</span>
+                      </div>
+                      {r.message.content}
+                      {r.explanation && <div className="mt-2 border-t border-ink-800 pt-2 text-xs text-ink-300">{r.explanation}</div>}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
           </section>
 
           <ReplyAssist key={ticket.id} ticketId={ticket.id} isAdmin={isAdmin} />

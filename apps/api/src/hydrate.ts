@@ -18,11 +18,12 @@ import type {
   SimRunDTO,
   StatsDTO,
   TicketDTO,
+  TicketReplyDTO,
   UnansweredDTO,
 } from "@radar/shared/dto";
 import { and, asc, desc, eq, gt, inArray, lt, sql, type SQL } from "drizzle-orm";
 
-const { messages, authors, analyses, tickets, incidents, channels, modActions, simRuns } = schema;
+const { messages, authors, analyses, tickets, ticketReplies, incidents, channels, modActions, simRuns } = schema;
 
 const iso = (d: Date | null) => (d ? d.toISOString() : null);
 
@@ -104,13 +105,13 @@ export async function riskyAuthors(): Promise<AuthorDTO[]> {
 
 async function selectTickets(where: SQL | undefined, limit = 200): Promise<TicketDTO[]> {
   const rows = await db
-    .select({ t: tickets, a: authors })
+    .select({ t: tickets, a: authors, replyCount: sql<number>`(select count(*)::int from ticket_replies r where r.ticket_id = ${tickets.id})` })
     .from(tickets)
     .innerJoin(authors, eq(authors.id, tickets.authorId))
     .where(where)
     .orderBy(desc(tickets.updatedAt))
     .limit(limit);
-  return rows.map(({ t, a }) => ({
+  return rows.map(({ t, a, replyCount }) => ({
     id: t.id,
     status: t.status,
     title: t.title,
@@ -120,6 +121,8 @@ async function selectTickets(where: SQL | undefined, limit = 200): Promise<Ticke
     channelId: t.channelId,
     messageIds: t.messageIds,
     discordThreadId: t.discordThreadId,
+    answerState: t.answerState,
+    replyCount: Number(replyCount),
     createdAt: t.createdAt.toISOString(),
     updatedAt: t.updatedAt.toISOString(),
     author: toAuthor(a),
@@ -128,6 +131,15 @@ async function selectTickets(where: SQL | undefined, limit = 200): Promise<Ticke
 
 export async function ticketById(id: number): Promise<TicketDTO | null> {
   return (await selectTickets(eq(tickets.id, id), 1))[0] ?? null;
+}
+
+export async function ticketRepliesFor(ticketId: number): Promise<TicketReplyDTO[]> {
+  const rows = await db.select().from(ticketReplies).where(eq(ticketReplies.ticketId, ticketId)).orderBy(asc(ticketReplies.id));
+  const msgs = new Map((await messagesByIds(rows.map((r) => r.messageId))).map((m) => [m.id, m]));
+  return rows.flatMap((r) => {
+    const message = msgs.get(r.messageId);
+    return message ? [{ id: r.id, verdict: r.verdict, explanation: r.explanation, message }] : [];
+  });
 }
 
 export async function ticketList(statuses: string[]): Promise<TicketDTO[]> {

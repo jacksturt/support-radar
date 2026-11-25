@@ -97,10 +97,32 @@ export const tickets = pgTable(
     channelId: text("channel_id").notNull(),
     messageIds: bigint("message_ids", { mode: "number" }).array().notNull().default([]),
     discordThreadId: text("discord_thread_id"),
+    // unanswered | answered (verified correct) | wrong_answer | unverified
+    answerState: text("answer_state").notNull().default("unanswered"),
     createdAt: ts("created_at").notNull().defaultNow(),
     updatedAt: ts("updated_at").notNull().defaultNow(),
   },
   (t) => [index("tickets_category_created_idx").on(t.category, t.createdAt)],
+);
+
+/** Community answers linked to a ticket, each checked for correctness. */
+export const ticketReplies = pgTable(
+  "ticket_replies",
+  {
+    id: serial("id").primaryKey(),
+    ticketId: integer("ticket_id").notNull(),
+    messageId: bigint("message_id", { mode: "number" })
+      .notNull()
+      .unique()
+      .references(() => messages.id, { onDelete: "cascade" }),
+    // pending | correct | partial | incorrect | unsure | failed
+    verdict: text("verdict").notNull().default("pending"),
+    explanation: text("explanation"),
+    model: text("model"),
+    createdAt: ts("created_at").notNull().defaultNow(),
+    checkedAt: ts("checked_at"),
+  },
+  (t) => [index("ticket_replies_ticket_idx").on(t.ticketId)],
 );
 
 export const incidents = pgTable("incidents", {
