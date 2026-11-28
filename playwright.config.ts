@@ -12,7 +12,7 @@ import { defineConfig, devices } from "@playwright/test";
 
 const API_PORT = 8788;
 const WEB_PORT = 5174;
-import { ADMIN_TOKEN } from "./e2e/constants";
+import { ADMIN_TOKEN, LINEAR_WEBHOOK_SECRET } from "./e2e/constants";
 
 export default defineConfig({
   testDir: "./e2e",
@@ -49,6 +49,10 @@ export default defineConfig({
         CORS_ORIGINS: `http://localhost:${WEB_PORT}`,
         // Belt and braces: nothing in these tests should call Claude.
         DAILY_LLM_BUDGET_USD: "0",
+        // Never create real Linear issues from tests; only the webhook side is exercised.
+        LINEAR_API_KEY: "",
+        LINEAR_TEAM_KEY: "",
+        LINEAR_WEBHOOK_SECRET,
       },
     },
     {

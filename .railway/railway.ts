@@ -35,6 +35,11 @@ export default defineRailway(() => {
       ADMIN_TOKEN: preserve(),
       DAILY_LLM_BUDGET_USD: "1.00",
       CORS_ORIGINS: "https://${{web.RAILWAY_PUBLIC_DOMAIN}}",
+      // Linear sync (apps/api/src/linear.ts) and Discord links in issue bodies.
+      GUILD_ID: preserve(),
+      LINEAR_API_KEY: preserve(),
+      LINEAR_TEAM_KEY: preserve(),
+      LINEAR_WEBHOOK_SECRET: preserve(),
     },
   });
 

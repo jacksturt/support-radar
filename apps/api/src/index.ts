@@ -9,6 +9,7 @@ import { logger } from "hono/logger";
 import { streamSSE } from "hono/streaming";
 import { z } from "zod";
 import { freshen, suggestPoints } from "./assist.js";
+import { handleWebhook, startLinearSync, verifyWebhook } from "./linear.js";
 import {
   activeIncidents,
   channelList,
@@ -101,6 +102,16 @@ app.get("/api/tickets/:id", async (c) => {
   return c.json({ ticket, messages: await messagesByIds(ticket.messageIds), replies: await ticketRepliesFor(ticket.id) });
 });
 
+// ---------- Linear webhook (signed by Linear, not ADMIN_TOKEN) ----------
+
+app.post("/webhooks/linear", async (c) => {
+  const raw = await c.req.text();
+  if (!verifyWebhook(raw, c.req.header("linear-signature"))) return c.json({ error: "invalid signature" }, 401);
+  const result = await handleWebhook(JSON.parse(raw));
+  if (result !== "ignored") console.log(`[linear] webhook: ${result}`);
+  return c.json({ ok: true });
+});
+
 // ---------- moderator actions (ADMIN_TOKEN) ----------
 
 const admin: MiddlewareHandler = bearerAuth({ token: requireEnv("ADMIN_TOKEN") });
@@ -170,6 +181,7 @@ app.post("/api/tickets/:id/assist/freshen", admin, async (c) => {
 // ---------- boot ----------
 
 startHub();
+startLinearSync();
 // Stale-but-harmless sims from a crashed simulator shouldn't block new runs forever.
 await db.execute(sql`update sim_runs set status = 'failed', error = 'abandoned' where status in ('pending','running') and created_at < now() - interval '15 minutes'`);
 

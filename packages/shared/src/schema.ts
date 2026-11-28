@@ -99,6 +99,15 @@ export const tickets = pgTable(
     discordThreadId: text("discord_thread_id"),
     // unanswered | answered (verified correct) | wrong_answer | unverified
     answerState: text("answer_state").notNull().default("unanswered"),
+    // Linear sync (apps/api/src/linear.ts). linearStateType mirrors the issue's
+    // workflow state type, or "creating" while one API replica holds the claim.
+    linearIssueId: text("linear_issue_id"),
+    linearIdentifier: text("linear_identifier"),
+    linearUrl: text("linear_url"),
+    linearStateType: text("linear_state_type"),
+    linearClaimedAt: ts("linear_claimed_at"),
+    linearSyncedMessages: integer("linear_synced_messages").notNull().default(0),
+    linearError: text("linear_error"),
     createdAt: ts("created_at").notNull().defaultNow(),
     updatedAt: ts("updated_at").notNull().defaultNow(),
   },

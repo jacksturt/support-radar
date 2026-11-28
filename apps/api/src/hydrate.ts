@@ -122,6 +122,7 @@ async function selectTickets(where: SQL | undefined, limit = 200): Promise<Ticke
     messageIds: t.messageIds,
     discordThreadId: t.discordThreadId,
     answerState: t.answerState,
+    linear: t.linearIdentifier && t.linearUrl ? { identifier: t.linearIdentifier, url: t.linearUrl, state: t.linearStateType } : null,
     replyCount: Number(replyCount),
     createdAt: t.createdAt.toISOString(),
     updatedAt: t.updatedAt.toISOString(),

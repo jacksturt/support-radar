@@ -77,6 +77,7 @@ export function TicketList({ tickets, onOpen }: { tickets: TicketDTO[]; onOpen: 
             <span>{timeAgo(t.updatedAt)}</span>
             {t.messageIds.length > 1 && <span>· {t.messageIds.length} msgs</span>}
             {t.status === "open" && <span className="text-emerald-400">● thread open</span>}
+            {t.linear && <span className="text-indigo-300">◆ {t.linear.identifier}</span>}
             <span className="ml-auto">
               <AnswerState state={t.answerState} />
             </span>
@@ -279,6 +280,17 @@ export function TicketDrawer({
               <Button variant="primary" disabled={!isAdmin || requested} onClick={openThread}>
                 {requested ? "Opening thread…" : "Open ticket thread in Discord"}
               </Button>
+            )}
+            {ticket.linear && (
+              <a
+                href={ticket.linear.url}
+                target="_blank"
+                rel="noreferrer"
+                className="rounded-md bg-indigo-500/10 px-2.5 py-1.5 text-xs font-medium text-indigo-200 ring-1 ring-indigo-400/30 hover:bg-indigo-500/20"
+                title="Linear issue created automatically for urgent and high tickets. Status syncs both ways."
+              >
+                ◆ {ticket.linear.identifier} in Linear ↗
+              </a>
             )}
             {ticket.status !== "resolved" && (
               <Button disabled={!isAdmin} onClick={() => setStatus("resolved")}>

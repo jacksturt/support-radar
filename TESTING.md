@@ -68,6 +68,17 @@ npm run test:e2e:ui # Playwright UI mode, for writing and debugging specs
 | SR-023 | Tickets open full-width | Auto |
 | SR-036 | On a real phone: swipe right from the left edge opens the drawer, swipe left closes it; notch and home-bar spacing look right | Manual |
 
+## Linear
+
+| ID | Check | How |
+|---|---|---|
+| SR-024 | Tickets with a Linear issue show `◆ RAI-n` in the list and a link in the ticket | Auto |
+| SR-025 | A signed webhook moving the issue to Done resolves the ticket live; moving it back reopens it | Auto |
+| SR-026 | Webhooks with a bad signature or a timestamp older than 5 minutes are rejected (401) | Auto |
+| SR-047 | A new urgent or high ticket creates exactly one Linear issue (priority, `support-radar` + category labels, Discord messages with links); a merged follow-up adds a comment; Resolve/Dismiss in the dashboard moves it to Done/Canceled; Done/Canceled in Linear resolves/dismisses the ticket | Manual (real Linear) |
+
+The e2e API runs with `LINEAR_API_KEY` empty, so the suite never creates real issues.
+
 ## Discord bot and pipeline
 
 | ID | Check | How |

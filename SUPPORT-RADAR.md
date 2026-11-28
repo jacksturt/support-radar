@@ -130,6 +130,19 @@ People who asked for help and have had no reply, mention or answer, oldest first
 | Staff channel | Created on first boot under "🔒 Staff"; `@everyone` can't view it; excluded from the feed and from LLM spend. `ENGINEER_ROLE_ID` grants a role access and pings it. |
 | Code | `apps/bot/src/engineer.ts` |
 
+### Linear sync
+
+| Aspect | Detail |
+|---|---|
+| What | **Urgent and high** tickets automatically become Linear issues in the support team (`LINEAR_TEAM_KEY`). Lower priorities stay in the dashboard, because every question is a ticket and creating issues for all of them would flood Linear. |
+| Issue contents | The ticket title; a description with the summary, category, priority, reporter, a link to Support Radar, and every source message quoted with a link to the Discord message; Linear priority (Urgent=1, High=2); labels `support-radar` and the category (created if missing); state **Todo**. |
+| Two-way status | Dashboard → Linear: Resolve → Done, Dismiss → Canceled, reopen → Todo. Linear → dashboard via a signed webhook (`/webhooks/linear`): Done → resolved, Canceled or Duplicate → dismissed, any open state on a closed ticket → reopened. Merged follow-ups are posted as comments. |
+| Exactly once | Every API replica hears `ticket.changed`, so each step starts with a conditional `UPDATE` claim in Postgres; only the replica whose claim succeeds calls Linear. `linear_state_type` stores the issue's last known state, which stops the webhook and the outbound sync from bouncing a change back and forth. A crashed claim is freed after 2 minutes. On boot and on reconnect a sweep catches up on tickets from the last 24 hours, so turning the integration on doesn't import weeks of old tickets. |
+| Security | The webhook needs a valid HMAC-SHA256 `Linear-Signature` over the raw body (constant-time compare) and a `webhookTimestamp` within 5 minutes. |
+| Off switch | Disabled unless `LINEAR_API_KEY` and `LINEAR_TEAM_KEY` are set. It's off in e2e and, by default, in local dev. |
+| UI | `◆ RAI-n` on the ticket row and a "RAI-n in Linear ↗" link in the ticket. |
+| Code | `apps/api/src/linear.ts`, migration `0004_linear_sync.sql` |
+
 ### Dashboard UX
 
 | Surface | Detail |
@@ -150,7 +163,7 @@ Seven persona bots (Dana the frustrated founder, Sam the newcomer, Priya the pow
 | `authors` | Discord users: risk score, label counts, bot flag. |
 | `messages` | Content, reply links, mentions, `analysis_status`, soft delete. |
 | `analyses` | Intent, sentiment, labels and confidences, ticket suggestion, source (`llm` / `prefilter` / both), model, latency. |
-| `tickets` | Title, category, priority, summary, status (`suggested`/`open`/`resolved`/`dismissed`), `message_ids`, Discord thread, `answer_state`. |
+| `tickets` | Title, category, priority, summary, status (`suggested`/`open`/`resolved`/`dismissed`), `message_ids`, Discord thread, `answer_state`, and the Linear issue id, identifier, URL, last known state, claim time and number of messages synced. |
 | `ticket_replies` | Community answers linked to tickets, with verdict and explanation. |
 | `incidents` | Category, ticket ids, author count, status. |
 | `mod_actions` | Queued Discord actions (`open_thread`, `timeout`), status and result: the audit log. |
@@ -169,6 +182,8 @@ Seven persona bots (Dana the frustrated founder, Sam the newcomer, Priya the pow
 | `ENGINEER_ROLE_ID` | bot | Optional: staff role for `/engineer`. |
 | `PERSONA_TOKENS` | simulator | JSON map of persona → token. |
 | `ADMIN_TOKEN` | api | Moderator bearer token. |
+| `LINEAR_API_KEY`, `LINEAR_TEAM_KEY`, `LINEAR_WEBHOOK_SECRET` | api | Linear sync; off when the key is empty. |
+| `GUILD_ID` | api | Builds Discord message links in Linear issues. |
 | `PORT`, `CORS_ORIGINS` | api | CORS references the web domain. |
 | `VITE_API_URL` | web (build time) | References the api's public domain. |
 
@@ -196,14 +211,16 @@ Infrastructure as Code in `.railway/railway.ts` (`npx railway config plan` / `ap
 | D12 | Mobile | One pane + bottom bar + left drawer | A stacked responsive column | On a phone the triage panel was squeezed; Discord users already know the drawer | – |
 | D13 | Talk to an Engineer | Private user thread + staff thread | DMs, a public thread | Account details stay private; staff context lives in one place | Engineers need to reply from the staff thread (relay) |
 | D14 | E2E tests | Real browser + API + Postgres; tests write rows and events directly | Mocked API, a Discord sandbox | Exercises the real NOTIFY → SSE path with no Discord or Claude cost | – |
-| D15 | Linear integration | Automatic issues for urgent and high tickets (in progress) | A button; every ticket | Every question is a ticket, so creating issues for all of them would flood Linear | Volume or the team's workflow changes |
+| D15 | Linear integration | Automatic issues for urgent and high tickets, status synced both ways | A button; every ticket | Every question is a ticket, so creating issues for all of them would flood Linear | Volume or the team's workflow changes |
+| D16 | Linear exactly-once | Conditional-UPDATE claims in Postgres + a last-known-state column | A leader replica; a queue | Reuses the database already there; no new process; also stops webhook loops | – |
 
 ## Quality
 
 | Check | Result |
 |---|---|
 | Classifier eval (`npm run eval`, 41 fixtures + 8 Q/A pairs, ~$0.03) | Label F1 87–95%, intent 98–100%, tickets 98–100%, wrong answers caught 4/4, right answers passed 4/4. One known flake: a threat once labeled Mean instead of Violent. |
-| E2E (`npm run test:e2e`, Playwright) | 23 specs covering desktop and mobile: feed, live streaming, triage, admin actions, phone layout. ~1.5 min. See [TESTING.md](TESTING.md). |
+| E2E (`npm run test:e2e`, Playwright) | 26 specs covering desktop and mobile: feed, live streaming, triage, admin actions, phone layout, the Linear webhook. ~2 min. See [TESTING.md](TESTING.md). |
+| Linear live check | Against the real team: issue created once, priority Urgent, labels, follow-up comment, Resolve → Done; test issue deleted afterwards. |
 | Manual checklist | Discord, Claude and Railway items in [TESTING.md](TESTING.md) (SR-030 and up). |
 
 ## Known problems
@@ -240,6 +257,8 @@ In the spirit of Railway's weekly changelog.
 
 **Reply assist, not auto-reply.** Talking points and a "freshen up" pass on your own draft. Copy-only by design.
 
+**Linear, synced both ways.** Urgent and high tickets become Linear issues on their own, with the Discord conversation, priority and labels attached. Resolve in the dashboard or close in Linear, and the other side follows.
+
 **Talk to an Engineer.** `/engineer` collects a category, urgency and project context, opens a private thread with the member, and posts the request with their recent tickets to a staff-only channel.
 
 **Built for your phone.** The dashboard has a bottom Feed/Triage bar and a Discord-style channel drawer you open with ☰ or a swipe, and leaves room for the notch and home bar.
@@ -252,7 +271,7 @@ In the spirit of Railway's weekly changelog.
 - The persona simulator treats refusal-shaped text as a refusal, after the scammer persona posted Claude's refusal into #help.
 - The outage scenario's feature fan now reports the outage without also asking for a feature.
 - Railway config moved to Infrastructure as Code.
-- Added a Playwright e2e suite (23 specs, desktop and mobile) and a testing checklist.
+- Added a Playwright e2e suite (26 specs, desktop and mobile) and a testing checklist.
 - Ticket meta rows wrap cleanly on narrow screens.
 
-**Coming up:** automatic Linear issues for urgent and high tickets, synced both ways.
+**Coming up:** see [FUTURE.md](FUTURE.md). Next on the list are helper badges and recurring-issue alerts.

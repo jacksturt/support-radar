@@ -48,6 +48,8 @@ export type TicketDTO = {
   discordThreadId: string | null;
   /** unanswered | answered | wrong_answer | unverified */
   answerState: string;
+  /** Linear issue created for this ticket (urgent/high only), if any. */
+  linear: { identifier: string; url: string; state: string | null } | null;
   replyCount: number;
   createdAt: string;
   updatedAt: string;
