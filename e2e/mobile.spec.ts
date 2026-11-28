@@ -44,3 +44,12 @@ test("SR-023 a ticket opens full-width over the triage pane", async ({ page }) =
   const width = await page.locator("aside").filter({ has: heading }).evaluate((el) => el.getBoundingClientRect().width);
   expect(width).toBe(page.viewportSize()!.width);
 });
+
+test("SR-029 docs pages fit a phone screen", async ({ page }) => {
+  for (const path of ["/docs", "/docs/streaming", "/docs/linear"]) {
+    await page.goto(path);
+    await expect(page.locator("h1").first()).toBeVisible();
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+    expect(overflow, path).toBeLessThanOrEqual(0);
+  }
+});

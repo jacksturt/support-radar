@@ -278,6 +278,9 @@ export function App() {
         </div>
         <div className="flex-1" />
         <StatsStrip stats={state.stats} />
+        <a href="/docs" className="rounded-md px-2.5 py-1.5 text-xs font-medium text-ink-300 ring-1 ring-ink-700 hover:text-ink-100" title="Engineering docs">
+          📖<span className="ml-1 hidden sm:inline">Docs</span>
+        </a>
         <Button variant={isAdmin ? "secondary" : "primary"} onClick={() => setAdminOpen(true)}>
           {isAdmin ? "⚙ Admin" : "🔑 Admin"}
         </Button>

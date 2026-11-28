@@ -1,0 +1,75 @@
+---
+title: Operations
+summary: Running Support Radar on Railway — the infrastructure-as-code definition, deploy gates, secrets, configuration per service, and the runbook for the failure modes seen so far.
+order: 80
+---
+
+## Design summary
+
+The whole deployment is code in [[.railway/railway.ts#export default defineRailway|.railway/railway.ts]], using Railway's Infrastructure as Code (the older `railway.json` config-as-code is deprecated). It declares one Postgres and four services built from this repo with Railpack. Every push to `main` deploys, **watch patterns** limit rebuilds to the services whose code changed, the API's **pre-deploy migration** gates every release, and secrets live only in Railway, kept across applies with `preserve()`.
+
+## 1. Services
+
+| Service | Start | Gates and policy |
+|---|---|---|
+| Postgres | Railway template | – |
+| `api` | `npm run start -w @radar/api` | Pre-deploy `npm run migrate` ([[.railway/railway.ts#preDeployCommand:|preDeployCommand]]); healthcheck `/healthz` (runs `select 1`); restart on failure ×10 |
+| `bot` | `npm run start -w @radar/bot` | **Exactly 1 replica**; restart on failure ×10 |
+| `simulator` | `npm run start -w @radar/simulator` | 1 replica; restart on failure ×10 |
+| `web` | `npm run start -w @radar/web` (`serve -s dist`) | Built with `npm run build -w @radar/web`; `VITE_API_URL` is inlined at build time |
+
+The repo root is every service's build context because npm workspaces need the root lockfile.
+
+## 2. Deploying
+
+- **Push to `main`.** Railway builds whichever services match their [[.railway/railway.ts#const watch = |watch patterns]]: the service's own folder plus `packages/shared/**`, `package.json` and `package-lock.json`. A CSS change rebuilds only `web`; a schema change rebuilds everything; a lockfile change rebuilds everything (and restarts the bot, spending one Discord session start).
+- **Migrations gate the release.** If `npm run migrate` fails, the new API version never starts and the old one keeps serving. Migrations are additive by convention so the old bot keeps working while the API rolls.
+- **Config changes.** Edit `railway.ts`, then `npx railway config plan` (preview the diff) and `npx railway config apply --yes`.
+
+## 3. Configuration
+
+| Variable | Services | Source |
+|---|---|---|
+| `DATABASE_URL` | all | Reference to `Postgres.DATABASE_URL` |
+| `ANTHROPIC_API_KEY` | api, bot, simulator | Secret (`preserve()`) |
+| `DAILY_LLM_BUDGET_USD` | api, bot, simulator | `1.00` in IaC |
+| `DISCORD_TOKEN` | bot | Secret |
+| `GUILD_ID` | bot, simulator, api | Secret |
+| `PERSONA_TOKENS` | simulator | Secret (JSON) |
+| `ADMIN_TOKEN` | api | Secret |
+| `CORS_ORIGINS` | api | `https://${{web.RAILWAY_PUBLIC_DOMAIN}}` |
+| `LINEAR_API_KEY`, `LINEAR_TEAM_KEY`, `LINEAR_WEBHOOK_SECRET` | api | Secrets |
+| `VITE_API_URL` | web | `https://${{api.RAILWAY_PUBLIC_DOMAIN}}` |
+| `ENGINEER_ROLE_ID`, `WATCH_CHANNEL_IDS` | bot | Optional |
+
+Secrets are set straight from a local `.env` through stdin, so they never touch git or a shell history:
+
+```bash
+printf %s "$VALUE" | railway variable set --service api --stdin LINEAR_API_KEY
+```
+
+Generated `*.up.railway.app` domains can't be declared in IaC; they were created once with `railway domain --service <name> --port 8080`.
+
+## 4. Runbook
+
+| Symptom | Likely cause | What to do |
+|---|---|---|
+| Bot logs "disallowed intents" | Message Content or Server Members intent off on the **main bot's** application | Developer portal → the bot → Bot → enable both → Save. The bot retries by itself. |
+| Bot logs "Not enough sessions remaining" | A crash loop spent the ~1,000 daily session starts | Fix the crash; the bot waits until Discord's reported reset time ([[apps/bot/src/index.ts#Not enough sessions remaining|backoff]]). Don't redeploy repeatedly. |
+| Timeout fails with "Missing Permissions" in Audit | The bot's role is below the target's role | Server Settings → Roles: drag the bot's role above the personas. |
+| Dashboard live dot stays grey | SSE blocked or API down | `GET /healthz`; check `CORS_ORIGINS` matches the web domain. |
+| Messages stream but never get labels | Analyzer failing or budget spent | Bot logs `[analyzer]`; header shows AI spend vs budget. |
+| No Linear issues | Integration off or ticket below high | API logs `[linear] disabled` or `[linear] … failed`; check `linear_error` on the ticket. |
+| `/engineer` missing in Discord | Command registration failed | Bot logs "Talk to an Engineer setup failed": needs Manage Channels and the `applications.commands` scope. |
+
+### Access
+
+- **Logs:** `railway logs --service <name>`
+- **Status:** `railway service list`; deployments with `railway deployment list --service <name>`
+- **Shell:** `railway ssh` (needs an SSH key registered from that machine with `railway ssh keys add`). npm isn't on the shell's PATH: `export PATH=/mise/installs/node/22.23.5/bin:$PATH`.
+
+## Known limits
+
+- **No staging environment.** `main` is production. A Railway PR environment per pull request would be the next step.
+- **The outbox has no retention job** and grows without bound.
+- **The bot can't be hot-standby'd**; a deploy briefly drops the gateway session and backfill covers the gap.

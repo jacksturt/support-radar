@@ -79,6 +79,14 @@ npm run test:e2e:ui # Playwright UI mode, for writing and debugging specs
 
 The e2e API runs with `LINEAR_API_KEY` empty, so the suite never creates real issues.
 
+## Engineering docs (/docs)
+
+| ID | Check | How |
+|---|---|---|
+| SR-027 | Every docs page renders; all `[[path#needle]]` code references resolve; no literal `[[` in prose; no diagram errors or page errors | Auto |
+| SR-028 | The dashboard's 📖 link opens the docs, docs navigate client-side, and "← Dashboard" goes back | Auto |
+| SR-029 | Docs pages don't overflow sideways on a phone | Auto |
+
 ## Discord bot and pipeline
 
 | ID | Check | How |

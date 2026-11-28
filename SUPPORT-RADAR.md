@@ -151,6 +151,16 @@ People who asked for help and have had no reply, mention or answer, oldest first
 | Mobile | One pane at a time with a bottom **Feed / Triage** bar (open-ticket count, red dot for flagged users or wrong answers). A Discord-style **left channel drawer** opened by ☰ or a swipe from the left edge. The stats row scrolls sideways, and the layout leaves room for the notch and home bar. `/#triage` deep-links to triage. |
 | Admin | One shared `ADMIN_TOKEN` entered in the Admin drawer and remembered in localStorage. Anyone can watch; only moderators act. |
 
+### Engineering docs (`/docs`)
+
+| Aspect | Detail |
+|---|---|
+| What | Ten in-app reference docs (overview, streaming, analysis, answers and assist, Discord bot, Linear, dashboard, simulator and eval, operations, contributing), linked from the dashboard header. |
+| Code references | `[[path#needle\|label]]` in the markdown resolves to the first line containing the needle, **at build time** (`apps/web/docs-plugin.ts`). On the live site, chips open GitHub at the exact commit that was built; in dev, VS Code or Cursor. A reference whose anchor disappears shows as a red chip and a banner, logs a build warning, and fails e2e SR-027. |
+| Diagrams | Fenced `sequence` blocks render as themed SVG sequence diagrams. |
+| Bundle | Loaded lazily on `/docs` only, so the dashboard doesn't carry markdown or highlighting. |
+| Code | `apps/web/content/docs/*.md`, `apps/web/docs-plugin.ts`, `apps/web/src/docs/` |
+
 ### Persona simulator
 
 Seven persona bots (Dana the frustrated founder, Sam the newcomer, Priya the power user, Alex the feature fan, a fake "Railway Support" scammer, Moonbag the spammer, and the troll xX_grief_Xx) play **Outage morning**, **Normal day** and **Raid** scenarios from the Admin drawer. Haiku writes lines in character from the live history; every step has a scripted fallback. The scammer's lines and the wrong-answer step are fully scripted, because Claude (rightly) won't write them, and refusal-shaped text is treated as a refusal.
@@ -219,7 +229,7 @@ Infrastructure as Code in `.railway/railway.ts` (`npx railway config plan` / `ap
 | Check | Result |
 |---|---|
 | Classifier eval (`npm run eval`, 41 fixtures + 8 Q/A pairs, ~$0.03) | Label F1 87–95%, intent 98–100%, tickets 98–100%, wrong answers caught 4/4, right answers passed 4/4. One known flake: a threat once labeled Mean instead of Violent. |
-| E2E (`npm run test:e2e`, Playwright) | 26 specs covering desktop and mobile: feed, live streaming, triage, admin actions, phone layout, the Linear webhook. ~2 min. See [TESTING.md](TESTING.md). |
+| E2E (`npm run test:e2e`, Playwright) | 29 specs covering desktop and mobile: feed, live streaming, triage, admin actions, phone layout, the Linear webhook, the docs. ~2.5 min. See [TESTING.md](TESTING.md). |
 | Linear live check | Against the real team: issue created once, priority Urgent, labels, follow-up comment, Resolve → Done; test issue deleted afterwards. |
 | Manual checklist | Discord, Claude and Railway items in [TESTING.md](TESTING.md) (SR-030 and up). |
 
@@ -261,6 +271,8 @@ In the spirit of Railway's weekly changelog.
 
 **Talk to an Engineer.** `/engineer` collects a category, urgency and project context, opens a private thread with the member, and posts the request with their recent tickets to a staff-only channel.
 
+**Engineering docs, in the app.** `/docs` has ten reference docs with sequence diagrams and 165 code references that resolve at build time and open the exact line on GitHub. If a referenced function moves or is renamed, the build warns and the tests fail.
+
 **Built for your phone.** The dashboard has a bottom Feed/Triage bar and a Discord-style channel drawer you open with ☰ or a swipe, and leaves room for the notch and home bar.
 
 **A simulated Railway community.** Seven persona bots play outage, normal-day and raid scenarios, with scripted fallbacks so a demo works offline.
@@ -271,7 +283,7 @@ In the spirit of Railway's weekly changelog.
 - The persona simulator treats refusal-shaped text as a refusal, after the scammer persona posted Claude's refusal into #help.
 - The outage scenario's feature fan now reports the outage without also asking for a feature.
 - Railway config moved to Infrastructure as Code.
-- Added a Playwright e2e suite (26 specs, desktop and mobile) and a testing checklist.
+- Added a Playwright e2e suite (29 specs, desktop and mobile) and a testing checklist.
 - Ticket meta rows wrap cleanly on narrow screens.
 
 **Coming up:** see [FUTURE.md](FUTURE.md). Next on the list are helper badges and recurring-issue alerts.

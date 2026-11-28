@@ -10,12 +10,16 @@
   },
   "dependencies": {
     "diff": "^9.0.0",
+    "highlight.js": "^11.12.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
+    "react-markdown": "^10.1.0",
+    "remark-gfm": "^4.0.1",
     "serve": "^14.2.8"
   },
   "devDependencies": {
     "@radar/shared": "*",
+    "@tailwindcss/typography": "^0.5.20",
     "@tailwindcss/vite": "^4.3.5",
     "@types/react": "^19.3.1",
     "@types/react-dom": "^19.3.0",

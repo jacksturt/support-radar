@@ -1,0 +1,75 @@
+---
+title: Answers and reply assist
+summary: Checking community answers so confidently wrong advice jumps the queue, the Unanswered heuristic, and reply assist — AI that helps a human write a better reply and is never allowed to send one.
+order: 30
+---
+
+## Design summary
+
+Communities answer most questions before support sees them. That's good until someone confidently answers wrong: the asker thanks them, stops waiting, and commits their database password. Support Radar therefore **tickets every question**, **links community answers to those tickets**, has **Claude Sonnet grade each answer**, and lets a possibly-wrong verdict **outrank priority** in the queue. When a support engineer then replies, **reply assist** gives them talking points and polishes *their own* draft; it never drafts the reply, and there is no send button.
+
+```sequence
+participants: an=Analyzer tx | db=Postgres | chk=Answer checker | s=Claude Sonnet | ui=Dashboard
+note an: message classified intent = answer
+an -> db: linkAnswer: reply-to → mention → same channel within 15 min
+an -> db: insert ticket_replies (verdict pending) · emit ticket.changed
+note an..db: COMMIT (author lock released)
+chk -> db: load asker's messages up to the answer + ticket summary
+chk -> s: question + answer (escaped) + Railway primer
+s --> chk: correct | partial | incorrect | unsure + one-line reason
+chk -> db: verdict · tickets.answer_state · emit ticket.changed
+db --> ui: ticket jumps to top if wrong_answer
+```
+
+## 1. Linking an answer to a ticket
+
+[[apps/bot/src/answers.ts#export async function linkAnswer|linkAnswer()]] runs inside the analysis transaction for any message classified as `answer`. It looks for an **open ticket by someone else in the same channel**, trying three signals in order of confidence:
+
+1. The message is a **Discord reply** to one of the ticket's messages.
+2. It **mentions** the ticket's author.
+3. It lands within [[apps/bot/src/answers.ts#const LOOSE_ANSWER_WINDOW_MS|15 minutes]] of the most recently updated open ticket in the channel.
+
+A hit inserts a `ticket_replies` row with verdict `pending` and returns its id. The check itself is a slower Sonnet call, so the analyzer runs it **after commit** ([[apps/bot/src/analyzer.ts#if (replyId) void checkLinkedAnswer|after persist]]) to avoid holding the author's advisory lock during a network call.
+
+## 2. Grading the answer
+
+[[apps/bot/src/answers.ts#export async function checkLinkedAnswer|checkLinkedAnswer()]] rebuilds "the question" as the asker's messages on the ticket *up to the answer*, plus the ticket summary, and calls [[apps/bot/src/answers.ts#export async function verifyAnswer|verifyAnswer()]]. That function is pure and shared with the eval.
+
+- **Model:** `MODELS.smart` (Sonnet 5.5) with server-side refusal fallbacks. Volume is low (only linked answers) and accuracy matters more than cost.
+- **Four verdicts** ([[apps/bot/src/answers.ts#export const VerdictSchema|VerdictSchema]]). `unsure` is a first-class answer so the model isn't pushed to guess about features it doesn't know.
+- **Unsafe counts as incorrect.** "Commit the public URL" works, but leaks credentials.
+- **A Railway primer** in the [[apps/bot/src/answers.ts#const SYSTEM =|system prompt]] covers what comes up most: reference variables, `*.railway.internal` private networking, `PORT`, healthchecks, rollbacks, the status page.
+
+The verdict maps to the ticket's `answer_state` ([[apps/bot/src/answers.ts#const STATE: Record<string, string>|STATE]]): correct → `answered`, partial or unsure → `unverified`, incorrect → `wrong_answer`. **The latest checked answer decides**, so a correct follow-up clears an earlier wrong one. If the budget is exhausted the reply is marked `unsure` with an explanation instead of failing silently.
+
+## 3. What a wrong answer changes
+
+| Surface | Effect |
+|---|---|
+| Ticket list | Sorts above every priority, with "⚠ possibly wrong answer" ([[apps/web/src/components/Panels.tsx#// Someone acting on a wrong answer outranks priority|sort]]) |
+| Unanswered tab | A separate amber section at the top |
+| Ticket drawer | Each community answer with its verdict chip and explanation |
+| Reply assist | One talking point must address the wrong answer, kindly |
+
+## 4. The Unanswered heuristic
+
+[[apps/api/src/hydrate.ts#export async function unanswered|unanswered()]] lists support-intent messages from the last 24 hours, older than 2 minutes, where **no one else** has since replied to them, mentioned their author, or posted an `answer` within 15 minutes, and where no ticket thread exists and the ticket isn't closed. It returns one row per author per channel, oldest first, so the list reads as a live first-response-time view. The dashboard refreshes it on a debounce after each change and every 30 s.
+
+## 5. Reply assist
+
+Reply assist exists because of a deliberate product position: canned, auto-generated replies are what people hate most about support. The AI is allowed to speed up *understanding* and *polish*; a human decides what's true and what gets said.
+
+| Step | Code | Detail |
+|---|---|---|
+| Talking points | [[apps/api/src/assist.ts#export async function suggestPoints|suggestPoints()]] | 3–5 bullets typed `ask` / `check` / `confirm` / `tone` ([[apps/api/src/assist.ts#export const PointsSchema|PointsSchema]]), each under 20 words. No drafted sentences. Fed the ticket, ~30 surrounding channel messages ([[apps/api/src/assist.ts#async function conversation(ticket|conversation()]]) and the checked community answers. |
+| Human writes | [[apps/web/src/components/ReplyAssist.tsx#placeholder="Write your reply in your own words…"|ReplyAssist.tsx]] | The text box starts empty and is never pre-filled. |
+| Freshen up | [[apps/api/src/assist.ts#export async function freshen|freshen()]] | Edits *their* draft for clarity and warmth. The [[apps/api/src/assist.ts#const FRESHEN_SYSTEM|prompt]] forbids new facts, links, promises, unrequested apologies, sign-offs and boilerplate. Changes are shown as a word diff to accept or reject. |
+| Copy-only | [[apps/web/src/components/ReplyAssist.tsx#await navigator.clipboard.writeText(draft)|clipboard]] | No send button. A person posts the reply, so a person owns it. |
+
+Every request is logged to `reply_assists` for auditing; the message that was finally sent is not, because Support Radar never sees it.
+
+## Known limits
+
+- **The checker knows what the model knows about Railway.** New or obscure features can be misjudged, which is why `unsure` exists and nothing is ever hidden or removed automatically.
+- **Linking is heuristic.** An answer to a different question nearby can attach to the wrong ticket (signal 3 is the weakest).
+- **Unanswered is heuristic.** A helpful reply that doesn't reference the person is missed; an unrelated mention counts as an answer.

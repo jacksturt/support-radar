@@ -87,7 +87,9 @@ export default defineRailway(() => {
     build: {
       builder: "RAILPACK",
       buildCommand: "npm run build -w @radar/web",
-      watchPatterns: ["apps/web/**", "packages/shared/src/dto.ts", "packages/shared/src/taxonomy.ts", "package-lock.json"],
+      // The in-app docs resolve code references across the whole repo at build
+      // time, so any code change rebuilds web (static and cheap) to keep line numbers exact.
+      watchPatterns: ["apps/**", "packages/**", "e2e/**", ".railway/**", "playwright.config.ts", "package-lock.json"],
     },
     deploy: {
       startCommand: "npm run start -w @radar/web",
