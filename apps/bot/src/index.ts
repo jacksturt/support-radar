@@ -3,15 +3,18 @@ import {
   Client,
   Events,
   GatewayIntentBits,
+  MessageFlags,
   Partials,
   PermissionFlagsBits,
   type Guild,
   type GuildBasedChannel,
   type Message,
+  type TextChannel,
 } from "discord.js";
 import { db, emit, listen, optionalEnv, requireEnv, schema } from "@radar/shared";
 import { notInArray } from "drizzle-orm";
 import { startAnalyzer } from "./analyzer.js";
+import { ENGINEER_CHANNEL, engineerCommand, ensureEngineerChannel, handleEngineerCommand, handleEngineerModal } from "./engineer.js";
 import { ingestDelete, ingestEdit, ingestMessage } from "./ingest.js";
 import { runModAction, runPendingModActions } from "./mod-actions.js";
 
@@ -32,6 +35,8 @@ const client = new Client({
 
 function isWatchable(channel: GuildBasedChannel | null | undefined): channel is Extract<GuildBasedChannel, { type: ChannelType.GuildText | ChannelType.GuildAnnouncement }> {
   if (!channel || (channel.type !== ChannelType.GuildText && channel.type !== ChannelType.GuildAnnouncement)) return false;
+  // Staff-only escalations stay out of the public feed (and out of LLM spend).
+  if (channel.name === ENGINEER_CHANNEL) return false;
   if (explicitChannels.size) return explicitChannels.has(channel.id);
   const me = channel.guild.members.me;
   return Boolean(me && channel.permissionsFor(me).has([PermissionFlagsBits.ViewChannel, PermissionFlagsBits.ReadMessageHistory]));
@@ -81,10 +86,18 @@ async function backfill(guild: Guild): Promise<void> {
 }
 
 const analyzer = startAnalyzer();
+let engineerChannel: TextChannel | null = null;
 
 client.once(Events.ClientReady, async (c) => {
   console.log(`[bot] logged in as ${c.user.tag}`);
   const guild = await c.guilds.fetch(GUILD_ID);
+  try {
+    engineerChannel = await ensureEngineerChannel(guild);
+    await guild.commands.set([engineerCommand.toJSON()]);
+    console.log("[bot] registered /engineer");
+  } catch (err) {
+    console.error("[bot] Talk to an Engineer setup failed (needs Manage Channels and the applications.commands scope):", (err as Error).message);
+  }
   await syncChannels(guild);
   await backfill(guild);
   await runPendingModActions(c);
@@ -120,6 +133,24 @@ client.on(
   safe("messageDelete", async (msg) => {
     if (msg.guildId !== GUILD_ID) return;
     await ingestDelete(msg);
+  }),
+);
+
+client.on(
+  Events.InteractionCreate,
+  safe("interactionCreate", async (i) => {
+    if (i.guildId !== GUILD_ID) return;
+    try {
+      if (i.isChatInputCommand() && i.commandName === "engineer") await handleEngineerCommand(i);
+      else if (i.isModalSubmit() && i.customId.startsWith("engineer:")) {
+        if (!engineerChannel) throw new Error("the engineer channel isn't set up");
+        await handleEngineerModal(i, engineerChannel);
+      }
+    } catch (err) {
+      const content = "Sorry, that didn't go through. Please try again, or post in #help.";
+      if (i.isRepliable()) await (i.deferred || i.replied ? i.editReply(content) : i.reply({ content, flags: MessageFlags.Ephemeral })).catch(() => {});
+      throw err;
+    }
   }),
 );
 

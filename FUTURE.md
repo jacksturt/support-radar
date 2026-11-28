@@ -6,7 +6,7 @@ Features I would add with more time but deliberately haven't built yet. Newest i
 
 - **Helper badges.** Track which members keep giving correct answers to other users. The answer checker already grades each community reply (correct / partial / incorrect / unsure) and links it to a ticket. Roll those verdicts up per author into a helpfulness score, which would mirror the decaying risk score used for bad actors. Above a threshold, suggest a "Helper" badge or Discord role to a moderator. It stays a suggestion and is never granted automatically. Recognising helpers is the positive half of the bad-actor panel.
 - **Point people to existing docs and threads.** When a question matches something already answered, have the bot (or reply assist) surface links to the relevant Railway docs page or past Discord threads. That needs an index of docs and resolved tickets to search. It stays a suggestion for the human replying, in line with the no-auto-reply rule.
-- **Slash and hash commands in Discord.** Add commands such as `#help` (start a help thread or ticket) and `/team` (request a Railway team member). These would give users an explicit way to escalate instead of relying on the classifier to notice.
+- **Slash and hash commands in Discord.** Add commands such as `#help` (start a help thread or ticket) and `/team` (request a Railway team member). These would give users an explicit way to escalate instead of relying on the classifier to notice. `/engineer` (Talk to an Engineer) is built as an MVP. Next steps: link each request to its Support Radar ticket, show open requests in the dashboard, and relay replies so engineers can answer from the staff thread.
 
 ## Support workflow
 
