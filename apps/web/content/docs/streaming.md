@@ -6,19 +6,21 @@ order: 10
 
 ## Design summary
 
-Every write that the dashboard should hear about inserts a row into the **`events` outbox in the same transaction**. A trigger turns each outbox row into a `pg_notify`, which Postgres delivers **only when the transaction commits**. Each API replica keeps one `LISTEN` connection, hydrates each event into a DTO once, and writes it to all of its SSE clients. Browsers load a snapshot that carries the newest event id, then open the stream from that id; on reconnect `EventSource` sends `Last-Event-ID` and the API replays the gap from the outbox.
+Every write that the dashboard should hear about inserts a row into the **`events` outbox in the same transaction** (§1). A trigger turns each outbox row into a `pg_notify`, which Postgres delivers **only when the transaction commits** (§2). Each API replica keeps one `LISTEN` connection, hydrates each event into a DTO once, and writes it to all of its SSE clients (§3). That's the path below, for a new Discord message.
 
 ```sequence
-participants: web=Browser | api=API replica | pg=Postgres
-web -> api: GET /api/bootstrap
-api --> web: snapshot + lastEventId = 280
-web -> api: GET /api/stream?since=280
-note api: subscribe(): register client with pending queue, replay events > 280 (collapsed per object), then drain the queue
-api --> web: replayed events, then live events
-note web..pg: connection drops (deploy, phone sleeps, proxy timeout)
-web -> api: reconnect with Last-Event-ID: 312
-api --> web: only what happened after 312
+participants: bot=Bot | pg=Postgres | api=API replica | web=Browser
+note bot: ingestMessage(): one transaction
+bot -> pg: INSERT author, message, events row (message.created)
+bot -> pg: COMMIT
+note pg: AFTER INSERT trigger on events → pg_notify('radar_events', '281|message.created|9042'), delivered on commit
+pg --> api: NOTIFY 281|message.created|9042 (every replica's LISTEN connection)
+note api: onEvent(): hydrate once — message + author + analysis + ticket link → MessageDTO
+api --> web: SSE frame — id: 281, event: message, data: MessageDTO
+note web: reducer upserts the card by id
 ```
+
+The other half is how a browser joins without missing anything: it fetches a snapshot from `GET /api/bootstrap` that includes the newest outbox id, opens the stream from that id, and on reconnect `EventSource` sends `Last-Event-ID` so the API replays the gap from the outbox (§4).
 
 ## 1. Writing: the outbox
 
@@ -44,9 +46,26 @@ Edits and deletes follow the same pattern. [[apps/bot/src/ingest.ts#export async
 
 The route itself is [[apps/api/src/index.ts#app.get("/api/stream"|GET /api/stream]]. It prefers the `Last-Event-ID` header over the `since` query parameter, and writes a `: ping` comment every 20 s because proxies drop idle connections.
 
-## 4. Gap-free replay
+## 4. Joining and reconnecting: gap-free replay
 
-[[apps/api/src/stream.ts#export async function subscribe|subscribe()]] closes the window between "snapshot taken" and "stream open":
+A browser can't just open the stream: anything committed between "page loaded its data" and "stream connected" would be lost. So joining is a handshake with the outbox id as the bookmark.
+
+```sequence
+participants: web=Browser | api=API replica | pg=Postgres
+web -> api: GET /api/bootstrap
+api -> pg: SELECT newest events.id, channels, stats, active incidents
+api --> web: snapshot with lastEventId = 280
+web -> api: GET /api/stream?since=280
+note api: subscribe(): register client (live events queue up), replay events > 280 collapsed per object, then drain the queue
+api --> web: replayed frames, then live frames (each with its outbox id)
+note web..pg: connection drops — deploy, phone sleeps, proxy timeout
+web -> api: EventSource reconnects with Last-Event-ID: 312
+api --> web: only what happened after 312
+```
+
+[[apps/api/src/index.ts#app.get("/api/bootstrap"|GET /api/bootstrap]] returns `lastEventId` (the newest row in `events`) alongside the channels, header stats, active incidents and simulator scenarios. Everything the browser loads afterwards is at least that fresh, so starting the stream at that id can only re-send, never skip.
+
+[[apps/api/src/stream.ts#export async function subscribe|subscribe()]] then closes the window between "snapshot taken" and "stream open":
 
 1. Register the client **first**, with a `pending` queue, so live events that arrive during replay are held, not lost.
 2. Read outbox rows after `since` (capped at [[apps/api/src/stream.ts#const MAX_REPLAY = 2000|MAX_REPLAY = 2000]]) and **collapse them per object**: a message created then analyzed is sent once, fully hydrated, at the position of its last change.
@@ -56,7 +75,7 @@ Because frames carry the outbox id as the SSE `id`, the browser's `EventSource` 
 
 ## 5. The browser store
 
-[[apps/web/src/store.ts#export function useRadar|useRadar]] fetches `/api/bootstrap` plus tickets, risky authors, mod actions and the latest simulator run in parallel, then opens `EventSource(…/api/stream?since=<lastEventId>)` and dispatches each named event into a reducer. Messages are upserted by id and kept sorted by `createdAt` ([[apps/web/src/store.ts#function upsertMessage|upsertMessage]]), so a replayed or re-analyzed message replaces its card in place instead of duplicating it. Channel history loads lazily the first time a channel is opened.
+[[apps/web/src/store.ts#export function useRadar|useRadar]] fetches `/api/bootstrap` first (for `lastEventId`), then tickets, risky authors, mod actions and the latest simulator run in parallel, then opens `EventSource(…/api/stream?since=<lastEventId>)` and dispatches each named event into a reducer. Messages are upserted by id and kept sorted by `createdAt` ([[apps/web/src/store.ts#function upsertMessage|upsertMessage]]), so a replayed or re-analyzed message replaces its card in place instead of duplicating it. Channel history loads lazily the first time a channel is opened.
 
 ## 6. Boot backfill
 
