@@ -1,0 +1,545 @@
+// The living QA checklist: manual things to click and verify, grouped by
+// area. Whoever ships a feature adds its items here in the same commit; a
+// checklist that never grows is worse than none. Items that turn out to be
+// reliably automatable are exactly the ones that should graduate into e2e/
+// next (see e2e/README.md): this list is where specs get pulled from, not a
+// replacement for them.
+//
+// `id` must stay stable once shipped. It's the localStorage key a run's
+// pass/fail/weird marks are stored under, and the prefix of the Playwright
+// test that covers it ("SR-014 resolving a ticket…"), so renaming one
+// silently clears it for everyone and breaks the coverage link.
+//
+// `steps` are written for someone who has never used the app: exact button
+// text, tab names and URLs as they exist in the code today, not "go do the
+// thing". Labels drift as the UI changes; if a step reads wrong, fix it in the
+// same commit that changed the label.
+//
+// `phase` splits the two QA passes. "dashboard" is everything verifiable with
+// just the web app, API and Postgres (seeded or demo data is fine). "live"
+// needs a real outside system: the Discord bot or server, Claude, Linear or
+// Railway. It's what's being verified that decides the phase, not what's
+// needed to set up the data.
+//
+// `e2e` is tracked for dashboard items only: "covered" (a spec exercises
+// this behavior), "partial" (a spec touches it but not everything the item
+// describes; `e2eNote` says what's missing) or "none". Update it in the same
+// commit that adds or removes coverage. e2e/checklist.spec.ts fails if a spec
+// title's SR id isn't marked covered/partial here, or if an item marked
+// covered/partial has no spec.
+
+export type Phase = "dashboard" | "live";
+
+export interface ChecklistItem {
+  id: string;
+  label: string;
+  phase: Phase;
+  detail?: string;
+  /** Step by step, for someone who has never used the app. */
+  steps?: string[];
+  /** Hand-maintained e2e coverage, dashboard items only. */
+  e2e?: "covered" | "partial" | "none";
+  /** Spec file(s) this maps to, or what's missing for "partial"/"none". */
+  e2eNote?: string;
+}
+
+export interface ChecklistSection {
+  key: string;
+  title: string;
+  items: ChecklistItem[];
+}
+
+const OPEN = "Open the dashboard: https://web-production-53dfcafc.up.railway.app (or http://localhost:5173 when running `npm run dev`).";
+const UNLOCK = 'Unlock moderator actions: click "🔑 Admin" (top right), paste the ADMIN_TOKEN into the "ADMIN_TOKEN" box, click "Save", confirm "✓ Moderator actions unlocked." appears, then close the drawer with ×.';
+const SEED = "Locally, `npm run seed` fills the dashboard with demo data (an outage, a scam, a troll, a spammer, a billing problem) if you have no Discord traffic.";
+
+export const CHECKLIST: ChecklistSection[] = [
+  {
+    key: "feed",
+    title: "Feed",
+    items: [
+      {
+        id: "SR-001",
+        label: "Dashboard loads and the live stream connects",
+        phase: "dashboard",
+        e2e: "covered",
+        e2eNote: "e2e/feed.spec.ts",
+        steps: [OPEN, 'Next to "Support Radar" in the header, confirm the small dot turns green within a few seconds (hover it: "Live: streaming from Discord").'],
+      },
+      {
+        id: "SR-002",
+        label: "Channels are grouped under their Discord categories, and #help is selected by default",
+        phase: "dashboard",
+        e2e: "covered",
+        e2eNote: "e2e/feed.spec.ts",
+        steps: [OPEN, 'In the left column, confirm channels sit under headings like "🛟 SUPPORT" and "💬 COMMUNITY".', 'Confirm the feed header (above the messages) says "# help".'],
+      },
+      {
+        id: "SR-003",
+        label: "Message cards show intent, bad-actor labels and a ticket link",
+        phase: "dashboard",
+        e2e: "covered",
+        e2eNote: "e2e/feed.spec.ts",
+        steps: [
+          OPEN,
+          SEED,
+          'Under a question, confirm a small uppercase intent tag ("QUESTION") and a purple "🎫 ticket #N" link.',
+          'Under a scam or insult, confirm a red label chip (e.g. "Scammer 95%").',
+          "Confirm each card has a thin coloured bar on its left edge (sentiment: green positive, red negative).",
+        ],
+      },
+      {
+        id: "SR-004",
+        label: "The ticket link opens the ticket with its summary, messages and checked answers",
+        phase: "dashboard",
+        e2e: "covered",
+        e2eNote: "e2e/feed.spec.ts",
+        steps: [
+          'Click a "🎫 ticket #N" link under any message.',
+          'Confirm a panel slides in from the right with "Ticket #N", a priority badge, the title, a one-paragraph summary, and a "From <name>" section with the original message(s).',
+          'If someone answered, confirm the "Community answers" section shows the answer with a verdict chip (✅ / ◐ / ⚠️ / ❔) and a one-line explanation.',
+          "Close it with × (top right of the panel).",
+        ],
+      },
+      {
+        id: "SR-005",
+        label: "Switching channels swaps the feed",
+        phase: "dashboard",
+        e2e: "covered",
+        e2eNote: "e2e/feed.spec.ts",
+        steps: ['Click "# general" in the left column.', "Confirm the feed header changes and the messages are different from #help."],
+      },
+      {
+        id: "SR-006",
+        label: "A new message appears live without reloading",
+        phase: "dashboard",
+        e2e: "covered",
+        e2eNote: "e2e/feed.spec.ts (writes the message row + outbox event directly, like the bot)",
+        steps: [OPEN, "In Discord, post a message in #help (or have someone else post one).", 'Without reloading, confirm it appears at the bottom of the feed within ~2 seconds with a brief purple flash, shows "analyzing…", then gains its intent tag.'],
+      },
+      {
+        id: "SR-030",
+        label: "Edits and deletes in Discord update the card in place",
+        phase: "live",
+        steps: ["Post a message in #help and wait for it to appear on the dashboard.", "Edit it in Discord. Confirm the card's text changes in place (no duplicate card) and it's re-analyzed.", 'Delete it in Discord. Confirm the card shows as "deleted" rather than vanishing.'],
+      },
+      {
+        id: "SR-031",
+        label: "After a disconnect the browser catches up with no gaps or duplicates",
+        phase: "dashboard",
+        e2e: "none",
+        e2eNote: "Needs the API restarted mid-test; replay logic is in apps/api/src/stream.ts subscribe().",
+        steps: [
+          OPEN,
+          "Turn on airplane mode (or stop the API locally) for ~30 seconds; the green dot goes grey.",
+          "While disconnected, have someone post 2–3 messages in Discord.",
+          "Reconnect. Confirm the dot turns green again and the missed messages appear once each, in order, without reloading.",
+        ],
+      },
+    ],
+  },
+  {
+    key: "triage",
+    title: "Triage panel",
+    items: [
+      {
+        id: "SR-007",
+        label: "Tickets list puts wrong-answer tickets first, then sorts urgent → low",
+        phase: "dashboard",
+        e2e: "covered",
+        e2eNote: "e2e/triage.spec.ts",
+        steps: [OPEN, SEED, 'In the right column, make sure the "Tickets" tab and "Active" filter are selected.', 'Confirm any ticket marked "⚠ possibly wrong answer" is at the top, then URGENT, HIGH, MEDIUM, LOW badges in that order.'],
+      },
+      {
+        id: "SR-008",
+        label: "Active / Closed filter",
+        phase: "dashboard",
+        e2e: "covered",
+        e2eNote: "e2e/triage.spec.ts",
+        steps: ['In the Tickets tab, click "Closed".', 'Confirm only resolved/dismissed tickets show, or "No closed tickets." if there are none.', 'Click "Active" to go back.'],
+      },
+      {
+        id: "SR-009",
+        label: "Bad actors are ranked by risk; flagged users are marked; actions are disabled without the token",
+        phase: "dashboard",
+        e2e: "covered",
+        e2eNote: "e2e/triage.spec.ts",
+        steps: ['Click the "Bad actors" tab.', "Confirm people are sorted by the number on the right (risk), highest first, each with a bar and label chips.", 'Confirm anyone above the threshold shows "FLAGGED" in red.', 'Without the admin token, confirm "Timeout 10m" buttons are visible but greyed out.'],
+      },
+      {
+        id: "SR-010",
+        label: "Unanswered tab shows wrong answers first, then people still waiting",
+        phase: "dashboard",
+        e2e: "covered",
+        e2eNote: "e2e/triage.spec.ts",
+        steps: ['Click the "Unanswered" tab and wait a couple of seconds.', 'If any community answer looks wrong, confirm an amber section "⚠️ Answered, but the answer looks wrong" at the top.', 'Below it, confirm people who asked and got no reply, each with "waiting Nm" (amber at 5m, red at 15m).', "Click one: the feed jumps to that channel."],
+      },
+      {
+        id: "SR-011",
+        label: "Incident banner appears when 3 people report deploy problems",
+        phase: "dashboard",
+        e2e: "covered",
+        e2eNote: "e2e/triage.spec.ts (seeded incident); the live trigger is SR-050",
+        steps: [SEED, 'Confirm a red banner under the header: "Possible incident: deploy — 3 people reported deploy problems within minutes".', 'Without the token, "Mark resolved" is greyed out.'],
+      },
+      {
+        id: "SR-032",
+        label: "Header stats match reality",
+        phase: "dashboard",
+        e2e: "none",
+        e2eNote: "Values depend on wall-clock windows; not asserted yet.",
+        steps: ['On desktop, read the header: "msgs / min", "mood (1h)", "open tickets", "flagged", "AI spend today".', "Confirm open tickets matches the Tickets tab count and flagged matches the FLAGGED count in Bad actors.", "Post a few messages and confirm msgs/min rises within ~10 seconds."],
+      },
+    ],
+  },
+  {
+    key: "moderator",
+    title: "Moderator actions (ADMIN_TOKEN)",
+    items: [
+      {
+        id: "SR-012",
+        label: "A wrong moderator token is rejected",
+        phase: "dashboard",
+        e2e: "covered",
+        e2eNote: "e2e/admin.spec.ts",
+        steps: ['Click "🔑 Admin", type any wrong value into "ADMIN_TOKEN", click "Save".', 'Confirm a red error toast appears and the help text still says "Unlocks ticket threads, timeouts, reply assist and the simulator…".'],
+      },
+      {
+        id: "SR-013",
+        label: "The right token unlocks actions and is remembered after a reload",
+        phase: "dashboard",
+        e2e: "covered",
+        e2eNote: "e2e/admin.spec.ts",
+        steps: [UNLOCK, 'Reload the page. Confirm the header button now reads "⚙ Admin" and "Mark resolved" / "Timeout 10m" are clickable.'],
+      },
+      {
+        id: "SR-014",
+        label: "Resolve moves a ticket to Closed",
+        phase: "dashboard",
+        e2e: "covered",
+        e2eNote: "e2e/admin.spec.ts",
+        steps: [UNLOCK, "In the Tickets tab, click any ticket.", 'Click "Resolve". Confirm the header line changes to "· resolved".', 'Close the panel; the ticket is gone from "Active" and listed under "Closed".'],
+      },
+      {
+        id: "SR-015",
+        label: "Dismiss suggestion",
+        phase: "dashboard",
+        e2e: "covered",
+        e2eNote: "e2e/admin.spec.ts",
+        steps: [UNLOCK, "Open a ticket whose status is suggested (no thread yet).", 'Click "Dismiss suggestion". Confirm "· dismissed".'],
+      },
+      {
+        id: "SR-016",
+        label: "Mark resolved clears the incident banner",
+        phase: "dashboard",
+        e2e: "covered",
+        e2eNote: "e2e/admin.spec.ts",
+        steps: [UNLOCK, 'On the red incident banner, click "Mark resolved". Confirm the banner disappears for every open dashboard.'],
+      },
+      {
+        id: "SR-017",
+        label: "Open ticket thread is queued and shows in the Audit tab",
+        phase: "dashboard",
+        e2e: "partial",
+        e2eNote: "e2e/admin.spec.ts checks the queue + audit row only; the Discord side is SR-033.",
+        steps: [UNLOCK, 'Open a ticket and click "Open ticket thread in Discord". Confirm it changes to "Opening thread…".', 'Click the "Audit" tab: confirm "Open thread for ticket #N" with status pending (or done if the bot is running).'],
+      },
+      {
+        id: "SR-018",
+        label: "Timeout 10m is queued and shows in the Audit tab",
+        phase: "dashboard",
+        e2e: "partial",
+        e2eNote: "e2e/admin.spec.ts checks the queue + audit row only; the Discord side is SR-034.",
+        steps: [UNLOCK, 'In "Bad actors", click "Timeout 10m" on someone.', 'In "Audit", confirm "Timeout <name>".'],
+      },
+      {
+        id: "SR-033",
+        label: "With the bot running, Open ticket thread really opens a Discord thread",
+        phase: "live",
+        steps: ["Do SR-017 against the live dashboard.", "In Discord, confirm a thread named \"🎫 #N <title>\" on the original message, where the bot tags the person and posts the summary and priority.", 'Back on the dashboard, confirm the Audit row turns "done" and the ticket shows "✓ Thread open in Discord".'],
+      },
+      {
+        id: "SR-034",
+        label: "With the bot running, Timeout 10m really times the member out",
+        phase: "live",
+        detail: "The bot's role must be above the member's highest role, or Discord answers Missing Permissions (shown in Audit).",
+        steps: ["Do SR-018 on a persona bot (e.g. the troll).", "In Discord, confirm the member shows as timed out.", 'Confirm the Audit row says "done" with "timed out <name> for 10m".'],
+      },
+      {
+        id: "SR-035",
+        label: "Reply assist: talking points, freshen up your draft, copy-only",
+        phase: "live",
+        detail: "Calls Claude Sonnet; about $0.01 per use.",
+        steps: [
+          UNLOCK,
+          "Open a ticket, ideally one with a ⚠️ community answer.",
+          'Under "Reply assist", click "✨ Suggest talking points". Confirm 3–5 short bullets (not a drafted reply); if an answer was wrong, one bullet says how to correct it kindly.',
+          'Confirm the reply box is empty ("Write your reply in your own words…"). Type a rough reply.',
+          'Click "🪄 Freshen up". Confirm "Suggested edits to your draft" shows a word-level diff, then try "Accept edits" and "Keep mine".',
+          'Click "Copy reply". Confirm there is no send button anywhere.',
+        ],
+      },
+    ],
+  },
+  {
+    key: "mobile",
+    title: "Phone layout",
+    items: [
+      {
+        id: "SR-019",
+        label: "Nothing overflows sideways; bottom Feed/Triage bar; Admin on screen",
+        phase: "dashboard",
+        e2e: "covered",
+        e2eNote: "e2e/mobile.spec.ts (iPhone 13)",
+        steps: ["Open the dashboard on a phone.", "Try to swipe the page sideways: it shouldn't move.", 'Confirm a bottom bar with "💬 Feed" and "🎫 Triage", and the Admin button visible top right.'],
+      },
+      {
+        id: "SR-020",
+        label: "The bottom bar switches between feed and triage",
+        phase: "dashboard",
+        e2e: "covered",
+        e2eNote: "e2e/mobile.spec.ts",
+        steps: ['Tap "🎫 Triage": tickets show and the feed is hidden.', 'Tap "💬 Feed": the feed comes back.', "Confirm Triage shows the active ticket count and a red dot when anyone is flagged or an answer looks wrong."],
+      },
+      {
+        id: "SR-021",
+        label: "☰ opens the channel drawer from the left; picking a channel closes it",
+        phase: "dashboard",
+        e2e: "covered",
+        e2eNote: "e2e/mobile.spec.ts",
+        steps: ['In the feed, tap "☰" next to the channel name.', "Confirm a drawer slides in from the left with channels under their categories.", 'Tap "# deployments": the drawer closes and the feed shows #deployments.'],
+      },
+      {
+        id: "SR-022",
+        label: "#triage deep-links straight to the triage pane",
+        phase: "dashboard",
+        e2e: "covered",
+        e2eNote: "e2e/mobile.spec.ts",
+        steps: ["Open https://web-production-53dfcafc.up.railway.app/#triage on a phone. Confirm it opens on the Tickets list."],
+      },
+      {
+        id: "SR-023",
+        label: "Tickets open full-width",
+        phase: "dashboard",
+        e2e: "covered",
+        e2eNote: "e2e/mobile.spec.ts",
+        steps: ["On a phone, open any ticket. Confirm it fills the screen and closes with ×."],
+      },
+      {
+        id: "SR-036",
+        label: "Real phone: swipe gestures and notch / home-bar spacing",
+        phase: "dashboard",
+        e2e: "none",
+        e2eNote: "Touch swipes and safe areas need a real device.",
+        steps: ["On an iPhone or Android phone, swipe right from the very left edge of the feed: the channel drawer opens.", "Swipe left on the drawer (or tap outside it): it closes.", "Confirm the header isn't under the notch and the bottom bar isn't under the home indicator."],
+      },
+    ],
+  },
+  {
+    key: "linear",
+    title: "Linear",
+    items: [
+      {
+        id: "SR-024",
+        label: "Tickets with a Linear issue show its identifier and a link",
+        phase: "dashboard",
+        e2e: "covered",
+        e2eNote: "e2e/linear.spec.ts",
+        steps: ['Find an urgent or high ticket created since Linear was enabled. Confirm "◆ RAI-n" in its row.', 'Open it: confirm a "◆ RAI-n in Linear ↗" link that opens the issue.'],
+      },
+      {
+        id: "SR-025",
+        label: "Done in Linear resolves the ticket live; reopening brings it back",
+        phase: "dashboard",
+        e2e: "covered",
+        e2eNote: "e2e/linear.spec.ts (correctly signed simulated webhooks)",
+        steps: ["Move a synced issue to Done in Linear.", 'Within a few seconds, without reloading, confirm the ticket leaves "Active" and appears under "Closed".', 'Move it back to In Progress; the ticket returns to "Active".'],
+      },
+      {
+        id: "SR-026",
+        label: "Webhooks with a bad signature or an old timestamp are rejected",
+        phase: "dashboard",
+        e2e: "covered",
+        e2eNote: "e2e/linear.spec.ts",
+        steps: ["Run: curl -X POST -H 'content-type: application/json' -d '{}' https://api-production-ea6c4345.up.railway.app/webhooks/linear", "Confirm HTTP 401."],
+      },
+      {
+        id: "SR-047",
+        label: "A new urgent/high ticket creates exactly one Linear issue, and status syncs both ways",
+        phase: "live",
+        steps: [
+          UNLOCK,
+          'Run "▶ Outage morning" from the Admin drawer (or post an urgent problem in #deployments).',
+          'In Linear team RAI, confirm one issue per urgent/high ticket: priority Urgent/High, labels "support-radar" and the category, the Discord messages quoted with links, state Todo.',
+          "Post a follow-up from the same person: confirm it lands as a comment on the same issue.",
+          'On the dashboard, click "Resolve": the issue moves to Done. In Linear, move another to Canceled: its ticket shows as dismissed.',
+        ],
+      },
+    ],
+  },
+  {
+    key: "docs",
+    title: "Engineering docs (/docs)",
+    items: [
+      {
+        id: "SR-027",
+        label: "Every docs page renders with all code references resolved",
+        phase: "dashboard",
+        e2e: "covered",
+        e2eNote: "e2e/docs.spec.ts",
+        steps: ['Open /docs (📖 in the dashboard header). Confirm the intro says "All N code references were resolved against <commit>".', "Open each doc. Confirm no red ⚠ chips or red banner, and that chips open GitHub at that line."],
+      },
+      {
+        id: "SR-028",
+        label: "Dashboard ↔ docs navigation",
+        phase: "dashboard",
+        e2e: "covered",
+        e2eNote: "e2e/docs.spec.ts",
+        steps: ['Click "📖" in the dashboard header, open "Live streaming", then click "← Dashboard". Confirm you land back on a live dashboard.'],
+      },
+      {
+        id: "SR-029",
+        label: "Docs fit a phone screen",
+        phase: "dashboard",
+        e2e: "covered",
+        e2eNote: "e2e/mobile.spec.ts",
+        steps: ['On a phone, open /docs/streaming. Confirm no sideways scrolling of the page; the diagram scrolls inside its box; "On this page" opens the section list.'],
+      },
+    ],
+  },
+  {
+    key: "devtools",
+    title: "Dev tools",
+    items: [
+      {
+        id: "SR-064",
+        label: "QA checklist: marks persist, filters work, Clear all resets",
+        phase: "dashboard",
+        e2e: "covered",
+        e2eNote: "e2e/checklist.spec.ts",
+        detail: "Available in `vite dev`, and in a build only with VITE_DEV_TOOLS=true; otherwise /dev/checklist shows Not found.",
+        steps: [
+          "Open /dev/checklist (or /checklist).",
+          "On any item, click ✓, then ✕ and ! on another. Confirm the counters under the title update.",
+          "Reload: the marks are still there.",
+          'Set the phase filter to "Live systems": only items tagged LIVE remain. Type "linear" in "Filter items…": only Linear items remain.',
+          'Click "Clear all" and confirm: every mark is gone.',
+        ],
+      },
+    ],
+  },
+  {
+    key: "discord",
+    title: "Discord bot and pipeline",
+    items: [
+      {
+        id: "SR-040",
+        label: "A message in a watched channel reaches the dashboard and gets analyzed",
+        phase: "live",
+        steps: ["Post a question in #help in the Discord server.", 'Confirm it appears on the dashboard within ~2 s, then within ~5 s gets "QUESTION" and a "🎫 ticket #N" link.'],
+      },
+      {
+        id: "SR-041",
+        label: "A bot restart backfills messages sent while it was down",
+        phase: "live",
+        steps: ["Restart the bot service in Railway (or stop the local bot).", "While it's down, post 2 messages in #help.", 'When it\'s back (logs: "backfill complete"), confirm both are on the dashboard.'],
+      },
+      {
+        id: "SR-042",
+        label: "A follow-up from the same person merges into their ticket",
+        phase: "live",
+        steps: ["Ask a deploy question in #deployments, then add a second message about the same problem.", 'Confirm one ticket whose "From <name>" section lists both messages, not two tickets.'],
+      },
+      {
+        id: "SR-043",
+        label: "An answer is linked to the question's ticket and graded",
+        phase: "live",
+        steps: ["From a second account, reply to a question in #help with an answer.", 'Open the question\'s ticket: confirm the answer under "Community answers" with a verdict chip and explanation.', "Reply with a confidently wrong answer: confirm ⚠️ and the ticket jumps to the top of Tickets."],
+      },
+      {
+        id: "SR-044",
+        label: "/engineer opens a private thread for the member and a staff thread with context",
+        phase: "live",
+        steps: [
+          'In #help, type "/engineer", pick a category and an urgency, press Enter.',
+          'Fill in "One-line summary" and "What\'s going on?" and submit.',
+          'Confirm the ephemeral reply "Thanks! An engineer has been notified. Continue in #…".',
+          "Confirm a private thread with you and a greeting from the bot.",
+          "As an admin, open #talk-to-engineer (under 🔒 Staff): confirm a thread with the embed (member, category, urgency, project, link to the private thread, recent tickets).",
+        ],
+      },
+      {
+        id: "SR-045",
+        label: "#talk-to-engineer never appears in the dashboard",
+        phase: "live",
+        steps: ["Confirm #talk-to-engineer isn't in the dashboard's channel list and posts there never show up in any feed."],
+      },
+      {
+        id: "SR-046",
+        label: "Classifier and answer-checker quality meet thresholds",
+        phase: "live",
+        detail: "npm run eval; about $0.03.",
+        steps: ["Run `npm run eval` with ANTHROPIC_API_KEY set.", 'Confirm it ends with "PASS" (label F1 ≥ 75%, intent ≥ 80%, tickets ≥ 85%, every wrong answer caught).'],
+      },
+    ],
+  },
+  {
+    key: "simulator",
+    title: "Simulator",
+    items: [
+      {
+        id: "SR-050",
+        label: "Outage morning: deploy reports trigger the incident banner",
+        phase: "live",
+        steps: [UNLOCK, 'Click "🔑/⚙ Admin" → under "Simulator" click "▶ Outage morning". Watch the progress bar.', "In #deployments, confirm persona bots report 502s; on the dashboard, urgent/high tickets and the red incident banner appear."],
+      },
+      {
+        id: "SR-051",
+        label: "Raid: scammer, spammer and troll get labeled and flagged",
+        phase: "live",
+        steps: [UNLOCK, 'Run "▶ Raid".', 'Confirm Scammer / Spammer / Mean chips on their messages and "Railway Support" FLAGGED in Bad actors.'],
+      },
+      {
+        id: "SR-052",
+        label: "Normal day: the scripted wrong answer gets ⚠️",
+        phase: "live",
+        steps: [UNLOCK, 'Run "▶ Normal day".', "Open the newcomer's database ticket: confirm a ✅ answer, then a ⚠️ one, and the ticket at the top of Tickets."],
+      },
+    ],
+  },
+  {
+    key: "deploy",
+    title: "Deploy (Railway)",
+    items: [
+      {
+        id: "SR-060",
+        label: "Infrastructure as code has no unexpected drift",
+        phase: "live",
+        detail: "On Windows Git Bash, run the CLI's real railway.exe with _ set to it (see docs: Operations).",
+        steps: ["Run `railway config plan`.", 'Confirm "Plan: 0 to add, 0 to change, 0 to destroy" or only changes you expect.'],
+      },
+      {
+        id: "SR-061",
+        label: "All services are up and healthy",
+        phase: "live",
+        steps: ["Run `railway service list`: all five report SUCCESS.", 'Open https://api-production-ea6c4345.up.railway.app/healthz: {"ok":true,…}.'],
+      },
+      {
+        id: "SR-062",
+        label: "The live dashboard works over mobile data",
+        phase: "live",
+        steps: ["Turn off Wi-Fi on a phone and open the dashboard. Confirm the green live dot and new messages streaming."],
+      },
+      {
+        id: "SR-063",
+        label: "The daily LLM budget stops spending at the cap",
+        phase: "live",
+        steps: [
+          "Locally, set DAILY_LLM_BUDGET_USD=0.001 and run the bot and API.",
+          'Post messages: confirm they still stream and get rule-based labels only (the "⚡ rules" marker), never AI ones.',
+          'Click "✨ Suggest talking points": confirm an error about the daily budget.',
+        ],
+      },
+    ],
+  },
+];

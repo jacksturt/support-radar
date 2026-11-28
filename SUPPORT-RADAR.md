@@ -229,9 +229,9 @@ Infrastructure as Code in `.railway/railway.ts` (`npx railway config plan` / `ap
 | Check | Result |
 |---|---|
 | Classifier eval (`npm run eval`, 41 fixtures + 8 Q/A pairs, ~$0.03) | Label F1 87–95%, intent 98–100%, tickets 98–100%, wrong answers caught 4/4, right answers passed 4/4. One known flake: a threat once labeled Mean instead of Violent. |
-| E2E (`npm run test:e2e`, Playwright) | 29 specs covering desktop and mobile: feed, live streaming, triage, admin actions, phone layout, the Linear webhook, the docs. ~2.5 min. See [TESTING.md](TESTING.md). |
+| E2E (`npm run test:e2e`, Playwright) | 31 specs covering desktop and mobile: feed, live streaming, triage, admin actions, phone layout, the Linear webhook, the docs, the QA checklist. ~2.5 min. See [e2e/README.md](e2e/README.md). |
 | Linear live check | Against the real team: issue created once, priority Urgent, labels, follow-up comment, Resolve → Done; test issue deleted afterwards. |
-| Manual checklist | Discord, Claude and Railway items in [TESTING.md](TESTING.md) (SR-030 and up). |
+| QA checklist | `/dev/checklist`: every check with steps, pass / fail / weird marks, phase (dashboard or live) and e2e status per item; `e2e/checklist.spec.ts` keeps the e2e status honest. |
 
 ## Known problems
 
@@ -283,7 +283,7 @@ In the spirit of Railway's weekly changelog.
 - The persona simulator treats refusal-shaped text as a refusal, after the scammer persona posted Claude's refusal into #help.
 - The outage scenario's feature fan now reports the outage without also asking for a feature.
 - Railway config moved to Infrastructure as Code.
-- Added a Playwright e2e suite (29 specs, desktop and mobile) and a testing checklist.
+- Added a Playwright e2e suite (31 specs, desktop and mobile) and an interactive QA checklist at `/dev/checklist`, kept in sync with the specs by a test.
 - Ticket meta rows wrap cleanly on narrow screens.
 
 **Coming up:** see [FUTURE.md](FUTURE.md). Next on the list are helper badges and recurring-issue alerts.

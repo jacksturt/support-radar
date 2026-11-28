@@ -100,6 +100,9 @@ export default defineRailway(() => {
       PORT: "8080",
       // Vite inlines this at build time.
       VITE_API_URL: "https://${{api.RAILWAY_PUBLIC_DOMAIN}}",
+      // Dev tools (the /dev/checklist QA page) in this build. It holds no
+      // data, only per-browser marks; set to "false" to make it 404.
+      VITE_DEV_TOOLS: "true",
     },
   });
 

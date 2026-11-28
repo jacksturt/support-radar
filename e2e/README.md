@@ -1,0 +1,108 @@
+# E2E tests (Playwright)
+
+Real browser, driving the real dashboard against the real API against a real Postgres. Nothing in that chain is mocked. Discord and Claude are the two things left out, on purpose: tests write message rows and outbox events straight into Postgres, which is exactly what the bot does, so the `pg_notify` → `LISTEN` → SSE → browser path under test is the production one. What only a live Discord server, Claude, Linear or Railway can prove lives in the QA checklist as **live** items.
+
+The **QA checklist** at `/dev/checklist` (data: [`apps/web/src/checklist/checklist-data.ts`](../apps/web/src/checklist/checklist-data.ts)) is the source these specs are pulled from. Every check there has a stable `SR-` id; a spec covering it starts its title with that id (`test("SR-014 resolving a ticket moves it to Closed", …)`), and the checklist marks it `e2e: covered` or `partial` with the spec file in `e2eNote`. [`checklist.spec.ts`](checklist.spec.ts) fails if the two ever disagree.
+
+## One-time setup
+
+Nothing beyond the normal repo setup (`npm install`, a `.env`). The suite drives your locally installed **Chrome** (`channel: "chrome"`), so there's no Playwright browser download. In CI, run `npx playwright install chrome` first.
+
+## Running the suite
+
+```bash
+npm run db           # embedded Postgres on :5433; leave it running
+npm run test:e2e     # headless, CLI output (~2.5 min)
+npm run test:e2e:ui  # Playwright UI mode, best for writing and debugging specs
+npx playwright test -g SR-014        # one check by id
+npx playwright test e2e/docs.spec.ts # one file
+```
+
+Playwright starts its own API (port **8788**) and web dev server (port **5174**) and tears them down afterwards, so a running `npm run dev` (8787 / 5173) doesn't interfere.
+
+On failure, a trace and screenshot land in `e2e/.output/`; open the trace with `npx playwright show-trace <path>`.
+
+## How the suite is isolated
+
+| Concern | How |
+|---|---|
+| Database | Its own `radar_e2e` database on the embedded Postgres. [`prepare.ts`](prepare.ts) creates and migrates it before the API starts. Your dev `radar` database is never touched. |
+| Test data | Every test starts from a fresh database: the `seeded` auto-fixture in [`helpers.ts`](helpers.ts) calls [`reset()`](db.ts), which truncates every table with `restart identity`, runs the demo seed, and adds one confidently wrong community answer. |
+| Claude | `DAILY_LLM_BUDGET_USD=0` on the test API. Nothing in the specs calls Claude, and if something regressed into doing so, the budget guard would refuse. |
+| Linear | `LINEAR_API_KEY=""` on the test API, so issue creation is off; `LINEAR_WEBHOOK_SECRET` is a test value so the webhook path can be exercised with real signatures. |
+| Discord | Not involved. [`postMessage()`](db.ts) inserts a message, its analysis and the outbox events, like the bot's ingest and analyzer would. |
+| Parallelism | `workers: 1`, `fullyParallel: false`: specs share one database and reset it. |
+
+After `reset()`, ticket ids are fixed because identities restart: **#1** Connecting app to Postgres (low, has the wrong answer), **#2** Duplicate Pro plan charge (medium), **#3** Production 502s after deploy (urgent), **#4** 502 errors after deploy (high), **#5** Healthchecks failing in us-west (high). There's an active deploy incident over #3–#5, and "Railway Support" (the scammer) is the only flagged author. Specs may rely on this; if you change the seed, update the comment on `reset()` and this paragraph.
+
+## Projects
+
+| Project | Device | Runs |
+|---|---|---|
+| `desktop` | Desktop Chrome | every spec except `mobile.spec.ts` |
+| `mobile` | iPhone 13 viewport, touch, Chrome engine | `mobile.spec.ts` (phone layout, docs on a phone) |
+
+## Files
+
+| File | Covers |
+|---|---|
+| `feed.spec.ts` | SR-001–006: load, live dot, channels, analysis on cards, ticket drawer, channel switch, live streaming |
+| `triage.spec.ts` | SR-007–011: ticket order, Closed filter, bad actors, Unanswered, incident banner |
+| `admin.spec.ts` | SR-012–018: token, resolve, dismiss, incident resolve, thread and timeout queued + audited |
+| `mobile.spec.ts` | SR-019–023, SR-029: phone layout, drawer, deep link, full-width ticket, docs fit |
+| `linear.spec.ts` | SR-024–026: issue link, signed webhook resolves and reopens live, bad signature and replay rejected |
+| `docs.spec.ts` | SR-027–028: every `/docs` page renders with all code refs resolved; navigation |
+| `checklist.spec.ts` | Checklist ↔ spec agreement; SR-064: the checklist page itself |
+| `db.ts`, `prepare.ts`, `helpers.ts`, `constants.ts` | Database helpers, the reset, fixtures, shared constants |
+
+## Adding a spec
+
+1. Find (or add) the item in `checklist-data.ts`, with steps a newcomer could follow.
+2. Write the spec with the item's id at the start of its title.
+3. Set the item's `e2e` to `covered` (or `partial`, saying what's missing in `e2eNote`) and put the spec file name in `e2eNote`.
+4. Run `npx playwright test e2e/checklist.spec.ts`: it fails until steps 2 and 3 agree.
+
+Prefer role and label locators (`getByRole("button", { name: "Resolve" })`) over CSS. The app has no `data-testid`s, except `data-item` on checklist rows and `data-coderef` / `data-unresolved` on docs chips, where there's nothing semantic to grab.
+
+## Gotcha: "Close" also matches "Closed"
+
+`getByRole("button", { name: "Close" })` is a substring match, and the Tickets tab has a "Closed" filter button. Playwright's strict mode then fails the click with "resolved to 2 elements". Every close-the-drawer click uses `{ name: "Close", exact: true }`. The same applies to any short label that's a prefix of another (`Active`, `Admin`).
+
+## Gotcha: message text also appears in reply previews
+
+When someone replies to a message, the reply's card shows "↪ Sam hi all! how do i connect…" above it. A plain `getByText("how do i connect my node app")` in the feed therefore matches the original *and* every reply preview. Feed assertions anchor to the start of the original (`getByText(/^hi all! how do i connect my node app/)`). Inside the ticket drawer, where there are no previews but each message card also contains its relative time, the plain substring is right and the anchored regex is wrong.
+
+## Gotcha: the closed phone drawer is still in the DOM
+
+The mobile channel drawer slides off-screen with a transform; it isn't unmounted, so it's still "visible" by CSS. It's marked `aria-hidden` when closed, which takes it out of role queries. `mobile.spec.ts` targets `nav[aria-hidden=false]` for the open drawer and asserts `nav[aria-hidden=true]` to prove it closed. On desktop the drawer is `md:hidden`, so the channel buttons aren't duplicated.
+
+## Gotcha: web servers start before `globalSetup`
+
+Playwright launches `webServer` entries before running `globalSetup`, so preparing the database in `globalSetup` would let the API boot against a missing or unmigrated `radar_e2e`. The API's web-server command is `npx tsx e2e/prepare.ts && npm run start -w @radar/api` instead. Scripts you run against `radar_e2e` by hand need `DATABASE_URL=…/radar_e2e npm run migrate` first, or inserts fail with "column … does not exist" after a schema change.
+
+## Gotcha: shell env beats `.env`, even when empty
+
+Every service loads the repo `.env` with `process.loadEnvFile`, which never overwrites a variable that's already set, and an empty string counts as set. That's how the test API turns Linear off (`LINEAR_API_KEY: ""` in `playwright.config.ts`) while your `.env` still holds a real key. Don't "fix" an empty override by deleting it: the real key would come back and the suite would create real Linear issues from seeded urgent tickets.
+
+## Gotcha: the Unanswered tab is debounced
+
+`Unanswered` refetches 1.5 s after a change (and every 30 s), so its content lags the rest of the dashboard. The default 8 s `expect` timeout covers it; don't shorten it for that tab.
+
+## Gotcha: docs references are resolved at build time
+
+`docs.spec.ts` fails when a `[[path#needle]]` reference in `apps/web/content/docs/` no longer matches the code. Usually that means a function was renamed: update the needle. Two parser traps showed up while writing the docs: a needle can't contain `[`, `]` or `|` (they end the reference, so `messageBlock(ids: number[])` breaks), and a run of three backticks anywhere in prose (even inside inline code) starts a "fenced block", so every reference after it on the page silently stays unresolved.
+
+## Gotcha: screenshots of a live dashboard need a real wait
+
+Chrome's one-shot `--screenshot` flag captures at page load, before the snapshot fetch and SSE stream have delivered anything, so it shows "Loading #…" and empty panels even against a healthy deployment. For manual screenshots, use Playwright (or CDP) and wait for the live dot (`getByTitle("Live: streaming from Discord")`) or a few seconds. `--virtual-time-budget` never finishes at all, because the SSE connection never goes idle.
+
+## Not automated, on purpose
+
+- **Discord, Claude, Linear issue creation, Railway**: the live items in the checklist (SR-030, SR-033–035, SR-040–047, SR-050–052, SR-060–063). Running the bot locally against the production token would race the deployed bot for every message and slash command; use a separate test bot if you automate these.
+- **SSE reconnect replay (SR-031)**: needs the API killed mid-test; the logic is small and lives in `subscribe()` in `apps/api/src/stream.ts`.
+- **Header stats (SR-032)**: depend on wall-clock windows.
+- **Swipe gestures and safe areas (SR-036)**: need a real phone.
+
+## No `/dev/test-coverage` page
+
+COORDINATOR's coverage page cross-references `data-testid`s against specs. This app deliberately selects by role and label instead of test ids, so the equivalent here is `checklist.spec.ts`: coverage is tracked per checklist item, and the test proves the tracking is true.
