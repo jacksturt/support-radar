@@ -17,11 +17,17 @@ function Stat({ label, value, tone }: { label: string; value: string; tone?: str
   );
 }
 
-function StatsStrip({ stats }: { stats: StatsDTO | null }) {
+function StatsStrip({ stats, mobile }: { stats: StatsDTO | null; mobile?: boolean }) {
   if (!stats) return null;
   const s = stats.avgSentiment;
   return (
-    <div className="hidden items-center gap-6 md:flex">
+    <div
+      className={
+        mobile
+          ? "flex items-center gap-5 overflow-x-auto border-b border-ink-800 bg-ink-900 px-4 py-2 md:hidden [&>*]:shrink-0"
+          : "hidden items-center gap-6 md:flex"
+      }
+    >
       <Stat label="msgs / min" value={stats.messagesPerMinute.toFixed(1)} />
       <Stat label="mood (1h)" value={s == null ? "–" : s > 0.15 ? "😊 " + s.toFixed(2) : s < -0.15 ? "😠 " + s.toFixed(2) : "😐 " + s.toFixed(2)} tone={s != null && s < -0.15 ? "text-amber-300" : undefined} />
       <Stat label="open tickets" value={String(stats.openTickets)} />
@@ -36,13 +42,13 @@ function IncidentBanner({ incidents, isAdmin, onError }: { incidents: IncidentDT
   return (
     <div className="space-y-px">
       {incidents.map((i) => (
-        <div key={i.id} className="flex items-center gap-3 bg-gradient-to-r from-red-600/30 to-red-600/10 px-4 py-2 text-sm ring-1 ring-inset ring-red-500/30">
+        <div key={i.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 bg-gradient-to-r from-red-600/30 to-red-600/10 px-4 py-2 text-sm ring-1 ring-inset ring-red-500/30">
           <span className="relative flex h-2.5 w-2.5">
             <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-red-400 opacity-75" />
             <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-red-500" />
           </span>
           <span className="font-semibold text-red-100">Possible incident: {i.category.replace("_", " ")}</span>
-          <span className="text-red-200/80">
+          <span className="text-xs text-red-200/80 sm:text-sm">
             {i.authorCount} people reported {i.category} problems within minutes · {i.ticketIds.length} tickets · started {timeAgo(i.startedAt)}
           </span>
           <Button
@@ -160,6 +166,8 @@ export function App() {
   const { state, error, loadChannel } = useRadar();
   const [channelId, setChannelId] = useState<string | null>(null);
   const [tab, setTab] = useState<Tab>("tickets");
+  // Phones show one pane at a time; md+ shows feed and triage side by side.
+  const [pane, setPane] = useState<"feed" | "triage">(() => (location.hash === "#triage" ? "triage" : "feed"));
   const [ticketId, setTicketId] = useState<number | null>(null);
   const [adminOpen, setAdminOpen] = useState(false);
   const [isAdmin, setIsAdmin] = useState(false);
@@ -211,16 +219,22 @@ export function App() {
     );
   }
 
+  const unansweredWrong = tickets.filter((t) => t.answerState === "wrong_answer" && (t.status === "suggested" || t.status === "open")).length;
+  const jumpToChannel = (id: string) => {
+    setChannelId(id);
+    setPane("feed");
+  };
+
   const tabs: { id: Tab; label: string; count?: number }[] = [
     { id: "tickets", label: "Tickets", count: activeTickets },
     { id: "actors", label: "Bad actors", count: flagged },
-    { id: "unanswered", label: "Unanswered", count: tickets.filter((t) => t.answerState === "wrong_answer" && (t.status === "suggested" || t.status === "open")).length },
+    { id: "unanswered", label: "Unanswered", count: unansweredWrong },
     { id: "audit", label: "Audit" },
   ];
 
   return (
-    <div className="flex h-full flex-col">
-      <header className="flex items-center gap-4 border-b border-ink-800 bg-ink-900 px-4 py-2.5">
+    <div className="flex h-dvh flex-col">
+      <header className="flex items-center gap-4 border-b border-ink-800 bg-ink-900 px-4 py-2.5 pt-[max(0.625rem,env(safe-area-inset-top))]">
         <div className="flex items-center gap-2">
           <span className="text-lg">📡</span>
           <span className="font-semibold tracking-tight">Support Radar</span>
@@ -236,10 +250,12 @@ export function App() {
         </Button>
       </header>
 
+      <StatsStrip stats={state.stats} mobile />
+
       <IncidentBanner incidents={incidents} isAdmin={isAdmin} onError={notify} />
 
       <div className="flex min-h-0 flex-1 flex-col md:flex-row">
-        <nav className="flex shrink-0 gap-1 overflow-x-auto border-b border-ink-800 bg-ink-900/50 p-2 md:w-52 md:flex-col md:border-b-0 md:border-r">
+        <nav className={cx(pane === "feed" ? "flex" : "hidden", "shrink-0 gap-1 overflow-x-auto border-b border-ink-800 bg-ink-900/50 p-2 md:flex md:w-52 md:flex-col md:border-b-0 md:border-r")}>
           {state.channels.map((c, i) => {
             const unread = (state.feeds[c.id]?.length ?? 0) > (seen[c.id] ?? 0) && c.id !== channelId && state.loadedChannels[c.id];
             const showCategory = c.category && c.category !== state.channels[i - 1]?.category;
@@ -263,7 +279,7 @@ export function App() {
           {state.ready && !state.channels.length && <p className="p-2 text-xs text-ink-500">Waiting for the bot to report channels…</p>}
         </nav>
 
-        <main className="flex min-h-[50vh] min-w-0 flex-1 flex-col">
+        <main className={cx(pane === "feed" ? "flex" : "hidden", "min-h-0 min-w-0 flex-1 flex-col md:flex")}>
           <div className="border-b border-ink-800 px-4 py-2.5 text-sm">
             <span className="text-ink-500">#</span> <span className="font-semibold">{channel?.name ?? "…"}</span>
           </div>
@@ -277,13 +293,18 @@ export function App() {
           />
         </main>
 
-        <aside className="flex min-h-0 shrink-0 flex-col border-t border-ink-800 bg-ink-900/50 md:w-96 md:border-l md:border-t-0">
-          <div className="flex border-b border-ink-800 px-2">
+        <aside
+          className={cx(
+            pane === "triage" ? "flex" : "hidden",
+            "min-h-0 flex-1 flex-col bg-ink-900/50 md:flex md:w-96 md:flex-none md:shrink-0 md:border-l md:border-ink-800",
+          )}
+        >
+          <div className="flex shrink-0 overflow-x-auto border-b border-ink-800 px-2">
             {tabs.map((t) => (
               <button
                 key={t.id}
                 onClick={() => setTab(t.id)}
-                className={cx("relative px-3 py-2.5 text-xs font-medium", tab === t.id ? "text-ink-100" : "text-ink-500 hover:text-ink-300")}
+                className={cx("relative shrink-0 whitespace-nowrap px-3 py-2.5 text-xs font-medium", tab === t.id ? "text-ink-100" : "text-ink-500 hover:text-ink-300")}
               >
                 {t.label}
                 {t.count ? <span className={cx("ml-1.5 rounded-full px-1.5 text-[10px]", t.id === "actors" ? "bg-rose-500/20 text-rose-300" : "bg-ink-700")}>{t.count}</span> : null}
@@ -295,12 +316,35 @@ export function App() {
             {tab === "tickets" && <TicketList tickets={tickets} onOpen={setTicketId} />}
             {tab === "actors" && <BadActors authors={authors} isAdmin={isAdmin} onError={notify} />}
             {tab === "unanswered" && (
-              <Unanswered version={state.version} channels={state.channels} tickets={tickets} onJump={setChannelId} onOpenTicket={setTicketId} />
+              <Unanswered version={state.version} channels={state.channels} tickets={tickets} onJump={jumpToChannel} onOpenTicket={setTicketId} />
             )}
             {tab === "audit" && <AuditLog actions={Object.values(state.modActions)} authors={state.authors} />}
           </div>
         </aside>
       </div>
+
+      <nav className="flex shrink-0 border-t border-ink-800 bg-ink-900 pb-[env(safe-area-inset-bottom)] md:hidden">
+        {(
+          [
+            { id: "feed", label: "Feed", icon: "💬", count: 0, alert: false },
+            { id: "triage", label: "Triage", icon: "🎫", count: activeTickets, alert: flagged + unansweredWrong > 0 },
+          ] as const
+        ).map((p) => (
+          <button
+            key={p.id}
+            onClick={() => setPane(p.id)}
+            className={cx("relative flex flex-1 flex-col items-center gap-0.5 py-2 text-[11px] font-medium", pane === p.id ? "text-ink-100" : "text-ink-500")}
+          >
+            <span className="text-lg leading-none">{p.icon}</span>
+            <span>
+              {p.label}
+              {p.count ? <span className="ml-1 rounded-full bg-ink-700 px-1.5 text-[10px]">{p.count}</span> : null}
+            </span>
+            {p.alert && <span className="absolute right-[calc(50%-1.6rem)] top-1.5 h-2 w-2 rounded-full bg-rose-400" />}
+            {pane === p.id && <span className="absolute inset-x-8 top-0 h-0.5 rounded bg-brand" />}
+          </button>
+        ))}
+      </nav>
 
       {ticket && <TicketDrawer ticket={ticket} isAdmin={isAdmin} onClose={() => setTicketId(null)} onError={notify} />}
       <AdminDrawer
@@ -312,7 +356,7 @@ export function App() {
         sim={state.sim}
         onError={notify}
       />
-      {toast && <div className="fixed bottom-4 left-1/2 z-50 -translate-x-1/2 rounded-lg bg-red-500/90 px-4 py-2 text-sm text-white shadow-xl">{toast}</div>}
+      {toast && <div className="fixed bottom-20 left-1/2 z-50 max-w-[90vw] md:bottom-4 -translate-x-1/2 rounded-lg bg-red-500/90 px-4 py-2 text-sm text-white shadow-xl">{toast}</div>}
     </div>
   );
 }
