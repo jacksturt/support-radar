@@ -68,11 +68,11 @@ export function TicketList({ tickets, onOpen }: { tickets: TicketDTO[]; onOpen: 
             <PriorityBadge priority={t.priority} />
             <span className="truncate text-sm font-medium">{t.title}</span>
           </div>
-          <div className="mt-1 flex items-center gap-2 text-[11px] text-ink-500">
+          <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 whitespace-nowrap text-[11px] text-ink-500">
             <span>#{t.id}</span>
             <span>{t.category.replace("_", " ")}</span>
             <span>·</span>
-            <span className="text-ink-300">{t.author.displayName}</span>
+            <span className="max-w-[10rem] truncate text-ink-300">{t.author.displayName}</span>
             <span>·</span>
             <span>{timeAgo(t.updatedAt)}</span>
             {t.messageIds.length > 1 && <span>· {t.messageIds.length} msgs</span>}
