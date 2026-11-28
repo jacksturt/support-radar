@@ -1,5 +1,5 @@
 import type { IncidentDTO, SimRunDTO, StatsDTO } from "@radar/shared/dto";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { api, getToken, setToken } from "./api";
 import { Feed } from "./components/Feed";
 import { AuditLog, BadActors, TicketDrawer, TicketList, Unanswered } from "./components/Panels";
@@ -166,6 +166,8 @@ export function App() {
   const { state, error, loadChannel } = useRadar();
   const [channelId, setChannelId] = useState<string | null>(null);
   const [tab, setTab] = useState<Tab>("tickets");
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const touchX = useRef<number | null>(null);
   // Phones show one pane at a time; md+ shows feed and triage side by side.
   const [pane, setPane] = useState<"feed" | "triage">(() => (location.hash === "#triage" ? "triage" : "feed"));
   const [ticketId, setTicketId] = useState<number | null>(null);
@@ -225,6 +227,37 @@ export function App() {
     setPane("feed");
   };
 
+  const isUnread = (id: string) => (state.feeds[id]?.length ?? 0) > (seen[id] ?? 0) && id !== channelId && Boolean(state.loadedChannels[id]);
+  const anyUnread = state.channels.some((c) => isUnread(c.id));
+  const channelList = (inDrawer: boolean) => (
+    <>
+      {state.channels.map((c, i) => {
+        const showCategory = c.category && c.category !== state.channels[i - 1]?.category;
+        return (
+          <div key={c.id} className="contents">
+            {showCategory && <div className="px-2 pb-1 pt-3 text-[10px] font-semibold uppercase tracking-wider text-ink-500">{c.category}</div>}
+            <button
+              onClick={() => {
+                setChannelId(c.id);
+                if (inDrawer) setDrawerOpen(false);
+              }}
+              className={cx(
+                "flex shrink-0 items-center gap-1.5 rounded-md px-2 text-left",
+                inDrawer ? "py-2.5 text-base" : "py-1.5 text-sm",
+                c.id === channelId ? "bg-ink-800 text-ink-100" : "text-ink-500 hover:bg-ink-850 hover:text-ink-300",
+              )}
+            >
+              <span className="opacity-60">#</span>
+              {c.name}
+              {isUnread(c.id) && <span className="ml-auto h-1.5 w-1.5 rounded-full bg-brand" />}
+            </button>
+          </div>
+        );
+      })}
+      {state.ready && !state.channels.length && <p className="p-2 text-xs text-ink-500">Waiting for the bot to report channels…</p>}
+    </>
+  );
+
   const tabs: { id: Tab; label: string; count?: number }[] = [
     { id: "tickets", label: "Tickets", count: activeTickets },
     { id: "actors", label: "Bad actors", count: flagged },
@@ -255,32 +288,45 @@ export function App() {
       <IncidentBanner incidents={incidents} isAdmin={isAdmin} onError={notify} />
 
       <div className="flex min-h-0 flex-1 flex-col md:flex-row">
-        <nav className={cx(pane === "feed" ? "flex" : "hidden", "shrink-0 gap-1 overflow-x-auto border-b border-ink-800 bg-ink-900/50 p-2 md:flex md:w-52 md:flex-col md:border-b-0 md:border-r")}>
-          {state.channels.map((c, i) => {
-            const unread = (state.feeds[c.id]?.length ?? 0) > (seen[c.id] ?? 0) && c.id !== channelId && state.loadedChannels[c.id];
-            const showCategory = c.category && c.category !== state.channels[i - 1]?.category;
-            return (
-              <div key={c.id} className="contents">
-                {showCategory && <div className="hidden px-2 pb-1 pt-3 text-[10px] font-semibold uppercase tracking-wider text-ink-500 md:block">{c.category}</div>}
-                <button
-                  onClick={() => setChannelId(c.id)}
-                  className={cx(
-                    "flex shrink-0 items-center gap-1.5 rounded-md px-2 py-1.5 text-left text-sm",
-                    c.id === channelId ? "bg-ink-800 text-ink-100" : "text-ink-500 hover:bg-ink-850 hover:text-ink-300",
-                  )}
-                >
-                  <span className="opacity-60">#</span>
-                  {c.name}
-                  {unread && <span className="ml-auto h-1.5 w-1.5 rounded-full bg-brand" />}
-                </button>
-              </div>
-            );
-          })}
-          {state.ready && !state.channels.length && <p className="p-2 text-xs text-ink-500">Waiting for the bot to report channels…</p>}
+        <nav className="hidden w-52 shrink-0 flex-col gap-1 overflow-y-auto border-r border-ink-800 bg-ink-900/50 p-2 md:flex">{channelList(false)}</nav>
+
+        {/* Phones: Discord-style channel drawer that slides in from the left. */}
+        <div
+          className={cx("fixed inset-0 z-30 bg-black/50 transition-opacity md:hidden", drawerOpen ? "opacity-100" : "pointer-events-none opacity-0")}
+          onClick={() => setDrawerOpen(false)}
+        />
+        <nav
+          className={cx(
+            "fixed inset-y-0 left-0 z-30 flex w-72 max-w-[85vw] flex-col gap-1 overflow-y-auto bg-ink-900 p-2 pt-[max(0.75rem,env(safe-area-inset-top))] pb-[max(0.5rem,env(safe-area-inset-bottom))] shadow-2xl ring-1 ring-ink-800 transition-transform duration-200 md:hidden",
+            drawerOpen ? "translate-x-0" : "-translate-x-full",
+          )}
+          onTouchStart={(e) => (touchX.current = e.touches[0]!.clientX)}
+          onTouchEnd={(e) => {
+            if (touchX.current != null && touchX.current - e.changedTouches[0]!.clientX > 60) setDrawerOpen(false);
+            touchX.current = null;
+          }}
+          aria-hidden={!drawerOpen}
+        >
+          <div className="flex items-center gap-2 border-b border-ink-800 px-2 pb-3">
+            <span className="text-lg">📡</span>
+            <span className="font-semibold tracking-tight">Support Radar</span>
+          </div>
+          {channelList(true)}
         </nav>
 
-        <main className={cx(pane === "feed" ? "flex" : "hidden", "min-h-0 min-w-0 flex-1 flex-col md:flex")}>
-          <div className="border-b border-ink-800 px-4 py-2.5 text-sm">
+        <main
+          className={cx(pane === "feed" ? "flex" : "hidden", "min-h-0 min-w-0 flex-1 flex-col md:flex")}
+          onTouchStart={(e) => (touchX.current = e.touches[0]!.clientX)}
+          onTouchEnd={(e) => {
+            // Swipe right from the left edge opens the drawer, like Discord.
+            if (touchX.current != null && touchX.current < 32 && e.changedTouches[0]!.clientX - touchX.current > 60) setDrawerOpen(true);
+            touchX.current = null;
+          }}
+        >
+          <div className="flex items-center gap-2 border-b border-ink-800 px-4 py-2.5 text-sm">
+            <button onClick={() => setDrawerOpen(true)} className="relative -ml-1.5 mr-1 rounded-md px-1.5 py-0.5 text-lg leading-none text-ink-300 md:hidden" aria-label="Channels">
+              ☰{anyUnread && <span className="absolute right-0 top-0 h-2 w-2 rounded-full bg-brand" />}
+            </button>
             <span className="text-ink-500">#</span> <span className="font-semibold">{channel?.name ?? "…"}</span>
           </div>
           <Feed
