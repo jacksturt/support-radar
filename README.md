@@ -6,6 +6,8 @@ Built for the Railway Senior Support Engineer take-home. The core brief is a bot
 
 **Live:** web https://web-production-53dfcafc.up.railway.app · API https://api-production-ea6c4345.up.railway.app/healthz · Discord test server invite: `<link>`
 
+**More docs:** [SUPPORT-RADAR.md](SUPPORT-RADAR.md) (features, decisions log, changelog) · [TESTING.md](TESTING.md) (checklist + Playwright e2e) · [FUTURE.md](FUTURE.md) (roadmap)
+
 ---
 
 ## What it does

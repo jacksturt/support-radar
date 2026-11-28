@@ -1,0 +1,47 @@
+// SR-007 – SR-011: the triage panel and incident banner, read-only. See TESTING.md.
+import { expect, openDashboard, panel, test } from "./helpers.js";
+
+test("SR-007 tickets put the wrong-answer ticket first, then sort by priority", async ({ page }) => {
+  await openDashboard(page);
+  const rows = panel(page).getByRole("button").filter({ hasText: /#\d+/ });
+  await expect(rows).toHaveCount(5);
+  await expect(rows.nth(0)).toContainText("Connecting app to Postgres");
+  await expect(rows.nth(0)).toContainText("possibly wrong answer");
+  await expect(rows.nth(1)).toContainText("Production 502s after deploy");
+  await expect(rows.nth(1)).toContainText("URGENT", { ignoreCase: true });
+  await expect(rows.nth(4)).toContainText("Duplicate Pro plan charge");
+});
+
+test("SR-008 the Closed filter starts empty", async ({ page }) => {
+  await openDashboard(page);
+  await panel(page).getByRole("button", { name: "Closed" }).click();
+  await expect(page.getByText("No closed tickets.")).toBeVisible();
+});
+
+test("SR-009 bad actors are ranked by risk and the scammer is flagged", async ({ page }) => {
+  await openDashboard(page);
+  await panel(page).getByRole("button", { name: /^Bad actors/ }).click();
+  const p = panel(page);
+  await expect(p.getByText("Railway Support")).toBeVisible();
+  await expect(p.getByText("FLAGGED")).toHaveCount(1);
+  await expect(p.getByText("xX_grief_Xx")).toBeVisible();
+  await expect(p.getByText("Moonbag")).toBeVisible();
+  // Without the moderator token, actions are visible but disabled.
+  await expect(p.getByRole("button", { name: "Timeout 10m" }).first()).toBeDisabled();
+});
+
+test("SR-010 the Unanswered tab surfaces the wrong answer and people still waiting", async ({ page }) => {
+  await openDashboard(page);
+  await panel(page).getByRole("button", { name: /^Unanswered/ }).click();
+  const p = panel(page);
+  await expect(p.getByText("Answered, but the answer looks wrong")).toBeVisible();
+  await expect(p.getByText("Connecting app to Postgres")).toBeVisible();
+  await expect(p.getByText(/waiting \d+m/).first()).toBeVisible();
+});
+
+test("SR-011 the incident banner shows when 3 people report deploy problems", async ({ page }) => {
+  await openDashboard(page);
+  await expect(page.getByText("Possible incident: deploy")).toBeVisible();
+  await expect(page.getByText(/3 people reported deploy problems/)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Mark resolved" })).toBeDisabled();
+});

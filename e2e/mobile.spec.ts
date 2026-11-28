@@ -1,0 +1,46 @@
+// SR-019 – SR-023: the phone layout (iPhone 13 viewport, touch). See TESTING.md.
+import { expect, openDashboard, test } from "./helpers.js";
+
+test("SR-019 nothing overflows sideways and the bottom bar is shown", async ({ page }) => {
+  await openDashboard(page);
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  expect(overflow).toBeLessThanOrEqual(0);
+  await expect(page.getByRole("button", { name: /Feed/ })).toBeVisible();
+  await expect(page.getByRole("button", { name: /Triage/ })).toBeVisible();
+  await expect(page.getByRole("button", { name: /Admin/ })).toBeInViewport();
+});
+
+test("SR-020 the bottom bar switches between the feed and triage", async ({ page }) => {
+  await openDashboard(page);
+  await expect(page.getByText(/^hi all! how do i connect my node app/)).toBeVisible();
+  await page.getByRole("button", { name: /Triage/ }).click();
+  await expect(page.getByText("Production 502s after deploy")).toBeVisible();
+  await expect(page.getByText(/^hi all! how do i connect my node app/)).toBeHidden();
+  await page.getByRole("button", { name: /Feed/ }).click();
+  await expect(page.getByText(/^hi all! how do i connect my node app/)).toBeVisible();
+});
+
+test("SR-021 the channel drawer opens from the left and picking a channel closes it", async ({ page }) => {
+  await openDashboard(page);
+  await page.getByRole("button", { name: "Channels" }).click();
+  const drawer = page.locator("nav[aria-hidden=false]");
+  await expect(drawer.getByText("🛟 Support")).toBeInViewport();
+  await drawer.getByRole("button", { name: /deployments$/ }).click();
+  await expect(page.locator("nav[aria-hidden=true]")).toHaveCount(1);
+  await expect(page.locator("main").getByText("deployments", { exact: true })).toBeVisible();
+  await expect(page.getByText("our prod service is throwing 502s")).toBeVisible();
+});
+
+test("SR-022 #triage deep-links straight to the triage pane", async ({ page }) => {
+  await openDashboard(page, "/#triage");
+  await expect(page.getByText("Production 502s after deploy")).toBeVisible();
+});
+
+test("SR-023 a ticket opens full-width over the triage pane", async ({ page }) => {
+  await openDashboard(page, "/#triage");
+  await page.getByRole("button").filter({ hasText: "Duplicate Pro plan charge" }).click();
+  const heading = page.getByRole("heading", { name: "Duplicate Pro plan charge" });
+  await expect(heading).toBeInViewport();
+  const width = await page.locator("aside").filter({ has: heading }).evaluate((el) => el.getBoundingClientRect().width);
+  expect(width).toBe(page.viewportSize()!.width);
+});

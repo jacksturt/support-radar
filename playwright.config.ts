@@ -1,0 +1,62 @@
+import { defineConfig, devices } from "@playwright/test";
+
+// End-to-end tests for the dashboard: a real browser driving the real web app
+// against the real API and a real Postgres (its own `radar_e2e` database).
+// Discord and Claude are not involved. Tests write rows and outbox events
+// straight to Postgres, which is exactly what the bot does, so the
+// LISTEN -> SSE -> browser path is exercised for real. See TESTING.md.
+//
+// Prerequisite: `npm run db` (embedded Postgres on :5433) running.
+// The API and web servers below start automatically on spare ports, so a
+// running `npm run dev` doesn't interfere.
+
+const API_PORT = 8788;
+const WEB_PORT = 5174;
+import { ADMIN_TOKEN } from "./e2e/constants";
+
+export default defineConfig({
+  testDir: "./e2e",
+  outputDir: "./e2e/.output",
+  // Specs share one database and reset it, so run them one at a time.
+  fullyParallel: false,
+  workers: 1,
+  forbidOnly: !!process.env.CI,
+  retries: process.env.CI ? 1 : 0,
+  timeout: 30_000,
+  expect: { timeout: 8_000 },
+  reporter: process.env.CI ? [["html", { open: "never" }], ["github"]] : "list",
+  use: {
+    baseURL: `http://localhost:${WEB_PORT}`,
+    // Use the locally installed Chrome; no browser download needed.
+    channel: "chrome",
+    trace: "retain-on-failure",
+    screenshot: "only-on-failure",
+  },
+  projects: [
+    { name: "desktop", use: { ...devices["Desktop Chrome"], channel: "chrome" }, testIgnore: /mobile\.spec/ },
+    { name: "mobile", use: { ...devices["iPhone 13"], defaultBrowserType: "chromium", channel: "chrome" }, testMatch: /mobile\.spec/ },
+  ],
+  webServer: [
+    {
+      command: "npx tsx e2e/prepare.ts && npm run start -w @radar/api",
+      url: `http://localhost:${API_PORT}/healthz`,
+      reuseExistingServer: false,
+      timeout: 120_000,
+      env: {
+        DATABASE_URL: "postgres://postgres:postgres@localhost:5433/radar_e2e",
+        PORT: String(API_PORT),
+        ADMIN_TOKEN,
+        CORS_ORIGINS: `http://localhost:${WEB_PORT}`,
+        // Belt and braces: nothing in these tests should call Claude.
+        DAILY_LLM_BUDGET_USD: "0",
+      },
+    },
+    {
+      command: `npm run dev -w @radar/web -- --port ${WEB_PORT} --strictPort`,
+      url: `http://localhost:${WEB_PORT}`,
+      reuseExistingServer: false,
+      timeout: 60_000,
+      env: { VITE_API_URL: `http://localhost:${API_PORT}` },
+    },
+  ],
+});
