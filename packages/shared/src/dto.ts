@@ -53,6 +53,8 @@ export type TicketDTO = {
    * mentions them: a scammer is working this person. Sorts above everything.
    */
   scamTargeted: boolean;
+  /** Set when the member asked for a human with /engineer. */
+  engineer: { requestedAt: string; details: string | null; project: string | null; threadUrl: string | null; staffThreadUrl: string | null } | null;
   /** Linear issue created for this ticket (urgent/high only), if any. */
   linear: { identifier: string; url: string; state: string | null } | null;
   replyCount: number;

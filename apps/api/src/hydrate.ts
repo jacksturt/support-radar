@@ -103,6 +103,9 @@ export async function riskyAuthors(): Promise<AuthorDTO[]> {
   return rows.map(toAuthor).filter((a) => a.risk >= 1).sort((x, y) => y.risk - x.risk);
 }
 
+/** Link to a Discord channel or thread in the watched server. */
+const discordUrl = (id: string | null) => (id && process.env.GUILD_ID ? `https://discord.com/channels/${process.env.GUILD_ID}/${id}` : null);
+
 async function selectTickets(where: SQL | undefined, limit = 200): Promise<TicketDTO[]> {
   const rows = await db
     .select({
@@ -143,6 +146,15 @@ async function selectTickets(where: SQL | undefined, limit = 200): Promise<Ticke
     discordThreadId: t.discordThreadId,
     answerState: t.answerState,
     scamTargeted: Boolean(scamTargeted),
+    engineer: t.engineerRequestedAt
+      ? {
+          requestedAt: t.engineerRequestedAt.toISOString(),
+          details: t.engineerDetails,
+          project: t.engineerProject,
+          threadUrl: discordUrl(t.discordThreadId),
+          staffThreadUrl: discordUrl(t.engineerStaffThreadId),
+        }
+      : null,
     linear: t.linearIdentifier && t.linearUrl ? { identifier: t.linearIdentifier, url: t.linearUrl, state: t.linearStateType } : null,
     replyCount: Number(replyCount),
     createdAt: t.createdAt.toISOString(),

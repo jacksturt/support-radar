@@ -465,7 +465,21 @@ export const CHECKLIST: ChecklistSection[] = [
           'Fill in "One-line summary" and "What\'s going on?" and submit.',
           'Confirm the ephemeral reply "Thanks! An engineer has been notified. Continue in #…".',
           "Confirm a private thread with you and a greeting from the bot.",
-          "As an admin, open #talk-to-engineer (under 🔒 Staff): confirm a thread with the embed (member, category, urgency, project, link to the private thread, recent tickets).",
+          "As an admin, open #talk-to-engineer (under 🔒 Staff): confirm a thread with the embed (member, category, urgency, project, link to the private thread, recent tickets, and the Support Radar ticket number).",
+        ],
+      },
+      {
+        id: "SR-066",
+        label: "A /engineer request shows on the dashboard as a 🛠 ticket",
+        phase: "dashboard",
+        e2e: "covered",
+        e2eNote: "e2e/engineer.spec.ts (calls the bot's upsertEngineerTicket against the e2e database; the Discord side is SR-044)",
+        steps: [
+          "Run /engineer in Discord (see SR-044).",
+          'On the dashboard, confirm a ticket marked "🛠 ENGINEER" with your summary as its title and the urgency as its priority, at the top of its priority level.',
+          'Open it: confirm the "🛠 Asked for an engineer with /engineer" box with your details and project, and links "Reply in their private thread ↗" and "Staff discussion ↗".',
+          "If you already had an open ticket in the same category, confirm the request merged into it (one ticket, now marked 🛠) instead of creating a second one.",
+          "If the urgency was Urgent or High, confirm a Linear issue was created for it.",
         ],
       },
       {

@@ -59,7 +59,7 @@ Shared mechanics:
 An MVP of Railway's feature of the same name, including the 2023 upgrade that added categories, urgency and project context.
 
 ```sequence
-participants: u=Member | d=Discord | bot=Bot | staff=#talk-to-engineer
+participants: u=Member | d=Discord | bot=Bot | staff=#talk-to-engineer | pg=Postgres
 u -> d: /engineer category:deploy urgency:urgent
 d -> bot: interaction (chat input command)
 bot --> u: modal: summary · details · project (optional)
@@ -67,7 +67,10 @@ u -> d: submit
 d -> bot: modal submit (customId engineer:deploy:urgent)
 note bot: defer ephemeral reply
 bot -> d: private thread in the asking channel, add member, greeting
-bot -> staff: public thread in staff channel: embed with member, category, urgency, project, link, recent tickets, risk warning
+bot -> staff: create thread in staff channel
+bot -> pg: upsertEngineerTicket: new ticket, or merge into their open one in the same category · ticket.changed
+note pg: dashboard shows the ticket marked 🛠 (via NOTIFY → API → SSE); urgent/high also becomes a Linear issue
+bot -> staff: embed: member, category, urgency, project, link to private thread, recent tickets, ticket #, risk warning
 bot --> u: "An engineer has been notified. Continue in #thread"
 ```
 
@@ -75,6 +78,7 @@ bot --> u: "An engineer has been notified. Continue in #thread"
 - **Registration** is guild-scoped (`guild.commands.set`) so it's available immediately, not after the hour-long global propagation.
 - **The staff channel** ([[apps/bot/src/engineer.ts#export async function ensureEngineerChannel|ensureEngineerChannel()]]) is created on first boot under "🔒 Staff", with `@everyone` denied View Channel. The bot is allowed, and so is `ENGINEER_ROLE_ID` when set. The overwrites only apply at creation; changing the role later means editing the channel.
 - **The handler** ([[apps/bot/src/engineer.ts#export async function handleEngineerModal|handleEngineerModal()]]) uses a **private** thread for the member, so project details stay out of public, and adds their three most recent Support Radar tickets plus a warning if their risk score is at or above the flag threshold. Category and urgency travel in the modal's `customId` (`engineer:<category>:<urgency>`), so no server-side state is needed between the command and the submit.
+- **It becomes a ticket** ([[apps/bot/src/tickets.ts#export async function upsertEngineerTicket|upsertEngineerTicket()]]), because a member explicitly asking for a human is the strongest escalation signal the system gets. Title = the summary, priority = the urgency, category from the command. The member's private thread is stored as the ticket's Discord thread (so its status is `open`), and the staff thread, project and details go in `engineer_*` columns. If the member already has an active ticket in the same category from the last 2 hours, the request **merges into it** (priority raised if higher) rather than splitting one problem into two tickets. It takes the same per-author advisory lock as the analyzer, and a new ticket runs incident detection like any other. On the dashboard it's marked **🛠 ENGINEER**, leads its priority level, and the drawer shows the details with links to the private thread and the staff thread. A database failure doesn't lose the request: the staff thread is still posted, with "ticket not recorded" in the embed.
 - **Errors** get an ephemeral "didn't go through" reply ([[apps/bot/src/index.ts#Events.InteractionCreate|interaction handler]]) and are logged.
 
 ## 5. Building the demo server
@@ -86,4 +90,4 @@ bot --> u: "An engineer has been notified. Continue in #thread"
 - **Single point of failure.** If the bot is down, backfill covers only the last 50 messages per channel. A hot standby would need leader election (an advisory lock) and sharding at scale.
 - **Message Content is privileged.** Bots in more than 100 servers need Discord's approval.
 - **Administrator today.** The bot needs View Channels, Read History, Send Messages, Manage Channels, Create Public and Private Threads, Send in Threads, Manage Threads and Moderate Members; it should be invited with exactly those.
-- **`/engineer` is one-way.** Engineers reply in the member's private thread; there's no relay from the staff thread and no dashboard view of open requests yet ([FUTURE.md](https://github.com/jacksturt/support-radar/blob/main/FUTURE.md)).
+- **`/engineer` replies aren't relayed.** Engineers reply in the member's private thread (linked from the ticket); there's no relay from the staff thread, and messages in either thread aren't streamed to the dashboard ([FUTURE.md](https://github.com/jacksturt/support-radar/blob/main/FUTURE.md)).

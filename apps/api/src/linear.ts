@@ -113,8 +113,16 @@ async function createIssue(ticket: Ticket): Promise<void> {
       `**Category:** ${claimed.category} · **Priority:** ${claimed.priority} · **Reported by:** ${author?.name ?? claimed.authorId} · Support Radar ticket #${claimed.id}`,
       DASHBOARD_URL ? `[Open in Support Radar](${DASHBOARD_URL}/#triage)` : "",
       "",
-      "### From Discord",
-      await messageBlock(claimed.messageIds),
+      ...(claimed.engineerRequestedAt
+        ? [
+            "### Asked for an engineer (/engineer)",
+            quote(claimed.engineerDetails ?? claimed.summary),
+            `**Project:** ${claimed.engineerProject || "not provided"}`,
+            ...(GUILD_ID && claimed.discordThreadId ? [`[Member's private thread](https://discord.com/channels/${GUILD_ID}/${claimed.discordThreadId})`] : []),
+            "",
+          ]
+        : []),
+      ...(claimed.messageIds.length ? ["### From Discord", await messageBlock(claimed.messageIds)] : []),
       "",
       "_Created automatically by Support Radar. Moving this issue to Done or Canceled resolves or dismisses the ticket._",
     ].join("\n");

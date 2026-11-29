@@ -126,3 +126,75 @@ async function detectIncident(tx: Tx, category: string): Promise<void> {
     await emit("incident.changed", row!.id, tx);
   }
 }
+
+export type EngineerRequest = {
+  authorId: string;
+  channelId: string;
+  title: string;
+  category: string;
+  priority: string;
+  details: string;
+  project: string | null;
+  /** The member's private thread, stored as the ticket's Discord thread. */
+  userThreadId: string | null;
+  staffThreadId: string;
+};
+
+/**
+ * Record a /engineer request as a ticket so it shows on the dashboard (and,
+ * for urgent/high, in Linear). Merges into the member's active ticket in the
+ * same category, like a follow-up message would, so a question that escalates
+ * to /engineer stays one ticket. Takes the same per-author lock as the
+ * analyzer, so it can't race a message from the same person into a duplicate.
+ */
+export async function upsertEngineerTicket(tx: Tx, req: EngineerRequest): Promise<{ ticketId: number; created: boolean }> {
+  await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${"author:" + req.authorId}))`);
+  const engineer = {
+    engineerRequestedAt: new Date(),
+    engineerDetails: req.details,
+    engineerProject: req.project,
+    engineerStaffThreadId: req.staffThreadId,
+  };
+  const [existing] = await tx
+    .select()
+    .from(tickets)
+    .where(
+      and(
+        eq(tickets.authorId, req.authorId),
+        eq(tickets.category, req.category),
+        inArray(tickets.status, ["suggested", "open"]),
+        gt(tickets.updatedAt, new Date(Date.now() - MERGE_WINDOW_MS)),
+      ),
+    )
+    .orderBy(desc(tickets.updatedAt))
+    .limit(1);
+
+  if (existing) {
+    const thread = existing.discordThreadId ?? req.userThreadId;
+    await tx
+      .update(tickets)
+      .set({ ...engineer, priority: maxPriority(existing.priority, req.priority), discordThreadId: thread, status: thread ? "open" : existing.status, updatedAt: new Date() })
+      .where(eq(tickets.id, existing.id));
+    await emit("ticket.changed", existing.id, tx);
+    return { ticketId: existing.id, created: false };
+  }
+
+  const [row] = await tx
+    .insert(tickets)
+    .values({
+      ...engineer,
+      title: req.title,
+      category: req.category,
+      priority: req.priority,
+      summary: req.details,
+      authorId: req.authorId,
+      channelId: req.channelId,
+      messageIds: [],
+      discordThreadId: req.userThreadId,
+      status: req.userThreadId ? "open" : "suggested",
+    })
+    .returning({ id: tickets.id });
+  await emit("ticket.changed", row!.id, tx);
+  await detectIncident(tx, req.category);
+  return { ticketId: row!.id, created: true };
+}

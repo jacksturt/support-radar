@@ -99,6 +99,12 @@ export const tickets = pgTable(
     discordThreadId: text("discord_thread_id"),
     // unanswered | answered (verified correct) | wrong_answer | unverified
     answerState: text("answer_state").notNull().default("unanswered"),
+    // Talk to an Engineer (/engineer, apps/bot/src/engineer.ts). The member's
+    // private thread is stored in discordThreadId; these hold the rest.
+    engineerRequestedAt: ts("engineer_requested_at"),
+    engineerDetails: text("engineer_details"),
+    engineerProject: text("engineer_project"),
+    engineerStaffThreadId: text("engineer_staff_thread_id"),
     // Linear sync (apps/api/src/linear.ts). linearStateType mirrors the issue's
     // workflow state type, or "creating" while one API replica holds the claim.
     linearIssueId: text("linear_issue_id"),

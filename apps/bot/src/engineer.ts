@@ -5,6 +5,9 @@
 //      an engineer replies (account details stay out of public channels), and
 //   2. opens a thread in the staff-only #talk-to-engineer channel with the
 //      request, their recent tickets and a link to the private thread.
+//   3. records the request as a ticket (merged into their open ticket in the
+//      same category if there is one), so it shows on the dashboard marked 🛠
+//      and, if urgent or high, becomes a Linear issue.
 // Nothing is answered automatically: a human engineer picks it up.
 import {
   ActionRowBuilder,
@@ -27,6 +30,8 @@ import {
 import { db, optionalEnv, schema } from "@radar/shared";
 import { FLAG_THRESHOLD } from "@radar/shared/taxonomy";
 import { desc, eq } from "drizzle-orm";
+import { upsertAuthor } from "./ingest.js";
+import { upsertEngineerTicket } from "./tickets.js";
 
 export const ENGINEER_CHANNEL = "talk-to-engineer";
 const STAFF_CATEGORY = "🔒 Staff";
@@ -171,6 +176,32 @@ export async function handleEngineerModal(i: ModalSubmitInteraction, staffChanne
     autoArchiveDuration: ThreadAutoArchiveDuration.ThreeDays,
     reason: `Talk to an Engineer: ${i.user.tag}`,
   });
+
+  // 3. Record it as a ticket for the dashboard. A database failure shouldn't
+  // lose the request: the staff thread still gets posted, with the error.
+  let ticketNote: string;
+  try {
+    // The member may never have posted, so make sure the dashboard knows who they are.
+    await upsertAuthor(i.user, i.member && "displayName" in i.member ? i.member : null);
+    const { ticketId, created } = await db.transaction((tx) =>
+      upsertEngineerTicket(tx, {
+        authorId: i.user.id,
+        channelId: i.channelId ?? staffChannel.id,
+        title: summary,
+        category,
+        priority: urgency.value,
+        details,
+        project: project || null,
+        userThreadId,
+        staffThreadId: staffThread.id,
+      }),
+    );
+    ticketNote = created ? `#${ticketId} (new)` : `#${ticketId} (merged into their open ${category} ticket)`;
+  } catch (err) {
+    console.error("[engineer] could not record ticket:", (err as Error).message);
+    ticketNote = "not recorded (database error, see bot logs)";
+  }
+  embed.addFields({ name: "Support Radar ticket", value: ticketNote, inline: false });
   await staffThread.send({ content: roleId ? `<@&${roleId}>` : undefined, embeds: [embed] });
 
   await i.editReply(
@@ -178,5 +209,5 @@ export async function handleEngineerModal(i: ModalSubmitInteraction, staffChanne
       ? `Thanks! An engineer has been notified. Continue in <#${userThreadId}>.`
       : "Thanks! An engineer has been notified and will get back to you.",
   );
-  console.log(`[engineer] ${i.user.tag}: ${urgency.value} ${category} "${summary}"`);
+  console.log(`[engineer] ${i.user.tag}: ${urgency.value} ${category} "${summary}" → ticket ${ticketNote}`);
 }

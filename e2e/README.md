@@ -52,6 +52,7 @@ After `reset()`, ticket ids are fixed because identities restart: **#1** Connect
 | `mobile.spec.ts` | SR-019–023, SR-029: phone layout, drawer, deep link, full-width ticket, docs fit |
 | `linear.spec.ts` | SR-024–026: issue link, signed webhook resolves and reopens live, bad signature and replay rejected |
 | `docs.spec.ts` | SR-027–028: every `/docs` page renders with all code refs resolved; navigation |
+| `engineer.spec.ts` | SR-066: a /engineer request becomes a 🛠 ticket (calls the bot's real `upsertEngineerTicket()`), merges into an open ticket, leads its priority |
 | `checklist.spec.ts` | Checklist ↔ spec agreement; SR-064: the checklist page itself |
 | `db.ts`, `prepare.ts`, `helpers.ts`, `constants.ts` | Database helpers, the reset, fixtures, shared constants |
 

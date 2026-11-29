@@ -127,7 +127,8 @@ People who asked for help and have had no reply, mention or answer, oldest first
 |---|---|
 | Inspiration | Railway's [Talk to an Engineer](https://railway.com/changelog/2023-02-10-talk-to-an-engineer) and its [June 2023 upgrade](https://railway.com/changelog/2023-06-09-talk-to-an-engineer-upgrades), which added categories, urgency and project context. |
 | User flow | `/engineer` → pick a **category** and **urgency** (Low → "Urgent: production is down") → a form asks for a summary, details and an optional project ID/URL → an ephemeral confirmation. |
-| What happens | A **private thread** with the member in the channel they asked from, so project details stay out of public. A thread in the staff-only **#talk-to-engineer** channel with an embed showing member, category, urgency, project, a link to the private thread, their 3 most recent tickets, and a warning if they're flagged. |
+| What happens | A **private thread** with the member in the channel they asked from, so project details stay out of public. A thread in the staff-only **#talk-to-engineer** channel with an embed showing member, category, urgency, project, a link to the private thread, their 3 most recent tickets, the ticket number, and a warning if they're flagged. |
+| On the dashboard | Each request becomes a ticket marked **🛠 ENGINEER** (priority = urgency), or merges into the member's open ticket in the same category. It leads its priority level; the drawer shows the details, project and links to both threads. Urgent and high requests also become Linear issues. |
 | Staff channel | Created on first boot under "🔒 Staff"; `@everyone` can't view it; excluded from the feed and from LLM spend. `ENGINEER_ROLE_ID` grants a role access and pings it. |
 | Code | `apps/bot/src/engineer.ts` |
 
@@ -223,7 +224,7 @@ Infrastructure as Code in `.railway/railway.ts` (`npx railway config plan` / `ap
 | D13 | Talk to an Engineer | Private user thread + staff thread | DMs, a public thread | Account details stay private; staff context lives in one place | Engineers need to reply from the staff thread (relay) |
 | D14 | E2E tests | Real browser + API + Postgres; tests write rows and events directly | Mocked API, a Discord sandbox | Exercises the real NOTIFY → SSE path with no Discord or Claude cost | – |
 | D15 | Linear integration | Automatic issues for urgent and high tickets, status synced both ways | A button; every ticket | Every question is a ticket, so creating issues for all of them would flood Linear | Volume or the team's workflow changes |
-| D17 | Queue order | 🚨 scam aimed at the asker → priority → wrong answer within a priority → recency | Wrong answers above every priority | A low how-to with a bad reply shouldn't bury a production outage or a billing problem. A scam targeting someone is different: harm in progress, so it outranks everything | Real queue data shows wrong answers waiting too long at low priority |
+| D17 | Queue order | 🚨 scam aimed at the asker → priority → 🛠 engineer requested → wrong answer → recency | Wrong answers above every priority | A low how-to with a bad reply shouldn't bury a production outage or a billing problem. A scam targeting someone is different: harm in progress, so it outranks everything | Real queue data shows wrong answers waiting too long at low priority |
 | D16 | Linear exactly-once | Conditional-UPDATE claims in Postgres + a last-known-state column | A leader replica; a queue | Reuses the database already there; no new process; also stops webhook loops | – |
 
 ## Quality
@@ -271,7 +272,7 @@ In the spirit of Railway's weekly changelog.
 
 **Linear, synced both ways.** Urgent and high tickets become Linear issues on their own, with the Discord conversation, priority and labels attached. Resolve in the dashboard or close in Linear, and the other side follows.
 
-**Talk to an Engineer.** `/engineer` collects a category, urgency and project context, opens a private thread with the member, and posts the request with their recent tickets to a staff-only channel.
+**Talk to an Engineer.** `/engineer` collects a category, urgency and project context, opens a private thread with the member, posts the request with their recent tickets to a staff-only channel, and puts it on the dashboard as a 🛠 ticket (and in Linear when it's urgent or high).
 
 **Engineering docs, in the app.** `/docs` has ten reference docs with sequence diagrams and 165 code references that resolve at build time and open the exact line on GitHub. If a referenced function moves or is renamed, the build warns and the tests fail.
 

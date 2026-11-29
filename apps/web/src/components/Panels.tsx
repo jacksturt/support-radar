@@ -39,12 +39,14 @@ export function TicketList({ tickets, onOpen }: { tickets: TicketDTO[]; onOpen: 
     .filter((t) => (showClosed ? t.status === "resolved" || t.status === "dismissed" : t.status === "suggested" || t.status === "open"))
     // 1. Someone being worked by a scammer goes first: that's harm in progress.
     // 2. Then priority, so an outage or billing problem is never buried.
-    // 3. Within a priority, a wrong community answer goes first: that person
-    //    has probably stopped waiting for help.
+    // 3. Within a priority, someone who asked for an engineer goes first,
+    //    then a wrong community answer (that person has probably stopped
+    //    waiting for help).
     .sort(
       (a, b) =>
         Number(b.scamTargeted) - Number(a.scamTargeted) ||
         (PRIORITY_ORDER[a.priority] ?? 9) - (PRIORITY_ORDER[b.priority] ?? 9) ||
+        Number(!!b.engineer) - Number(!!a.engineer) ||
         Number(b.answerState === "wrong_answer") - Number(a.answerState === "wrong_answer") ||
         b.updatedAt.localeCompare(a.updatedAt),
     );
@@ -72,6 +74,11 @@ export function TicketList({ tickets, onOpen }: { tickets: TicketDTO[]; onOpen: 
             {t.scamTargeted && (
               <span className="shrink-0 rounded bg-red-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-red-200" title="A scam-labeled message replied to or mentioned this person">
                 🚨 SCAM
+              </span>
+            )}
+            {t.engineer && (
+              <span className="shrink-0 rounded bg-sky-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-sky-200" title="Asked for a human with /engineer">
+                🛠 ENGINEER
               </span>
             )}
             <PriorityBadge priority={t.priority} />
@@ -285,7 +292,27 @@ export function TicketDrawer({
               🚨 Someone posted a scam-labeled message aimed at {ticket.author.displayName} (a reply or mention). Reach them before they act on it, and check the Bad actors tab.
             </div>
           )}
-          <p className="text-sm leading-relaxed text-ink-300">{ticket.summary}</p>
+          {ticket.engineer ? (
+            <section className="space-y-2 rounded-lg bg-sky-500/5 p-3 ring-1 ring-sky-500/30">
+              <div className="text-xs font-semibold text-sky-200">🛠 Asked for an engineer with /engineer · {timeAgo(ticket.engineer.requestedAt)}</div>
+              {ticket.engineer.details && <p className="whitespace-pre-wrap text-sm leading-relaxed text-ink-100">{ticket.engineer.details}</p>}
+              <div className="text-xs text-ink-300">Project: {ticket.engineer.project || "not provided"}</div>
+              <div className="flex flex-wrap gap-2 text-xs">
+                {ticket.engineer.threadUrl && (
+                  <a href={ticket.engineer.threadUrl} target="_blank" rel="noreferrer" className="rounded-md px-2 py-1 text-sky-200 ring-1 ring-sky-400/40 hover:bg-sky-500/10">
+                    Reply in their private thread ↗
+                  </a>
+                )}
+                {ticket.engineer.staffThreadUrl && (
+                  <a href={ticket.engineer.staffThreadUrl} target="_blank" rel="noreferrer" className="rounded-md px-2 py-1 text-sky-200 ring-1 ring-sky-400/40 hover:bg-sky-500/10">
+                    Staff discussion ↗
+                  </a>
+                )}
+              </div>
+            </section>
+          ) : (
+            <p className="text-sm leading-relaxed text-ink-300">{ticket.summary}</p>
+          )}
 
           <div className="flex flex-wrap gap-2">
             {ticket.discordThreadId ? (
