@@ -144,11 +144,11 @@ export const CHECKLIST: ChecklistSection[] = [
     items: [
       {
         id: "SR-007",
-        label: "Tickets list puts wrong-answer tickets first, then sorts urgent → low",
+        label: "Tickets list: scam-targeted first, then urgent → low; a wrong answer leads only within its priority",
         phase: "dashboard",
         e2e: "covered",
         e2eNote: "e2e/triage.spec.ts",
-        steps: [OPEN, SEED, 'In the right column, make sure the "Tickets" tab and "Active" filter are selected.', 'Confirm any ticket marked "⚠ possibly wrong answer" is at the top, then URGENT, HIGH, MEDIUM, LOW badges in that order.'],
+        steps: [OPEN, SEED, 'In the right column, make sure the "Tickets" tab and "Active" filter are selected.', 'Confirm any ticket marked "🚨 SCAM" is at the top (someone posted a scam aimed at that person), then URGENT, HIGH, MEDIUM, LOW badges in that order.', 'Within one priority, confirm a ticket marked "⚠ possibly wrong answer" sits above the others, but never above a higher priority (a low how-to with a bad answer stays below an urgent outage).'],
       },
       {
         id: "SR-008",

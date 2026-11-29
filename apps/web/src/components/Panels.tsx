@@ -37,11 +37,15 @@ export function TicketList({ tickets, onOpen }: { tickets: TicketDTO[]; onOpen: 
   const [showClosed, setShowClosed] = useState(false);
   const visible = tickets
     .filter((t) => (showClosed ? t.status === "resolved" || t.status === "dismissed" : t.status === "suggested" || t.status === "open"))
-    // Someone acting on a wrong answer outranks priority: they've stopped waiting for help.
+    // 1. Someone being worked by a scammer goes first: that's harm in progress.
+    // 2. Then priority, so an outage or billing problem is never buried.
+    // 3. Within a priority, a wrong community answer goes first: that person
+    //    has probably stopped waiting for help.
     .sort(
       (a, b) =>
-        Number(b.answerState === "wrong_answer") - Number(a.answerState === "wrong_answer") ||
+        Number(b.scamTargeted) - Number(a.scamTargeted) ||
         (PRIORITY_ORDER[a.priority] ?? 9) - (PRIORITY_ORDER[b.priority] ?? 9) ||
+        Number(b.answerState === "wrong_answer") - Number(a.answerState === "wrong_answer") ||
         b.updatedAt.localeCompare(a.updatedAt),
     );
   return (
@@ -65,6 +69,11 @@ export function TicketList({ tickets, onOpen }: { tickets: TicketDTO[]; onOpen: 
           className={cx("block w-full border-b border-ink-800/70 px-3 py-2.5 text-left hover:bg-ink-850", t.answerState === "wrong_answer" && "bg-amber-500/5")}
         >
           <div className="flex items-center gap-2">
+            {t.scamTargeted && (
+              <span className="shrink-0 rounded bg-red-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-red-200" title="A scam-labeled message replied to or mentioned this person">
+                🚨 SCAM
+              </span>
+            )}
             <PriorityBadge priority={t.priority} />
             <span className="truncate text-sm font-medium">{t.title}</span>
           </div>
@@ -271,6 +280,11 @@ export function TicketDrawer({
           </div>
         </header>
         <div className="space-y-5 px-5 py-4">
+          {ticket.scamTargeted && (
+            <div className="rounded-lg bg-red-500/10 px-3 py-2 text-sm text-red-200 ring-1 ring-red-500/40">
+              🚨 Someone posted a scam-labeled message aimed at {ticket.author.displayName} (a reply or mention). Reach them before they act on it, and check the Bad actors tab.
+            </div>
+          )}
           <p className="text-sm leading-relaxed text-ink-300">{ticket.summary}</p>
 
           <div className="flex flex-wrap gap-2">

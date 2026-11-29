@@ -105,13 +105,27 @@ export async function riskyAuthors(): Promise<AuthorDTO[]> {
 
 async function selectTickets(where: SQL | undefined, limit = 200): Promise<TicketDTO[]> {
   const rows = await db
-    .select({ t: tickets, a: authors, replyCount: sql<number>`(select count(*)::int from ticket_replies r where r.ticket_id = ${tickets.id})` })
+    .select({
+      t: tickets,
+      a: authors,
+      replyCount: sql<number>`(select count(*)::int from ticket_replies r where r.ticket_id = ${tickets.id})`,
+      // A scam-labeled message from someone else, aimed at the asker (a reply to
+      // one of their ticket messages, or a mention), in the same channel.
+      scamTargeted: sql<boolean>`exists (
+        select 1 from messages m join analyses ma on ma.message_id = m.id
+        where 'scam_phishing' = any(ma.labels)
+          and m.author_id <> ${tickets.authorId}
+          and m.channel_id = ${tickets.channelId}
+          and m.deleted_at is null
+          and (${tickets.authorId} = any(m.mentions)
+               or m.reply_to_discord_id in (select q.discord_id from messages q where q.id = any(${tickets.messageIds}))))`,
+    })
     .from(tickets)
     .innerJoin(authors, eq(authors.id, tickets.authorId))
     .where(where)
     .orderBy(desc(tickets.updatedAt))
     .limit(limit);
-  return rows.map(({ t, a, replyCount }) => ({
+  return rows.map(({ t, a, replyCount, scamTargeted }) => ({
     id: t.id,
     status: t.status,
     title: t.title,
@@ -122,6 +136,7 @@ async function selectTickets(where: SQL | undefined, limit = 200): Promise<Ticke
     messageIds: t.messageIds,
     discordThreadId: t.discordThreadId,
     answerState: t.answerState,
+    scamTargeted: Boolean(scamTargeted),
     linear: t.linearIdentifier && t.linearUrl ? { identifier: t.linearIdentifier, url: t.linearUrl, state: t.linearStateType } : null,
     replyCount: Number(replyCount),
     createdAt: t.createdAt.toISOString(),

@@ -1,14 +1,26 @@
 // SR-007 – SR-011: the triage panel and incident banner, read-only. See TESTING.md.
+import { sql } from "./db.js";
 import { expect, openDashboard, panel, test } from "./helpers.js";
 
-test("SR-007 tickets put the wrong-answer ticket first, then sort by priority", async ({ page }) => {
+test("SR-007 tickets: scam-targeted first, then priority; a wrong answer leads only within its priority", async ({ page }) => {
   await openDashboard(page);
   const rows = panel(page).getByRole("button").filter({ hasText: /#\d+/ });
   await expect(rows).toHaveCount(5);
+  // Seed: the fake "Railway Support" replied to Sam's question with a scam, so #1 (low) goes first anyway.
   await expect(rows.nth(0)).toContainText("Connecting app to Postgres");
-  await expect(rows.nth(0)).toContainText("possibly wrong answer");
+  await expect(rows.nth(0)).toContainText("🚨 SCAM");
   await expect(rows.nth(1)).toContainText("Production 502s after deploy");
-  await expect(rows.nth(1)).toContainText("URGENT", { ignoreCase: true });
+
+  // Without the scam, #1 is just a low ticket with a wrong answer: below urgent, high and medium,
+  // but above another low ticket that was updated more recently.
+  await sql("update analyses set labels = '{}' where message_id in (select id from messages where author_id = 'demo-scam')");
+  await sql("update tickets set priority = 'low' where id = 2");
+  await sql("update tickets set updated_at = now() - interval '1 hour' where id = 1");
+  await sql("insert into events (type, ref_id) values ('ticket.changed', '1'), ('ticket.changed', '2')");
+  await expect(rows.nth(0)).toContainText("Production 502s after deploy");
+  await expect(rows.nth(0)).not.toContainText("🚨");
+  await expect(rows.nth(3)).toContainText("Connecting app to Postgres");
+  await expect(rows.nth(3)).toContainText("possibly wrong answer");
   await expect(rows.nth(4)).toContainText("Duplicate Pro plan charge");
 });
 

@@ -48,6 +48,11 @@ export type TicketDTO = {
   discordThreadId: string | null;
   /** unanswered | answered | wrong_answer | unverified */
   answerState: string;
+  /**
+   * Someone posted a message labeled scam_phishing that replies to the asker or
+   * mentions them: a scammer is working this person. Sorts above everything.
+   */
+  scamTargeted: boolean;
   /** Linear issue created for this ticket (urgent/high only), if any. */
   linear: { identifier: string; url: string; state: string | null } | null;
   replyCount: number;

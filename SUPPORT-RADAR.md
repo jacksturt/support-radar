@@ -102,7 +102,8 @@ flowchart LR
 | Why | A confident wrong answer is worse than no answer: the asker thanks the person, stops waiting, and commits their database password. |
 | Linking | An "answer" message is linked to a ticket if it replies to the question, mentions the asker, or lands in the same channel within 15 minutes of an open question. |
 | Checking | Claude Sonnet, with a primer of Railway facts, gives one of four verdicts: ✅ correct, ◐ partial, ⚠️ looks wrong, ❔ can't verify. "Can't verify" is allowed so the model isn't pushed to guess. |
-| Effect | The ticket's `answer_state` follows the latest verdict. Wrong answers jump the queue, lead the Unanswered tab, and add a gentle-correction bullet to reply assist. |
+| Effect | The ticket's `answer_state` follows the latest verdict. A wrong answer moves its ticket to the top of its own priority level, leads the Unanswered tab, and adds a gentle-correction bullet to reply assist. |
+| Scams | A scam-labeled message that replies to or mentions the asker marks the ticket 🚨 and sorts it above every priority: that's harm in progress, not just bad advice. |
 | Code | `apps/bot/src/answers.ts` |
 
 ### Unanswered queue
@@ -222,6 +223,7 @@ Infrastructure as Code in `.railway/railway.ts` (`npx railway config plan` / `ap
 | D13 | Talk to an Engineer | Private user thread + staff thread | DMs, a public thread | Account details stay private; staff context lives in one place | Engineers need to reply from the staff thread (relay) |
 | D14 | E2E tests | Real browser + API + Postgres; tests write rows and events directly | Mocked API, a Discord sandbox | Exercises the real NOTIFY → SSE path with no Discord or Claude cost | – |
 | D15 | Linear integration | Automatic issues for urgent and high tickets, status synced both ways | A button; every ticket | Every question is a ticket, so creating issues for all of them would flood Linear | Volume or the team's workflow changes |
+| D17 | Queue order | 🚨 scam aimed at the asker → priority → wrong answer within a priority → recency | Wrong answers above every priority | A low how-to with a bad reply shouldn't bury a production outage or a billing problem. A scam targeting someone is different: harm in progress, so it outranks everything | Real queue data shows wrong answers waiting too long at low priority |
 | D16 | Linear exactly-once | Conditional-UPDATE claims in Postgres + a last-known-state column | A leader replica; a queue | Reuses the database already there; no new process; also stops webhook loops | – |
 
 ## Quality
@@ -263,7 +265,7 @@ In the spirit of Railway's weekly changelog.
 
 **AI triage.** Haiku classifies intent, sentiment and eight bad-actor labels after a regex pre-filter. Each author has a decaying risk score, follow-ups merge into existing tickets, and 3 deploy reports in 10 minutes raise an incident banner.
 
-**Every question gets a ticket, and community answers get checked.** Sonnet grades each community answer. A confidently wrong answer sends the ticket to the top of the queue and adds a gentle correction to reply assist.
+**Every question gets a ticket, and community answers get checked.** Sonnet grades each community answer. A confidently wrong answer moves the ticket to the top of its priority and adds a gentle correction to reply assist; a scam aimed at the asker puts it above everything.
 
 **Reply assist, not auto-reply.** Talking points and a "freshen up" pass on your own draft. Copy-only by design.
 

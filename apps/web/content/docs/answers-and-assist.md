@@ -1,12 +1,12 @@
 ---
 title: Answers and reply assist
-summary: Checking community answers so confidently wrong advice jumps the queue, the Unanswered heuristic, and reply assist — AI that helps a human write a better reply and is never allowed to send one.
+summary: Checking community answers so confidently wrong advice gets corrected, the Unanswered heuristic, and reply assist — AI that helps a human write a better reply and is never allowed to send one.
 order: 30
 ---
 
 ## Design summary
 
-Communities answer most questions before support sees them. That's good until someone confidently answers wrong: the asker thanks them, stops waiting, and commits their database password. Support Radar therefore **tickets every question**, **links community answers to those tickets**, has **Claude Sonnet grade each answer**, and lets a possibly-wrong verdict **outrank priority** in the queue. When a support engineer then replies, **reply assist** gives them talking points and polishes *their own* draft; it never drafts the reply, and there is no send button.
+Communities answer most questions before support sees them. That's good until someone confidently answers wrong: the asker thanks them, stops waiting, and commits their database password. Support Radar therefore **tickets every question**, **links community answers to those tickets**, has **Claude Sonnet grade each answer**, and moves a possibly-wrong verdict to the **top of its priority level**; a scam aimed at the asker goes above everything. When a support engineer then replies, **reply assist** gives them talking points and polishes *their own* draft; it never drafts the reply, and there is no send button.
 
 ```sequence
 participants: an=Analyzer tx | db=Postgres | chk=Answer checker | s=Claude Sonnet | ui=Dashboard
@@ -18,7 +18,7 @@ chk -> db: load asker's messages up to the answer + ticket summary
 chk -> s: question + answer (escaped) + Railway primer
 s --> chk: correct | partial | incorrect | unsure + one-line reason
 chk -> db: verdict · tickets.answer_state · emit ticket.changed
-db --> ui: ticket jumps to top if wrong_answer
+db --> ui: ticket moves to the top of its priority if wrong_answer
 ```
 
 ## 1. Linking an answer to a ticket
@@ -46,10 +46,14 @@ The verdict maps to the ticket's `answer_state` ([[apps/bot/src/answers.ts#const
 
 | Surface | Effect |
 |---|---|
-| Ticket list | Sorts above every priority, with "⚠ possibly wrong answer" ([[apps/web/src/components/Panels.tsx#// Someone acting on a wrong answer outranks priority|sort]]) |
+| Ticket list | Moves to the top **of its priority level**, with "⚠ possibly wrong answer" ([[apps/web/src/components/Panels.tsx#// 1. Someone being worked by a scammer goes first|sort]]). A low how-to with a bad reply stays below urgent and high tickets: a wrong answer is worth correcting soon, not worth burying an outage for. |
 | Unanswered tab | A separate amber section at the top |
 | Ticket drawer | Each community answer with its verdict chip and explanation |
 | Reply assist | One talking point must address the wrong answer, kindly |
+
+### Scams aimed at the asker
+
+A scammer's reply ("DM me your token and I'll fix it") isn't classified as an answer, so it never gets a verdict. It's caught separately: when a ticket is loaded, [[apps/api/src/hydrate.ts#scamTargeted: sql<boolean>|scamTargeted]] is true if a message labeled Scammer, from someone else in the same channel, replies to one of the asker's messages or mentions them. Those tickets show "🚨 SCAM", get a banner in the drawer, and sort **above every priority**: someone being worked by a scammer is harm in progress, unlike bad advice.
 
 ## 4. The Unanswered heuristic
 
