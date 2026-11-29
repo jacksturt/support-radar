@@ -18,7 +18,7 @@ chk -> db: load asker's messages up to the answer + ticket summary
 chk -> s: question + answer (escaped) + Railway primer
 s --> chk: correct | partial | incorrect | unsure + one-line reason
 chk -> db: verdict · tickets.answer_state · emit ticket.changed
-db --> ui: ticket moves to the top of its priority if wrong_answer
+db --> ui: ticket.changed (via NOTIFY → API → SSE): verdict chip; a wrong answer moves the ticket to the top of its priority
 ```
 
 ## 1. Linking an answer to a ticket

@@ -27,23 +27,31 @@ On ready the bot, in order: makes sure the engineer channel and `/engineer` comm
 
 ## 3. Moderator actions
 
-The dashboard never talks to Discord. [[apps/api/src/index.ts#async function requestModAction|requestModAction()]] inserts a `mod_actions` row and emits `mod_action.requested` in one transaction; the bot hears the NOTIFY and runs [[apps/bot/src/mod-actions.ts#export async function runModAction|runModAction()]].
+The dashboard never talks to Discord. Both moderator actions, **Open ticket thread** and **Timeout 10m**, take the same path: the API writes a request row, the bot (the only process with a Discord session) carries it out, and the result comes back to every dashboard through the outbox like any other change. [[apps/api/src/index.ts#async function requestModAction|requestModAction()]] inserts a `mod_actions` row and emits `mod_action.requested` in one transaction; the bot hears the NOTIFY and runs [[apps/bot/src/mod-actions.ts#export async function runModAction|runModAction()]].
 
 ```sequence
 participants: ui=Dashboard | api=API | pg=Postgres | bot=Bot | d=Discord
-ui -> api: POST /api/tickets/3/open-thread (Bearer ADMIN_TOKEN)
-api -> pg: insert mod_actions (pending) + events row
-api --> ui: 202 (row shows as pending in Audit)
+ui -> api: POST /api/tickets/:id/open-thread or /api/authors/:id/timeout (Bearer ADMIN_TOKEN)
+api -> pg: insert mod_actions (type, target, status pending) + events row
+api --> ui: 202 (Audit row appears as pending)
 pg --> bot: NOTIFY mod_action.requested
-note bot: claim: UPDATE … WHERE status='pending' → running
-bot -> d: startThread on the source message · post summary, tag the user
-bot -> pg: status done/failed + result · ticket.discord_thread_id · events
-pg --> ui: Audit row turns done; ticket shows "Thread open"
+note bot: claim: UPDATE … SET status='running' WHERE status='pending'
+bot -> d: open_thread: startThread on the source message, post summary, tag the user · timeout: member.timeout(10 min)
+d --> bot: ok, or an error such as Missing Permissions
+bot -> pg: status done or failed + result text · events row (mod_action.changed; ticket.changed for a thread)
+pg --> api: NOTIFY
+api --> ui: SSE: Audit row turns done or failed with the result; ticket shows "Thread open"
 ```
 
+| Action | Requested by | Bot does | Result in Audit | Can fail because |
+|---|---|---|---|---|
+| Open ticket thread | Ticket drawer → "Open ticket thread in Discord" | [[apps/bot/src/mod-actions.ts#async function openThread|openThread()]]: reuses an existing thread on the message or starts one, posts the summary and priority, tags the author, marks the ticket `open` with its thread id | "opened thread …" | The source message was deleted, or the channel isn't a text channel |
+| Timeout 10m | Bad actors → "Timeout 10m" ([[apps/api/src/index.ts#app.post("/api/authors/:id/timeout"|route]]) | [[apps/bot/src/mod-actions.ts#async function timeout(client: Client|timeout()]]: fetches the member and calls Discord's timeout for 10 minutes with the reason | "timed out <name> for 10m" | **Role order:** Discord only lets a bot time out members whose highest role is *below* the bot's own. Otherwise it answers "Missing Permissions", the row is marked `failed`, and that text is the result shown in Audit. Fix it in Server Settings → Roles by dragging the bot's role above the members it should moderate. |
+
+Shared mechanics:
+
 - **Claiming** is a conditional update from `pending` to `running` ([[apps/bot/src/mod-actions.ts#async function claim(id: number)|claim()]]), so a duplicate notification can't run an action twice.
-- **Open thread** ([[apps/bot/src/mod-actions.ts#async function openThread|openThread()]]) reuses an existing thread on the message if there is one, posts the summary and priority, tags the author, and marks the ticket `open`.
-- **Timeout** needs the bot's role to sit above the member's highest role; otherwise Discord answers "Missing Permissions", which lands in the Audit tab as the result.
+- **Failures are results, not crashes.** Whatever Discord answers is written to `result` with status `failed` ([[apps/bot/src/mod-actions.ts#async function finish|finish()]]), so the moderator sees why in the Audit tab instead of a silent no-op.
 - **Crash safety.** On boot, [[apps/bot/src/mod-actions.ts#export async function runPendingModActions|runPendingModActions()]] runs anything still pending, and fails (rather than retries) anything left `running` for more than 2 minutes: re-running a timeout is harmless, but a duplicate thread post isn't.
 
 ## 4. Talk to an Engineer (`/engineer`)
