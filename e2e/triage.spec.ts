@@ -11,9 +11,10 @@ test("SR-007 tickets: scam-targeted first, then priority; a wrong answer leads o
   await expect(rows.nth(0)).toContainText("🚨 SCAM");
   await expect(rows.nth(1)).toContainText("Production 502s after deploy");
 
-  // Without the scam, #1 is just a low ticket with a wrong answer: below urgent, high and medium,
+  // A scam from outside this ticket's conversation (here, a day before it opened) doesn't count.
+  // Then #1 is just a low ticket with a wrong answer: below urgent, high and medium,
   // but above another low ticket that was updated more recently.
-  await sql("update analyses set labels = '{}' where message_id in (select id from messages where author_id = 'demo-scam')");
+  await sql("update messages set created_at = now() - interval '1 day' where author_id = 'demo-scam'");
   await sql("update tickets set priority = 'low' where id = 2");
   await sql("update tickets set updated_at = now() - interval '1 hour' where id = 1");
   await sql("insert into events (type, ref_id) values ('ticket.changed', '1'), ('ticket.changed', '2')");

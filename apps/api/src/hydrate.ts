@@ -110,13 +110,19 @@ async function selectTickets(where: SQL | undefined, limit = 200): Promise<Ticke
       a: authors,
       replyCount: sql<number>`(select count(*)::int from ticket_replies r where r.ticket_id = ${tickets.id})`,
       // A scam-labeled message from someone else, aimed at the asker (a reply to
-      // one of their ticket messages, or a mention), in the same channel.
+      // one of their ticket messages, or a mention), in the same channel, during
+      // this ticket's conversation: from when it opened until 2 hours after its
+      // last activity. Without the window, one scam reply would flag every
+      // ticket that person ever had in the channel (Discord replies count as
+      // mentions), including ones opened afterwards.
       scamTargeted: sql<boolean>`exists (
         select 1 from messages m join analyses ma on ma.message_id = m.id
         where 'scam_phishing' = any(ma.labels)
           and m.author_id <> ${tickets.authorId}
           and m.channel_id = ${tickets.channelId}
           and m.deleted_at is null
+          and m.created_at >= ${tickets.createdAt} - interval '1 minute'
+          and m.created_at <= ${tickets.updatedAt} + interval '2 hours'
           and (${tickets.authorId} = any(m.mentions)
                or m.reply_to_discord_id in (select q.discord_id from messages q where q.id = any(${tickets.messageIds}))))`,
     })

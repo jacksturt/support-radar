@@ -53,7 +53,7 @@ The verdict maps to the ticket's `answer_state` ([[apps/bot/src/answers.ts#const
 
 ### Scams aimed at the asker
 
-A scammer's reply ("DM me your token and I'll fix it") isn't classified as an answer, so it never gets a verdict. It's caught separately: when a ticket is loaded, [[apps/api/src/hydrate.ts#scamTargeted: sql<boolean>|scamTargeted]] is true if a message labeled Scammer, from someone else in the same channel, replies to one of the asker's messages or mentions them. Those tickets show "🚨 SCAM", get a banner in the drawer, and sort **above every priority**: someone being worked by a scammer is harm in progress, unlike bad advice.
+A scammer's reply ("DM me your token and I'll fix it") isn't classified as an answer, so it never gets a verdict. It's caught separately: when a ticket is loaded, [[apps/api/src/hydrate.ts#scamTargeted: sql<boolean>|scamTargeted]] is true if a message labeled Scammer, from someone else in the same channel, replies to one of the asker's messages or mentions them **during that ticket's conversation** (from when it opened until 2 hours after its last activity). The window matters: Discord replies count as mentions, so without it one scam reply would flag every ticket that person ever had in the channel, including ones opened later. Those tickets show "🚨 SCAM", get a banner in the drawer, and sort **above every priority**: someone being worked by a scammer is harm in progress, unlike bad advice.
 
 ## 4. The Unanswered heuristic
 
