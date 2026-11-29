@@ -20,7 +20,7 @@ api --> web: SSE frame — id: 281, event: message, data: MessageDTO
 note web: reducer upserts the card by id
 ```
 
-The other half is how a browser joins without missing anything: it fetches a snapshot from `GET /api/bootstrap` that includes the newest outbox id, opens the stream from that id, and on reconnect `EventSource` sends `Last-Event-ID` so the API replays the gap from the outbox (§4).
+The other half is how a browser joins without missing anything: it fetches a snapshot from `GET /api/snapshot` that includes the newest outbox id, opens the stream from that id, and on reconnect `EventSource` sends `Last-Event-ID` so the API replays the gap from the outbox (§4).
 
 ## 1. Writing: the outbox
 
@@ -52,7 +52,7 @@ A browser can't just open the stream: anything committed between "page loaded it
 
 ```sequence
 participants: web=Browser | api=API replica | pg=Postgres
-web -> api: GET /api/bootstrap
+web -> api: GET /api/snapshot
 api -> pg: SELECT newest events.id, channels, stats, active incidents
 api --> web: snapshot with lastEventId = 280
 web -> api: GET /api/stream?since=280
@@ -63,7 +63,7 @@ web -> api: EventSource reconnects with Last-Event-ID: 312
 api --> web: only what happened after 312
 ```
 
-[[apps/api/src/index.ts#app.get("/api/bootstrap"|GET /api/bootstrap]] returns `lastEventId` (the newest row in `events`) alongside the channels, header stats, active incidents and simulator scenarios. Everything the browser loads afterwards is at least that fresh, so starting the stream at that id can only re-send, never skip.
+[[apps/api/src/index.ts#app.get("/api/snapshot"|GET /api/snapshot]] returns `lastEventId` (the newest row in `events`) alongside the channels, header stats, active incidents and simulator scenarios. Everything the browser loads afterwards is at least that fresh, so starting the stream at that id can only re-send, never skip.
 
 [[apps/api/src/stream.ts#export async function subscribe|subscribe()]] then closes the window between "snapshot taken" and "stream open":
 
@@ -94,14 +94,14 @@ tx A:                         COMMIT   → NOTIFY 281
 
 A browser that received 282 and then dropped would reconnect with `Last-Event-ID: 282`, and a strict `WHERE id > 282` would never send 281. Two things close that gap:
 
-- **Replay overlaps** by [[apps/api/src/stream.ts#const REPLAY_OVERLAP = 100|REPLAY_OVERLAP = 100]] ids. Re-sent frames are harmless because the browser upserts every object by id. The same overlap covers first connect: `lastEventId` from `/api/bootstrap` may already be past an event whose transaction hadn't committed when the snapshot was read.
+- **Replay overlaps** by [[apps/api/src/stream.ts#const REPLAY_OVERLAP = 100|REPLAY_OVERLAP = 100]] ids. Re-sent frames are harmless because the browser upserts every object by id. The same overlap covers first connect: `lastEventId` from `/api/snapshot` may already be past an event whose transaction hadn't committed when the snapshot was read.
 - **Dedupe after replay uses a set of ids, not a high-water mark.** Comparing live events against "the newest id replayed" would drop a late-committing event with a lower id; `replayed` only skips rows the replay actually read.
 
 [[e2e/feed.spec.ts#SR-031 a reconnect still receives|SR-031]] reproduces this with two real transactions committing out of id order and a `Last-Event-ID` reconnect; it fails with the overlap set to 0.
 
 ## 5. The browser store
 
-[[apps/web/src/store.ts#export function useRadar|useRadar]] fetches `/api/bootstrap` first (for `lastEventId`), then tickets, risky authors, mod actions and the latest simulator run in parallel, then opens `EventSource(…/api/stream?since=<lastEventId>)` and dispatches each named event into a reducer. Messages are upserted by id and kept sorted by `createdAt` ([[apps/web/src/store.ts#function upsertMessage|upsertMessage]]), so a replayed or re-analyzed message replaces its card in place instead of duplicating it. Channel history loads lazily the first time a channel is opened.
+[[apps/web/src/store.ts#export function useRadar|useRadar]] fetches `/api/snapshot` first (for `lastEventId`), then tickets, risky authors, mod actions and the latest simulator run in parallel, then opens `EventSource(…/api/stream?since=<lastEventId>)` and dispatches each named event into a reducer. Messages are upserted by id and kept sorted by `createdAt` ([[apps/web/src/store.ts#function upsertMessage|upsertMessage]]), so a replayed or re-analyzed message replaces its card in place instead of duplicating it. Channel history loads lazily the first time a channel is opened.
 
 ## 6. Boot backfill
 

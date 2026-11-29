@@ -1,6 +1,6 @@
 import { serve } from "@hono/node-server";
 import { BudgetExceededError, db, emit, optionalEnv, pool, requireEnv, schema, SCENARIOS } from "@radar/shared";
-import type { BootstrapDTO } from "@radar/shared/dto";
+import type { SnapshotDTO } from "@radar/shared/dto";
 import { desc, eq, inArray, sql } from "drizzle-orm";
 import { Hono, type MiddlewareHandler } from "hono";
 import { bearerAuth } from "hono/bearer-auth";
@@ -49,9 +49,9 @@ app.get("/healthz", async (c) => {
 
 // ---------- read API (public) ----------
 
-app.get("/api/bootstrap", async (c) => {
+app.get("/api/snapshot", async (c) => {
   const [last] = await db.select({ id: events.id }).from(events).orderBy(desc(events.id)).limit(1);
-  const body: BootstrapDTO = {
+  const body: SnapshotDTO = {
     lastEventId: last?.id ?? 0,
     channels: await channelList(),
     stats: await stats(),

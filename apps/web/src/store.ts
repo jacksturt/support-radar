@@ -1,6 +1,6 @@
 import type {
   AuthorDTO,
-  BootstrapDTO,
+  SnapshotDTO,
   ChannelDTO,
   IncidentDTO,
   MessageDTO,
@@ -27,7 +27,7 @@ export type State = {
   modActions: Record<number, ModActionDTO>;
   sim: SimRunDTO | null;
   stats: StatsDTO | null;
-  scenarios: BootstrapDTO["scenarios"];
+  scenarios: SnapshotDTO["scenarios"];
   /** Bumped on events that can change the unanswered list. */
   version: number;
   /** Message ids that arrived live this session (for the flash animation). */
@@ -35,7 +35,7 @@ export type State = {
 };
 
 type Action =
-  | { type: "bootstrap"; data: BootstrapDTO; tickets: TicketDTO[]; authors: AuthorDTO[]; modActions: ModActionDTO[]; sim: SimRunDTO | null }
+  | { type: "snapshot"; data: SnapshotDTO; tickets: TicketDTO[]; authors: AuthorDTO[]; modActions: ModActionDTO[]; sim: SimRunDTO | null }
   | { type: "connected"; value: boolean }
   | { type: "channelMessages"; channelId: string; messages: MessageDTO[] }
   | { type: "message"; data: MessageDTO }
@@ -62,7 +62,7 @@ function upsertMessage(list: MessageDTO[] = [], msg: MessageDTO): MessageDTO[] {
 
 function reducer(s: State, a: Action): State {
   switch (a.type) {
-    case "bootstrap":
+    case "snapshot":
       return {
         ...s,
         ready: true,
@@ -141,7 +141,7 @@ export function useRadar() {
 
     (async () => {
       try {
-        const data = await api<BootstrapDTO>("/api/bootstrap");
+        const data = await api<SnapshotDTO>("/api/snapshot");
         const [tickets, authors, modActions, sim] = await Promise.all([
           api<TicketDTO[]>("/api/tickets?status=suggested,open,resolved,dismissed"),
           api<AuthorDTO[]>("/api/authors/risky"),
@@ -149,7 +149,7 @@ export function useRadar() {
           api<SimRunDTO | null>("/api/sim/latest"),
         ]);
         if (cancelled) return;
-        dispatch({ type: "bootstrap", data, tickets, authors, modActions, sim });
+        dispatch({ type: "snapshot", data, tickets, authors, modActions, sim });
 
         source = new EventSource(`${API_URL}/api/stream?since=${data.lastEventId}`);
         source.onopen = () => dispatch({ type: "connected", value: true });

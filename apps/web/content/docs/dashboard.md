@@ -12,10 +12,10 @@ order: 60
 
 | Slice | Filled by | Updated by |
 |---|---|---|
-| `channels` | `/api/bootstrap` | `channels` events |
+| `channels` | `/api/snapshot` | `channels` events |
 | `feeds[channelId]` | `/api/messages?channel=` on first open | `message` events (upsert by id, sorted by time, capped) |
-| `tickets`, `authors`, `incidents`, `modActions`, `sim` | bootstrap + parallel fetches | the matching events |
-| `stats` | bootstrap | polled every 10 s |
+| `tickets`, `authors`, `incidents`, `modActions`, `sim` | snapshot + parallel fetches | the matching events |
+| `stats` | snapshot | polled every 10 s |
 | `fresh` | – | ids of newly arrived messages, for the flash-in animation |
 | `version` | – | bumped on message and ticket events; the Unanswered tab refetches on change |
 

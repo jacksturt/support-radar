@@ -106,7 +106,7 @@ export type StatsDTO = {
 
 export type UnansweredDTO = { message: MessageDTO; waitingMinutes: number };
 
-export type BootstrapDTO = {
+export type SnapshotDTO = {
   lastEventId: number;
   channels: ChannelDTO[];
   stats: StatsDTO;
