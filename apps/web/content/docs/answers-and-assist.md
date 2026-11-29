@@ -6,7 +6,7 @@ order: 30
 
 ## Design summary
 
-Communities answer most questions before support sees them. That's good until someone confidently answers wrong: the asker thanks them, stops waiting, and commits their database password. Support Radar therefore **tickets every question**, **links community answers to those tickets**, has **Claude Sonnet grade each answer**, and moves a possibly-wrong verdict to the **top of its priority level**; a scam aimed at the asker goes above everything. When a support engineer then replies, **reply assist** gives them talking points and polishes *their own* draft; it never drafts the reply, and there is no send button.
+Communities answer most questions before support sees them. That's good until someone confidently answers wrong: the asker thanks them, stops waiting, and commits their database password. Support Radar therefore **tickets every question**, **links community answers to those tickets**, has **Claude Sonnet grade each answer**, and moves a possibly-wrong verdict to the **top of its priority level**; a scam aimed at the asker ranks as high priority. When a support engineer then replies, **reply assist** gives them talking points and polishes *their own* draft; it never drafts the reply, and there is no send button.
 
 ```sequence
 participants: an=Analyzer tx | db=Postgres | chk=Answer checker | s=Claude Sonnet | ui=Dashboard
@@ -46,14 +46,14 @@ The verdict maps to the ticket's `answer_state` ([[apps/bot/src/answers.ts#const
 
 | Surface | Effect |
 |---|---|
-| Ticket list | Moves to the top **of its priority level**, with "⚠ possibly wrong answer" ([[apps/web/src/components/Panels.tsx#// 1. Someone being worked by a scammer goes first|sort]]). A low how-to with a bad reply stays below urgent and high tickets: a wrong answer is worth correcting soon, not worth burying an outage for. |
+| Ticket list | Moves to the top **of its priority level**, with "⚠ possibly wrong answer" ([[apps/web/src/components/Panels.tsx#// 1. Priority first, so an urgent outage|sort]]). A low how-to with a bad reply stays below urgent and high tickets: a wrong answer is worth correcting soon, not worth burying an outage for. |
 | Unanswered tab | A separate amber section at the top |
 | Ticket drawer | Each community answer with its verdict chip and explanation |
 | Reply assist | One talking point must address the wrong answer, kindly |
 
 ### Scams aimed at the asker
 
-A scammer's reply ("DM me your token and I'll fix it") isn't classified as an answer, so it never gets a verdict. It's caught separately: when a ticket is loaded, [[apps/api/src/hydrate.ts#scamTargeted: sql<boolean>|scamTargeted]] is true if a message labeled Scammer, from someone else in the same channel, replies to one of the asker's messages or mentions them **during that ticket's conversation** (from when it opened until 2 hours after its last activity). The window matters: Discord replies count as mentions, so without it one scam reply would flag every ticket that person ever had in the channel, including ones opened later. Those tickets show "🚨 SCAM", get a banner in the drawer, and sort **above every priority**: someone being worked by a scammer is harm in progress, unlike bad advice.
+A scammer's reply ("DM me your token and I'll fix it") isn't classified as an answer, so it never gets a verdict. It's caught separately: when a ticket is loaded, [[apps/api/src/hydrate.ts#scamTargeted: sql<boolean>|scamTargeted]] is true if a message labeled Scammer, from someone else in the same channel, replies to one of the asker's messages or mentions them **during that ticket's conversation** (from when it opened until 2 hours after its last activity). The window matters: Discord replies count as mentions, so without it one scam reply would flag every ticket that person ever had in the channel, including ones opened later. Those tickets show "🚨 SCAM", get a banner in the drawer, and **rank as at least high priority (P1)**: someone being worked by a scammer is harm in progress, unlike bad advice, so a low how-to with a scam reply jumps to the top of the high group. It still sorts below urgent (P0) tickets: a production outage affects everyone at once.
 
 ## 4. The Unanswered heuristic
 

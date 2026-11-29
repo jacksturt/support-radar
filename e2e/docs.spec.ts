@@ -39,3 +39,26 @@ test("SR-028 the dashboard links to the docs and back", async ({ page }) => {
   await page.getByRole("link", { name: "← Dashboard" }).click();
   await expect(page.getByTitle("Live: streaming from Discord")).toBeVisible();
 });
+
+test("SR-067 the glossary filters as you type and every row links to code", async ({ page }) => {
+  await page.goto("/docs/glossary");
+  const rows = page.locator("article tbody tr");
+  await expect(rows.first()).toBeVisible();
+  const total = await rows.count();
+  expect(total).toBeGreaterThan(80);
+  expect(await page.locator("article tbody tr:not(:has([data-coderef]))").count(), "rows without a code link").toBe(0);
+
+  await page.keyboard.press("/");
+  await expect(page.getByLabel("Filter table")).toBeFocused();
+  await page.keyboard.type("replay overlap");
+  const visible = page.locator("article tbody tr:visible");
+  await expect(visible).toHaveCount(1);
+  await expect(visible.first()).toContainText("REPLAY_OVERLAP");
+  await expect(page.getByText("1 match")).toBeVisible();
+
+  // Matches file names inside code links too.
+  await page.getByLabel("Filter table").fill("linear.ts");
+  expect(await visible.count()).toBeGreaterThanOrEqual(6);
+  await page.getByLabel("Filter table").fill("");
+  await expect(rows.filter({ visible: true })).toHaveCount(total);
+});

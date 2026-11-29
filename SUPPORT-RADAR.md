@@ -103,7 +103,7 @@ flowchart LR
 | Linking | An "answer" message is linked to a ticket if it replies to the question, mentions the asker, or lands in the same channel within 15 minutes of an open question. |
 | Checking | Claude Sonnet, with a primer of Railway facts, gives one of four verdicts: ✅ correct, ◐ partial, ⚠️ looks wrong, ❔ can't verify. "Can't verify" is allowed so the model isn't pushed to guess. |
 | Effect | The ticket's `answer_state` follows the latest verdict. A wrong answer moves its ticket to the top of its own priority level, leads the Unanswered tab, and adds a gentle-correction bullet to reply assist. |
-| Scams | A scam-labeled message that replies to or mentions the asker marks the ticket 🚨 and sorts it above every priority: that's harm in progress, not just bad advice. |
+| Scams | A scam-labeled message that replies to or mentions the asker during the ticket's conversation marks the ticket 🚨 and ranks it as at least high priority: harm in progress, but still below an urgent outage. |
 | Code | `apps/bot/src/answers.ts` |
 
 ### Unanswered queue
@@ -165,7 +165,7 @@ People who asked for help and have had no reply, mention or answer, oldest first
 
 ### Persona simulator
 
-Seven persona bots (Dana the frustrated founder, Sam the newcomer, Priya the power user, Alex the feature fan, a fake "Railway Support" scammer, Moonbag the spammer, and the troll xX_grief_Xx) play **Outage morning**, **Normal day** and **Raid** scenarios from the Admin drawer. Haiku writes lines in character from the live history; every step has a scripted fallback. The scammer's lines and the wrong-answer step are fully scripted, because Claude (rightly) won't write them, and refusal-shaped text is treated as a refusal.
+Seven persona bots (fred-a-frustrated-founder, newton-a-newcomer, powder-a-poweruser, fiona-a-feature-fan, scallywag-a-scammer posing as "Railway Support", sparticus-a-spammer and trinny-a-troll) play **Outage morning**, **Normal day** and **Raid** scenarios from the Admin drawer. Haiku writes lines in character from the live history; every step has a scripted fallback. The scammer's lines and the wrong-answer step are fully scripted, because Claude (rightly) won't write them, and refusal-shaped text is treated as a refusal.
 
 ## Data model
 
@@ -224,14 +224,14 @@ Infrastructure as Code in `.railway/railway.ts` (`npx railway config plan` / `ap
 | D13 | Talk to an Engineer | Private user thread + staff thread | DMs, a public thread | Account details stay private; staff context lives in one place | Engineers need to reply from the staff thread (relay) |
 | D14 | E2E tests | Real browser + API + Postgres; tests write rows and events directly | Mocked API, a Discord sandbox | Exercises the real NOTIFY → SSE path with no Discord or Claude cost | – |
 | D15 | Linear integration | Automatic issues for urgent and high tickets, status synced both ways | A button; every ticket | Every question is a ticket, so creating issues for all of them would flood Linear | Volume or the team's workflow changes |
-| D17 | Queue order | 🚨 scam aimed at the asker → priority → 🛠 engineer requested → wrong answer → recency | Wrong answers above every priority | A low how-to with a bad reply shouldn't bury a production outage or a billing problem. A scam targeting someone is different: harm in progress, so it outranks everything | Real queue data shows wrong answers waiting too long at low priority |
+| D17 | Queue order | Priority first, with a scam aimed at the asker counting as at least high (P1); within a priority 🚨 scam → 🛠 engineer → wrong answer → recency | Wrong answers or scams above every priority | A low how-to with a bad reply shouldn't bury a production outage or a billing problem. A scam targeting one person is urgent for them, so it's raised to high, but an urgent outage (P0) affects everyone and still comes first | Real queue data shows wrong answers waiting too long at low priority |
 | D16 | Linear exactly-once | Conditional-UPDATE claims in Postgres + a last-known-state column | A leader replica; a queue | Reuses the database already there; no new process; also stops webhook loops | – |
 
 ## Quality
 
 | Check | Result |
 |---|---|
-| Classifier eval (`npm run eval`, 41 fixtures + 8 Q/A pairs, ~$0.03) | Label F1 87–95%, intent 98–100%, tickets 98–100%, wrong answers caught 4/4, right answers passed 4/4. One known flake: a threat once labeled Mean instead of Violent. |
+| Classifier eval (`npm run eval`, 41 fixtures + 9 Q/A pairs, ~$0.03) | Label F1 87–95%, intent 98–100%, tickets 98–100%, wrong answers caught 4/4, right answers passed 4/4. One known flake: a threat once labeled Mean instead of Violent. |
 | E2E (`npm run test:e2e`, Playwright) | 31 specs covering desktop and mobile: feed, live streaming, triage, admin actions, phone layout, the Linear webhook, the docs, the QA checklist. ~2.5 min. See [e2e/README.md](e2e/README.md). |
 | Linear live check | Against the real team: issue created once, priority Urgent, labels, follow-up comment, Resolve → Done; test issue deleted afterwards. |
 | QA checklist | `/dev/checklist`: every check with steps, pass / fail / weird marks, phase (dashboard or live) and e2e status per item; `e2e/checklist.spec.ts` keeps the e2e status honest. |
@@ -266,7 +266,7 @@ In the spirit of Railway's weekly changelog.
 
 **AI triage.** Haiku classifies intent, sentiment and eight bad-actor labels after a regex pre-filter. Each author has a decaying risk score, follow-ups merge into existing tickets, and 3 deploy reports in 10 minutes raise an incident banner.
 
-**Every question gets a ticket, and community answers get checked.** Sonnet grades each community answer. A confidently wrong answer moves the ticket to the top of its priority and adds a gentle correction to reply assist; a scam aimed at the asker puts it above everything.
+**Every question gets a ticket, and community answers get checked.** Sonnet grades each community answer. A confidently wrong answer moves the ticket to the top of its priority and adds a gentle correction to reply assist; a scam aimed at the asker raises it to high priority.
 
 **Reply assist, not auto-reply.** Talking points and a "freshen up" pass on your own draft. Copy-only by design.
 

@@ -70,13 +70,6 @@ The important property is in the middle: **the AI never sits in front of the fee
 
 ## Running locally
 
-| Task | Command |
-|---|---|
-| Postgres (embedded, no Docker) | `npm run db` (port 5433, data in `.pgdata/`) |
-| Schema | `npm run migrate` |
-| Demo data without Discord | `npm run seed` |
-| Everything | `npm run dev` (api :8787, web :5173, bot, simulator) |
-| Dashboard only | `npm run dev -w @radar/api` and `npm run dev -w @radar/web` |
-| Tests | `npm run test:e2e` (Playwright), `npm run eval` (classifier, ~$0.03) |
+[Getting started](/docs/getting-started) has the two-minute dashboard-only setup, the full setup with Discord and Claude, and every environment variable with where to get it.
 
 [Contributing](/docs/contributing) covers the full edit → verify loop, including how to write these docs.

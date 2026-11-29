@@ -2,7 +2,7 @@
 // and live code-ref chips.
 import hljs from "highlight.js/lib/common";
 import type { CodeRef as Ref } from "virtual:docs";
-import type { ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { CodeRef } from "./CodeRef";
@@ -25,7 +25,67 @@ function textOf(node: ReactNode): string {
   return "";
 }
 
-export function DocMarkdown({ markdown, refs, onNavigate }: { markdown: string; refs: Ref[]; onNavigate: (href: string) => void }) {
+/**
+ * A table with a filter box (pages with `searchable: true`). Filtering hides
+ * non-matching rows by their text, so code-ref labels and paths match too.
+ * Press "/" anywhere on the page to jump to the box.
+ */
+function SearchableTable({ children }: { children: ReactNode }) {
+  const [q, setQ] = useState("");
+  const [shown, setShown] = useState<number | null>(null);
+  const tableRef = useRef<HTMLTableElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    const rows = [...(tableRef.current?.querySelectorAll("tbody tr") ?? [])] as HTMLElement[];
+    const terms = q.toLowerCase().split(/\s+/).filter(Boolean);
+    let n = 0;
+    for (const r of rows) {
+      const text = (r.textContent ?? "").toLowerCase() + " " + [...r.querySelectorAll("a")].map((a) => a.title.toLowerCase()).join(" ");
+      const hit = terms.every((t) => text.includes(t));
+      r.style.display = hit ? "" : "none";
+      if (hit) n++;
+    }
+    setShown(terms.length ? n : null);
+  }, [q]);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "/" && document.activeElement?.tagName !== "INPUT") {
+        e.preventDefault();
+        inputRef.current?.focus();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+  return (
+    <div className="not-prose my-5">
+      <div className="sticky top-14 z-10 flex items-center gap-2 bg-ink-950 py-2">
+        <input
+          ref={inputRef}
+          type="search"
+          value={q}
+          onChange={(e) => setQ(e.target.value)}
+          placeholder="Filter — e.g. replay, scam, linear webhook, risk   ( / to focus )"
+          aria-label="Filter table"
+          className="w-full rounded-md bg-ink-850 px-3 py-2 text-sm ring-1 ring-ink-700 placeholder:text-ink-500 focus:outline-none focus:ring-brand/60"
+        />
+        {shown !== null && <span className="shrink-0 text-xs text-ink-500">{shown} match{shown === 1 ? "" : "es"}</span>}
+      </div>
+      <div className="overflow-x-auto rounded-lg ring-1 ring-ink-800">
+        <table ref={tableRef} className={TABLE_CLASS}>
+          {children}
+        </table>
+      </div>
+    </div>
+  );
+}
+
+// Code-ref chips stay on one line inside tables (wide tables scroll sideways)
+// instead of wrapping a character at a time in a narrow column.
+const TABLE_CLASS =
+  "w-full border-collapse text-sm [&_[data-coderef]]:whitespace-nowrap [&_[data-coderef]]:break-normal [&_td]:border-t [&_td]:border-ink-800 [&_td]:px-3 [&_td]:py-2 [&_td]:align-top [&_th]:bg-ink-850 [&_th]:px-3 [&_th]:py-2 [&_th]:text-left [&_th]:font-semibold [&_code]:rounded [&_code]:bg-ink-850 [&_code]:px-1 [&_code]:text-[0.9em]";
+
+export function DocMarkdown({ markdown, refs, onNavigate, searchable = false }: { markdown: string; refs: Ref[]; onNavigate: (href: string) => void; searchable?: boolean }) {
   return (
     <ReactMarkdown
       remarkPlugins={[remarkGfm]}
@@ -88,13 +148,14 @@ export function DocMarkdown({ markdown, refs, onNavigate }: { markdown: string; 
             </pre>
           );
         },
-        table: ({ children }) => (
-          <div className="not-prose my-5 overflow-x-auto rounded-lg ring-1 ring-ink-800">
-            <table className="w-full border-collapse text-sm [&_td]:border-t [&_td]:border-ink-800 [&_td]:px-3 [&_td]:py-2 [&_td]:align-top [&_th]:bg-ink-850 [&_th]:px-3 [&_th]:py-2 [&_th]:text-left [&_th]:font-semibold [&_code]:rounded [&_code]:bg-ink-850 [&_code]:px-1 [&_code]:text-[0.9em]">
-              {children}
-            </table>
-          </div>
-        ),
+        table: ({ children }) =>
+          searchable ? (
+            <SearchableTable>{children}</SearchableTable>
+          ) : (
+            <div className="not-prose my-5 overflow-x-auto rounded-lg ring-1 ring-ink-800">
+              <table className={TABLE_CLASS}>{children}</table>
+            </div>
+          ),
         blockquote: ({ children }) => (
           <blockquote className="not-prose my-5 rounded-lg border-l-4 border-brand bg-brand/5 px-4 py-3 text-[0.95em] text-ink-300 [&_p]:my-1 [&_strong]:text-ink-100">
             {children}

@@ -5,6 +5,8 @@ import { Avatar, Button, cx, Empty, LabelChip, PriorityBadge, timeAgo, useTick }
 import { ReplyAssist } from "./ReplyAssist";
 
 const PRIORITY_ORDER: Record<string, number> = { urgent: 0, high: 1, medium: 2, low: 3 };
+/** Sort rank: the ticket's priority, raised to at least high when a scam is aimed at the asker. */
+const rank = (t: TicketDTO) => Math.min(PRIORITY_ORDER[t.priority] ?? 9, t.scamTargeted ? PRIORITY_ORDER.high! : 9);
 
 /** How the community has responded to a ticket. A wrong answer is worse than none. */
 const ANSWER_STATE: Record<string, { label: string; className: string; title: string }> = {
@@ -37,15 +39,16 @@ export function TicketList({ tickets, onOpen }: { tickets: TicketDTO[]; onOpen: 
   const [showClosed, setShowClosed] = useState(false);
   const visible = tickets
     .filter((t) => (showClosed ? t.status === "resolved" || t.status === "dismissed" : t.status === "suggested" || t.status === "open"))
-    // 1. Someone being worked by a scammer goes first: that's harm in progress.
-    // 2. Then priority, so an outage or billing problem is never buried.
-    // 3. Within a priority, someone who asked for an engineer goes first,
-    //    then a wrong community answer (that person has probably stopped
-    //    waiting for help).
+    // 1. Priority first, so an urgent outage (P0) is never buried. A ticket
+    //    where a scammer is working the asker counts as at least high (P1):
+    //    harm in progress, but not above a production outage.
+    // 2. Within a priority: scam, then asked for an engineer, then a wrong
+    //    community answer (that person has probably stopped waiting for
+    //    help), then most recently updated.
     .sort(
       (a, b) =>
+        rank(a) - rank(b) ||
         Number(b.scamTargeted) - Number(a.scamTargeted) ||
-        (PRIORITY_ORDER[a.priority] ?? 9) - (PRIORITY_ORDER[b.priority] ?? 9) ||
         Number(!!b.engineer) - Number(!!a.engineer) ||
         Number(b.answerState === "wrong_answer") - Number(a.answerState === "wrong_answer") ||
         b.updatedAt.localeCompare(a.updatedAt),

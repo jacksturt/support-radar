@@ -29,7 +29,7 @@ Components derive what they need with `useMemo` in [[apps/web/src/App.tsx#export
 | Incident banner | [[apps/web/src/App.tsx#function IncidentBanner|IncidentBanner]] | One row per active incident; "Mark resolved" (admin) |
 | Channels | `channelList()` in App | Grouped by Discord category; purple dot for unread |
 | Feed | [[apps/web/src/components/Feed.tsx#export function Feed|Feed]] | Sentiment bar, reply context, intent tag, label chips with confidence, ticket link; auto-scroll that pauses when you scroll up |
-| Triage | Ticket order: 🚨 scam aimed at the asker, then priority, then 🛠 engineer requested, then wrong answer, then recency. [[apps/web/src/components/Panels.tsx#export function TicketList|TicketList]], [[apps/web/src/components/Panels.tsx#export function BadActors|BadActors]], [[apps/web/src/components/Panels.tsx#export function Unanswered|Unanswered]], [[apps/web/src/components/Panels.tsx#export function AuditLog|AuditLog]] | Tabs with counts |
+| Triage | Ticket order: priority first (a scam aimed at the asker counts as at least high, never above urgent); within a priority 🚨 scam, then 🛠 engineer requested, then wrong answer, then recency. [[apps/web/src/components/Panels.tsx#export function TicketList|TicketList]], [[apps/web/src/components/Panels.tsx#export function BadActors|BadActors]], [[apps/web/src/components/Panels.tsx#export function Unanswered|Unanswered]], [[apps/web/src/components/Panels.tsx#export function AuditLog|AuditLog]] | Tabs with counts |
 | Ticket drawer | [[apps/web/src/components/Panels.tsx#export function TicketDrawer|TicketDrawer]] | Summary, actions, source messages, checked answers, Linear link, reply assist |
 
 ## 3. Phone layout

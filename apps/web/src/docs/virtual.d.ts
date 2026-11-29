@@ -6,6 +6,7 @@ declare module "virtual:docs" {
     summary: string;
     order: number;
     minutes: number;
+    searchable: boolean;
     markdown: string;
     refs: CodeRef[];
     headings: { depth: 2 | 3; text: string; id: string }[];

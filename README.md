@@ -20,7 +20,7 @@ Built for the Railway Senior Support Engineer take-home. The core brief is a bot
 | **Suggested tickets** | Created for people who need Railway's help, with a title, category, priority and summary. Follow-ups from the same person on the same topic merge into the same ticket. |
 | **Incident detection** | If 3 different people open tickets about the same kind of problem within 10 minutes, a "Possible incident: deploy" banner appears. Deploy, build and networking reports count together, because one outage gets described all three ways. |
 | **Unanswered queue** | People who asked for help and haven't had a reply, mention or answer, ordered by how long they've waited. This works as a live first-response-time view. |
-| **Community answer checking** | Every question gets a ticket, even basic how-tos (as low priority), so support can see what the community is handling. When someone answers, the answer is linked to the ticket and Claude Sonnet checks it: ✅ looks correct, ◐ partly right, ⚠️ looks wrong, or ❔ can't verify. A possibly wrong answer moves its ticket to the top of its priority level (never above a more urgent one), because a confident wrong answer is worse than no answer: the asker stops waiting for help. Tickets where someone posted a scam aimed at the asker are marked 🚨 and go above everything. |
+| **Community answer checking** | Every question gets a ticket, even basic how-tos (as low priority), so support can see what the community is handling. When someone answers, the answer is linked to the ticket and Claude Sonnet checks it: ✅ looks correct, ◐ partly right, ⚠️ looks wrong, or ❔ can't verify. A possibly wrong answer moves its ticket to the top of its priority level (never above a more urgent one), because a confident wrong answer is worse than no answer: the asker stops waiting for help. Tickets where someone posted a scam aimed at the asker are marked 🚨 and rank as at least high priority (still below urgent outages). |
 | **Moderator actions** | **Open ticket thread** makes the bot open a Discord thread on the original message, tag the user and post the summary. **Timeout 10m** times out a member. Every action is recorded in an audit log. |
 | **Talk to an Engineer** | `/engineer` in Discord (MVP of [Railway's feature](https://railway.com/changelog/2023-06-09-talk-to-an-engineer-upgrades)): the member picks a category and urgency and fills in a short form. The bot opens a private thread with them and posts the request, with their recent tickets, as a thread in the staff-only #talk-to-engineer channel. That channel is created on first boot and kept out of the feed. The request also becomes a ticket marked 🛠 on the dashboard (merged into the member's open ticket in the same category, if any), and urgent/high ones go to Linear. Set `ENGINEER_ROLE_ID` to give a role access and ping it. |
 | **Linear sync** | Urgent and high tickets automatically become Linear issues, with priority, a category label, the original Discord messages and links back. Merged follow-ups are added as comments. Resolving or dismissing a ticket moves the issue to Done or Canceled, and a signed webhook carries changes made in Linear back to the dashboard. Each step is claimed atomically in Postgres, so several API replicas never create duplicate issues. |
@@ -89,7 +89,7 @@ Communities answer most questions before support sees them, and that's great unt
 1. **Every question becomes a ticket**, including how-tos, so the queue shows what's being asked even when the community handles it.
 2. **Answers are linked to tickets** when a message classified as an answer replies to the question, mentions the asker, or lands in the same channel within 15 minutes of an open question.
 3. **Claude Sonnet checks each linked answer** against the question, with a short primer of Railway facts in the prompt. It gives one of four verdicts with a one-line reason. "Can't verify" is an allowed answer, so the model isn't pushed to guess.
-4. **The ticket's answer state follows the latest checked answer**: answered, answered but unverified, or possibly wrong. Possibly wrong tickets sort above everything else, sit at the top of the Unanswered tab, and get their own bullet in the reply-assist talking points ("Alex said to commit the public URL; correct it kindly"). The point is to correct the advice without embarrassing the person who was trying to help.
+4. **The ticket's answer state follows the latest checked answer**: answered, answered but unverified, or possibly wrong. Possibly wrong tickets move to the top of their priority level, sit at the top of the Unanswered tab, and get their own bullet in the reply-assist talking points ("Alex said to commit the public URL; correct it kindly"). The point is to correct the advice without embarrassing the person who was trying to help.
 
 ### Why reply assist and not auto-replies
 
@@ -112,7 +112,7 @@ Seven persona bots (`packages/shared/src/personas.ts`) act out three scenarios, 
 
 - **Outage morning:** three people report deploy 502s within minutes, the founder escalates, a scammer offers a paid "fix", the troll mocks them and the power user helps. Expect urgent and high tickets, merged follow-ups, and the incident banner.
 - **Normal day:** a newcomer's database question gets a correct answer. Their follow-up then gets a friendly, confident and **wrong** one (commit the public database URL, private networking doesn't work for databases), and the newcomer thanks them. Expect ✅ then ⚠️ on the same ticket, and the ticket jumping to the top of the queue.
-- **Raid:** a newcomer asks for help, a fake "Railway Support" account offers to help via DM, a spammer floods #general, and the power user warns everyone.
+- **Raid:** a newcomer asks for help, scallywag-a-scammer, posing as "Railway Support", offers to help via DM, a spammer floods #general, and the power user warns everyone.
 
 Claude Haiku writes each line in character from the live channel history, so runs differ. Every step has a scripted fallback line, so a demo works with no API key or after the budget runs out. The scammer is fully hand-written: asked to play a fake staff member collecting API tokens, Claude declined, and at first it put the refusal in the message text instead of a refusal stop reason, so the simulator posted "I can't write the DM asking for API tokens…" into #help. The simulator now treats refusal-shaped text as a refusal for every persona. Claude won't write real hate speech or extremist content, and I wouldn't want it to. Those labels are covered by mild hand-written eval fixtures and can be tested live by typing in the server yourself.
 
@@ -130,7 +130,7 @@ npm run dev                  # api :8787, web :5173, bot, simulator
 
 **No Discord yet?** Run `npm run seed` and then `npm run dev -w @radar/api` with `npm run dev -w @radar/web`. The dashboard fills with a realistic slice of traffic: an outage, a scam, a troll, a spammer and a billing problem.
 
-**Eval:** `npm run eval` runs 41 labeled classifier fixtures and 8 question/answer pairs for the answer checker. The checker has to catch every wrong answer, including unsafe ones that would technically work, like committing a database password. The classifier fixtures, including angry-but-legitimate customers, swearing at the product, sarcasm, prompt injection and false-positive traps. It prints per-label precision and recall plus intent and ticket accuracy. It needs only `ANTHROPIC_API_KEY` (no database) and costs about 1¢.
+**Eval:** `npm run eval` runs 41 labeled classifier fixtures and 9 question/answer pairs for the answer checker. The checker has to catch every wrong answer, including unsafe ones that would technically work, like committing a database password. The classifier fixtures, including angry-but-legitimate customers, swearing at the product, sarcasm, prompt injection and false-positive traps. It prints per-label precision and recall plus intent and ticket accuracy. It needs only `ANTHROPIC_API_KEY` (no database) and costs about 1¢.
 
 | Prompt version | Label F1 | Intent | Tickets | Misses |
 |---|---|---|---|---|
@@ -178,12 +178,10 @@ At [discord.com/developers/applications](https://discord.com/developers/applicat
 Open this URL with your Application ID in it, pick your server and authorize:
 
 ```
-https://discord.com/oauth2/authorize?client_id=<APPLICATION_ID>&scope=bot&permissions=1408749341712
+https://discord.com/oauth2/authorize?client_id=<APPLICATION_ID>&scope=bot+applications.commands&permissions=1494917139472
 ```
 
-https://discord.com/oauth2/authorize?client_id=1574953507465863228&scope=bot&permissions=1408749341712
-
-That number covers View Channels, Send Messages, Read Message History, Manage Channels, Create Public Threads, Send Messages in Threads and Timeout Members.
+That number covers View Channels, Send Messages, Read Message History, Embed Links, Manage Channels, Manage Roles, Create Public Threads, Create Private Threads, Send Messages in Threads, Manage Threads and Timeout Members (`/engineer` needs the private-thread, embed and role permissions). `applications.commands` registers `/engineer`. Full walkthrough: [/docs/getting-started](https://web-production-53dfcafc.up.railway.app/docs/getting-started).
 
 Your `.env` now needs:
 
@@ -206,18 +204,18 @@ Repeat step 3 once per persona, using the name below so they're easy to tell apa
 
 | Key in `PERSONA_TOKENS` | Suggested application name | Plays |
 |---|---|---|
-| `founder` | Dana | Frustrated founder whose prod deploy is 502ing |
-| `newcomer` | Sam | Confused first-time user asking beginner questions |
-| `poweruser` | Priya | Helpful power user who answers questions |
-| `featurefan` | Alex | Happy customer suggesting features |
-| `scammer` | Railway Support | Fake staff asking for tokens (scam test) |
-| `spammer` | Moonbag | Crypto spam (spam test) |
-| `troll` | xX_grief_Xx | Rude troll (toxicity test) |
+| `founder` | fred-a-frustrated-founder | Frustrated founder whose prod deploy is 502ing |
+| `newcomer` | newton-a-newcomer | Confused first-time user asking beginner questions |
+| `poweruser` | powder-a-poweruser | Helpful power user who answers questions |
+| `featurefan` | fiona-a-feature-fan | Happy customer suggesting features |
+| `scammer` | scallywag-a-scammer | Fake staff asking for tokens (scam test) |
+| `spammer` | sparticus-a-spammer | Crypto spam (spam test) |
+| `troll` | trinny-a-troll | Rude troll (toxicity test) |
 
 Invite each one with its own Application ID and the smaller permission set (View Channels, Send Messages, Read Message History):
 
 ```
-https://discord.com/oauth2/authorize?client_id=<PERSONA_APPLICATION_ID>&scope=bot&permissions=68624
+https://discord.com/oauth2/authorize?client_id=<PERSONA_APPLICATION_ID>&scope=bot&permissions=68608
 ```
 
 Then put the tokens in `.env` as one line of JSON. Leave any persona you skip as `""`; scenario steps for a missing persona are skipped.

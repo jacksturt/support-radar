@@ -2,14 +2,16 @@
 import { sql } from "./db.js";
 import { expect, openDashboard, panel, test } from "./helpers.js";
 
-test("SR-007 tickets: scam-targeted first, then priority; a wrong answer leads only within its priority", async ({ page }) => {
+test("SR-007 tickets: urgent first, a scam aimed at the asker counts as high, a wrong answer leads only within its priority", async ({ page }) => {
   await openDashboard(page);
   const rows = panel(page).getByRole("button").filter({ hasText: /#\d+/ });
   await expect(rows).toHaveCount(5);
-  // Seed: the fake "Railway Support" replied to Sam's question with a scam, so #1 (low) goes first anyway.
-  await expect(rows.nth(0)).toContainText("Connecting app to Postgres");
-  await expect(rows.nth(0)).toContainText("🚨 SCAM");
-  await expect(rows.nth(1)).toContainText("Production 502s after deploy");
+  // Seed: the fake "Railway Support" replied to Sam's question (#1, low) with a scam, which
+  // raises #1 to the high level: below the urgent outage, above the other high tickets.
+  await expect(rows.nth(0)).toContainText("Production 502s after deploy");
+  await expect(rows.nth(0)).toContainText("URGENT", { ignoreCase: true });
+  await expect(rows.nth(1)).toContainText("Connecting app to Postgres");
+  await expect(rows.nth(1)).toContainText("🚨 SCAM");
 
   // A scam from outside this ticket's conversation (here, a day before it opened) doesn't count.
   // Then #1 is just a low ticket with a wrong answer: below urgent, high and medium,

@@ -187,7 +187,7 @@ function Page({ slug, navigate }: { slug: string; navigate: (to: string) => void
         <div className="prose prose-invert max-w-none prose-headings:tracking-tight prose-h1:text-3xl prose-h2:mt-12 prose-h2:border-b prose-h2:border-ink-800 prose-h2:pb-2 prose-a:text-brand prose-code:rounded prose-code:bg-ink-850 prose-code:px-1 prose-code:py-0.5 prose-code:font-normal prose-code:before:content-none prose-code:after:content-none">
           <h1>{doc.title}</h1>
           <p className="lead">{doc.summary}</p>
-          <DocMarkdown markdown={doc.markdown} refs={doc.refs} onNavigate={navigate} />
+          <DocMarkdown markdown={doc.markdown} refs={doc.refs} onNavigate={navigate} searchable={doc.searchable} />
         </div>
 
         <div className="mt-12 flex justify-between gap-4 border-t border-ink-800 pt-6 text-sm">

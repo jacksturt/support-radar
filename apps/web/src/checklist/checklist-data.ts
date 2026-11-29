@@ -144,11 +144,11 @@ export const CHECKLIST: ChecklistSection[] = [
     items: [
       {
         id: "SR-007",
-        label: "Tickets list: scam-targeted first, then urgent → low; a wrong answer leads only within its priority",
+        label: "Tickets list: urgent first; a scam aimed at the asker counts as high; a wrong answer leads only within its priority",
         phase: "dashboard",
         e2e: "covered",
         e2eNote: "e2e/triage.spec.ts",
-        steps: [OPEN, SEED, 'In the right column, make sure the "Tickets" tab and "Active" filter are selected.', 'Confirm any ticket marked "🚨 SCAM" is at the top (someone posted a scam aimed at that person), then URGENT, HIGH, MEDIUM, LOW badges in that order.', 'Within one priority, confirm a ticket marked "⚠ possibly wrong answer" sits above the others, but never above a higher priority (a low how-to with a bad answer stays below an urgent outage).'],
+        steps: [OPEN, SEED, 'In the right column, make sure the "Tickets" tab and "Active" filter are selected.', 'Confirm URGENT tickets are at the top, then HIGH, MEDIUM, LOW.', 'Confirm a ticket marked "🚨 SCAM" (someone posted a scam aimed at that person) sits at the top of the HIGH group even if its own badge is lower, but below any URGENT ticket.', 'Within one priority, confirm 🚨 SCAM comes first, then "🛠 ENGINEER", then "⚠ possibly wrong answer", and that none of them jumps above a higher priority.'],
       },
       {
         id: "SR-008",
@@ -390,6 +390,14 @@ export const CHECKLIST: ChecklistSection[] = [
         steps: ['Open /docs (📖 in the dashboard header). Confirm the intro says "All N code references were resolved against <commit>".', "Open each doc. Confirm no red ⚠ chips or red banner, and that chips open GitHub at that line."],
       },
       {
+        id: "SR-067",
+        label: "Glossary: one searchable table from feature to code",
+        phase: "dashboard",
+        e2e: "covered",
+        e2eNote: "e2e/docs.spec.ts",
+        steps: ['Open /docs/glossary. Press "/" and type a feature, e.g. "replay" or "scam".', "Confirm only matching rows remain with a match count, that file names (e.g. linear.ts) match too, and that each row's code link opens the exact line."],
+      },
+      {
         id: "SR-028",
         label: "Dashboard ↔ docs navigation",
         phase: "dashboard",
@@ -511,7 +519,7 @@ export const CHECKLIST: ChecklistSection[] = [
         id: "SR-051",
         label: "Raid: scammer, spammer and troll get labeled and flagged",
         phase: "live",
-        steps: [UNLOCK, 'Run "▶ Raid".', 'Confirm Scammer / Spammer / Mean chips on their messages and "Railway Support" FLAGGED in Bad actors.'],
+        steps: [UNLOCK, 'Run "▶ Raid".', 'Confirm Scammer / Spammer / Mean chips on their messages and scallywag-a-scammer FLAGGED in Bad actors.'],
       },
       {
         id: "SR-052",

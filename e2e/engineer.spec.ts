@@ -47,11 +47,13 @@ test("SR-066 a /engineer request shows as a 🛠 ticket, merges into an open one
 
   const rows = panel(page).getByRole("button").filter({ hasText: /#\d+/ });
   await expect(rows).toHaveCount(6);
-  // #1 (scam-targeted) first, then urgent #3 (now 🛠, priority kept at urgent), then the new
-  // high 🛠 ticket ahead of the other two high tickets.
-  await expect(rows.nth(1)).toContainText("Production 502s after deploy");
-  await expect(rows.nth(1)).toContainText("🛠 ENGINEER");
-  await expect(rows.nth(1)).toContainText("URGENT", { ignoreCase: true });
+  // Urgent #3 first (now 🛠, priority kept at urgent). At the high level: #1 (a scam aimed at
+  // the asker counts as high, and scam beats engineer within a level), then the new 🛠 ticket,
+  // then the other two high tickets.
+  await expect(rows.nth(0)).toContainText("Production 502s after deploy");
+  await expect(rows.nth(0)).toContainText("🛠 ENGINEER");
+  await expect(rows.nth(0)).toContainText("URGENT", { ignoreCase: true });
+  await expect(rows.nth(1)).toContainText("🚨 SCAM");
   await expect(rows.nth(2)).toContainText("Postgres connections dropping every hour");
   await expect(rows.nth(2)).toContainText("🛠 ENGINEER");
 

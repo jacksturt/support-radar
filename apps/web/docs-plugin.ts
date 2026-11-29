@@ -37,6 +37,8 @@ export type DocPage = {
   summary: string;
   order: number;
   minutes: number;
+  /** Frontmatter `searchable: true`: the page's tables get a filter box. */
+  searchable: boolean;
   markdown: string; // refs rewritten to [label](coderef:N)
   refs: CodeRef[];
   headings: { depth: 2 | 3; text: string; id: string }[];
@@ -150,6 +152,7 @@ function buildDocs(watched: Set<string>): { docs: DocPage[]; unresolved: string[
             title: data.title ?? slug,
             summary: data.summary ?? "",
             order: Number(data.order ?? 99),
+            searchable: data.searchable === "true",
             minutes: Math.max(1, Math.round(words / 230)),
             markdown,
             refs,
