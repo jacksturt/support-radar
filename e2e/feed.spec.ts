@@ -1,5 +1,7 @@
-// SR-001 – SR-006: loading, channels and the live feed. See TESTING.md.
-import { postMessage } from "./db.js";
+// SR-001 – SR-006, SR-031: loading, channels, the live feed and reconnect replay.
+import pg from "pg";
+import { API_URL } from "./constants.js";
+import { E2E_DB, postMessage } from "./db.js";
 import { expect, openDashboard, test } from "./helpers.js";
 
 test("SR-001 dashboard loads and the live stream connects", async ({ page }) => {
@@ -50,4 +52,48 @@ test("SR-006 a new message streams in live without a reload", async ({ page }) =
   const text = `live e2e message ${Date.now()}`;
   await postMessage({ channel: "demo-help", author: "demo-priya", content: text, intent: "chitchat" });
   await expect(page.getByText(text)).toBeVisible();
+});
+
+/** Read an SSE stream for `ms` and return the ids of the frames received. */
+async function sseIds(url: string, headers: Record<string, string>, ms: number): Promise<number[]> {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), ms);
+  const ids: number[] = [];
+  try {
+    const res = await fetch(url, { headers, signal: ctrl.signal });
+    const reader = res.body!.getReader();
+    const decoder = new TextDecoder();
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      for (const m of decoder.decode(value).matchAll(/^id: (\d+)$/gm)) ids.push(Number(m[1]));
+    }
+  } catch (err) {
+    if ((err as Error).name !== "AbortError") throw err;
+  } finally {
+    clearTimeout(timer);
+  }
+  return ids;
+}
+
+test("SR-031 a reconnect still receives an event that committed after a newer one", async () => {
+  // Two concurrent transactions: A takes the lower id but commits second.
+  const a = new pg.Client({ connectionString: E2E_DB });
+  const b = new pg.Client({ connectionString: E2E_DB });
+  await a.connect();
+  await b.connect();
+  try {
+    await a.query("begin");
+    const aId = Number((await a.query("insert into events (type, ref_id) values ('ticket.changed', '1') returning id")).rows[0].id);
+    const bId = Number((await b.query("insert into events (type, ref_id) values ('ticket.changed', '2') returning id")).rows[0].id);
+    await a.query("commit");
+    expect(bId).toBeGreaterThan(aId);
+
+    // A browser that had already received B (the newest id) drops and reconnects.
+    const ids = await sseIds(`${API_URL}/api/stream`, { "Last-Event-ID": String(bId) }, 2500);
+    expect(ids, `replay after Last-Event-ID ${bId} must include the late-committing ${aId}`).toContain(aId);
+  } finally {
+    await a.end();
+    await b.end();
+  }
 });

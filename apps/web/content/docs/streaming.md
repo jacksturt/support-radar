@@ -42,7 +42,7 @@ Edits and deletes follow the same pattern. [[apps/bot/src/ingest.ts#export async
 
 ## 3. The SSE hub
 
-[[apps/api/src/stream.ts#export function startHub|startHub]] subscribes once per replica. [[apps/api/src/stream.ts#function onEvent(e: RadarEvent)|onEvent]] hydrates **sequentially** through a promise chain, so clients receive events in commit order even though hydration is async. Hydration maps each event type to a DTO ([[apps/api/src/stream.ts#async function hydrate(type: EventType, refId: string)|hydrate]]): every message-ish event becomes a full `message` frame (author, analysis and ticket link joined in), so the browser has one code path for "upsert this message".
+[[apps/api/src/stream.ts#export function startHub|startHub]] subscribes once per replica. [[apps/api/src/stream.ts#function onEvent(e: RadarEvent)|onEvent]] hydrates **one event at a time** through a promise chain (see "Ordering" below). Hydration maps each event type to a DTO ([[apps/api/src/stream.ts#async function hydrate(type: EventType, refId: string)|hydrate]]): every message-ish event becomes a full `message` frame (author, analysis and ticket link joined in), so the browser has one code path for "upsert this message".
 
 The route itself is [[apps/api/src/index.ts#app.get("/api/stream"|GET /api/stream]]. It prefers the `Last-Event-ID` header over the `since` query parameter, and writes a `: ping` comment every 20 s because proxies drop idle connections.
 
@@ -68,10 +68,36 @@ api --> web: only what happened after 312
 [[apps/api/src/stream.ts#export async function subscribe|subscribe()]] then closes the window between "snapshot taken" and "stream open":
 
 1. Register the client **first**, with a `pending` queue, so live events that arrive during replay are held, not lost.
-2. Read outbox rows after `since` (capped at [[apps/api/src/stream.ts#const MAX_REPLAY = 2000|MAX_REPLAY = 2000]]) and **collapse them per object**: a message created then analyzed is sent once, fully hydrated, at the position of its last change.
-3. Drain the queue, skipping anything at or below `replayedThrough`.
+2. Read outbox rows after `since − REPLAY_OVERLAP` (capped at [[apps/api/src/stream.ts#const MAX_REPLAY = 2000|MAX_REPLAY = 2000]]), remember every id read in `replayed`, and **collapse them per object**: a message created then analyzed is sent once, fully hydrated, at the position of its last change.
+3. Drain the queue, skipping ids already in `replayed`, and go live in the same synchronous step, so nothing can land between the two.
 
-Because frames carry the outbox id as the SSE `id`, the browser's `EventSource` tracks the last id it saw and sends it on every automatic reconnect: a phone that sleeps for ten minutes gets exactly the missed changes when it wakes.
+Because frames carry the outbox id as the SSE `id`, the browser's `EventSource` tracks the last id it saw and sends it on every automatic reconnect: a phone that sleeps for ten minutes gets the missed changes when it wakes.
+
+### Ordering, and why replay overlaps
+
+Two different orders are in play, and they don't always agree:
+
+| | Decided when | Used for |
+|---|---|---|
+| **Outbox id** | At `INSERT`, from a sequence | SSE `id`, `Last-Event-ID`, replay `WHERE id > …` |
+| **NOTIFY delivery** | At `COMMIT` | The order the hub hears about events |
+
+**Within one replica, frames go out in delivery (commit) order.** Each NOTIFY handler appends its work to a single promise (`chain = chain.then(…)`), so event B's hydration can't start until A's has been hydrated and sent. Without the chain, every handler would query the database at once and send whenever its query returned, so a fast single-row ticket event could overtake a slower message event that arrived first.
+
+**But commit order isn't always id order.** Two concurrent transactions (the analyzer runs three at once; the API and simulator also write) can commit in the opposite order to their ids:
+
+```text
+tx A: INSERT events → id 281 … still working
+tx B: INSERT events → id 282 → COMMIT   → NOTIFY 282
+tx A:                         COMMIT   → NOTIFY 281
+```
+
+A browser that received 282 and then dropped would reconnect with `Last-Event-ID: 282`, and a strict `WHERE id > 282` would never send 281. Two things close that gap:
+
+- **Replay overlaps** by [[apps/api/src/stream.ts#const REPLAY_OVERLAP = 100|REPLAY_OVERLAP = 100]] ids. Re-sent frames are harmless because the browser upserts every object by id. The same overlap covers first connect: `lastEventId` from `/api/bootstrap` may already be past an event whose transaction hadn't committed when the snapshot was read.
+- **Dedupe after replay uses a set of ids, not a high-water mark.** Comparing live events against "the newest id replayed" would drop a late-committing event with a lower id; `replayed` only skips rows the replay actually read.
+
+[[e2e/feed.spec.ts#SR-031 a reconnect still receives|SR-031]] reproduces this with two real transactions committing out of id order and a `Last-Event-ID` reconnect; it fails with the overlap set to 0.
 
 ## 5. The browser store
 
@@ -92,6 +118,8 @@ When the bot starts, [[apps/bot/src/index.ts#async function backfill(guild: Guil
 ## Known limits
 
 - **NOTIFY isn't durable on its own.** If a replica's `LISTEN` connection is down, its connected clients miss live events until *they* reconnect and replay. Replay is capped at 2,000 events.
+- **The overlap is a margin, not a proof.** A transaction that stays open while more than 100 later events commit could still be skipped on reconnect. With short analysis transactions that doesn't happen in practice; the rigorous fix is to record each transaction's id (`pg_current_xact_id()`) on the event and only replay rows whose transactions are known to be committed, as change-data-capture tools do.
+- **Live delivery is still commit order, not id order.** A connected browser can receive 282 before 281. Nothing depends on id order inside the browser (everything is upserted by id), so this only matters for replay, which the overlap handles.
 - **The outbox grows forever.** It needs a retention job (anything older than the longest plausible reconnect window can go).
 - **Postgres NOTIFY tops out** at a few thousand events per second. A support server is orders of magnitude below that.
 - **Threads aren't streamed.** [[apps/bot/src/index.ts#function isWatchable|isWatchable]] accepts text and announcement channels only, which keeps ticket threads and `/engineer` threads out of the feed.

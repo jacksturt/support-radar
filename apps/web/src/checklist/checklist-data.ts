@@ -127,8 +127,8 @@ export const CHECKLIST: ChecklistSection[] = [
         id: "SR-031",
         label: "After a disconnect the browser catches up with no gaps or duplicates",
         phase: "dashboard",
-        e2e: "none",
-        e2eNote: "Needs the API restarted mid-test; replay logic is in apps/api/src/stream.ts subscribe().",
+        e2e: "partial",
+        e2eNote: "e2e/feed.spec.ts reproduces the hard case at the API (two transactions committing out of id order, then a Last-Event-ID reconnect); a real browser losing its connection is still manual.",
         steps: [
           OPEN,
           "Turn on airplane mode (or stop the API locally) for ~30 seconds; the green dot goes grey.",
