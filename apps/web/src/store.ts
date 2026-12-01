@@ -32,6 +32,8 @@ export type State = {
   version: number;
   /** Message ids that arrived live this session (for the flash animation). */
   fresh: Record<number, true>;
+  /** Bumped by every snapshot load; a resync clears the feeds, so the open channel reloads. */
+  epoch: number;
 };
 
 type Action =
@@ -74,6 +76,11 @@ function reducer(s: State, a: Action): State {
         authors: byId(a.authors),
         modActions: byId(a.modActions),
         sim: a.sim,
+        // A resync replaces everything: feeds reload on demand from the API.
+        feeds: {},
+        loadedChannels: {},
+        epoch: s.epoch + 1,
+        version: s.version + 1,
       };
     case "connected":
       return { ...s, connected: a.value };
@@ -123,12 +130,14 @@ const initial: State = {
   scenarios: [],
   version: 0,
   fresh: {},
+  epoch: 0,
 };
 
 /**
  * Loads a snapshot, then opens the SSE stream from the snapshot's event id so
- * nothing that happens in between is lost. EventSource reconnects on its own
- * and sends Last-Event-ID, which the API uses to replay the gap.
+ * nothing that happens in between is lost. Reconnects resume from the last
+ * event seen (?since=), and the API replays the gap, or asks for a resync when
+ * the gap is too big to replay.
  */
 export function useRadar() {
   const [state, dispatch] = useReducer(reducer, initial);
@@ -146,6 +155,38 @@ export function useRadar() {
     let watchdog: ReturnType<typeof setTimeout> | undefined;
     let attempt = 0;
     const SILENCE_MS = 45_000; // the API pings every 20s
+    // While a resync reloads the snapshot, live events are held here and
+    // applied afterwards, so the (older) snapshot can't overwrite them.
+    let held: Action[] | null = null;
+    const apply = (a: Action) => (held ? held.push(a) : dispatch(a));
+
+    const loadSnapshot = async () => {
+      const data = await api<SnapshotDTO>("/api/snapshot");
+      const [tickets, authors, modActions, sim] = await Promise.all([
+        api<TicketDTO[]>("/api/tickets?status=suggested,open,resolved,dismissed"),
+        api<AuthorDTO[]>("/api/authors/risky"),
+        api<ModActionDTO[]>("/api/mod-actions"),
+        api<SimRunDTO | null>("/api/sim/latest"),
+      ]);
+      return { type: "snapshot", data, tickets, authors, modActions, sim } as const;
+    };
+    // The API sends `resync` instead of a replay when this tab is too far
+    // behind (MAX_REPLAY in apps/api/src/stream.ts): reload everything.
+    const resync = async () => {
+      if (held) return;
+      held = [];
+      try {
+        const snap = await loadSnapshot();
+        if (cancelled) return;
+        dispatch(snap);
+      } catch {
+        // Keep what we have; the next reconnect will try again.
+      } finally {
+        const queued = held ?? [];
+        held = null;
+        queued.forEach(dispatch);
+      }
+    };
 
     const reconnectSoon = (delay: number) => {
       source?.close();
@@ -181,7 +222,7 @@ export function useRadar() {
           const ev = e as MessageEvent;
           if (/^\d+$/.test(ev.lastEventId)) lastId = Math.max(lastId, Number(ev.lastEventId));
           feedWatchdog();
-          dispatch({ type: name, data: JSON.parse(ev.data) } as Action);
+          apply({ type: name, data: JSON.parse(ev.data) } as Action);
         });
       on("message");
       on("ticket");
@@ -190,6 +231,12 @@ export function useRadar() {
       on("channels");
       on("mod_action");
       on("sim");
+      es.addEventListener("resync", (e) => {
+        const ev = e as MessageEvent;
+        if (/^\d+$/.test(ev.lastEventId)) lastId = Math.max(lastId, Number(ev.lastEventId));
+        feedWatchdog();
+        void resync();
+      });
     }
     // Back online: retry now instead of waiting out the backoff.
     const onOnline = () => {
@@ -198,17 +245,11 @@ export function useRadar() {
 
     (async () => {
       try {
-        const data = await api<SnapshotDTO>("/api/snapshot");
-        const [tickets, authors, modActions, sim] = await Promise.all([
-          api<TicketDTO[]>("/api/tickets?status=suggested,open,resolved,dismissed"),
-          api<AuthorDTO[]>("/api/authors/risky"),
-          api<ModActionDTO[]>("/api/mod-actions"),
-          api<SimRunDTO | null>("/api/sim/latest"),
-        ]);
+        const snap = await loadSnapshot();
         if (cancelled) return;
-        dispatch({ type: "snapshot", data, tickets, authors, modActions, sim });
+        dispatch(snap);
 
-        lastId = data.lastEventId;
+        lastId = snap.data.lastEventId;
         connect();
         window.addEventListener("online", onOnline);
 

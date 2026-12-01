@@ -1,7 +1,7 @@
-// SR-001 – SR-006, SR-031: loading, channels, the live feed and reconnect replay.
+// SR-001 – SR-006, SR-031, SR-070: loading, channels, the live feed and reconnect replay.
 import pg from "pg";
 import { API_URL } from "./constants.js";
-import { E2E_DB, postMessage } from "./db.js";
+import { E2E_DB, postMessage, sql } from "./db.js";
 import { expect, openDashboard, test } from "./helpers.js";
 
 test("SR-001 dashboard loads and the live stream connects", async ({ page }) => {
@@ -24,12 +24,12 @@ test("SR-003 messages show their analysis: intent, bad-actor labels and ticket l
   const feed = page.locator("main");
   await expect(feed.getByText("question", { exact: true }).first()).toBeVisible();
   await expect(feed.getByText(/Scammer/).first()).toBeVisible();
-  await expect(feed.getByRole("button", { name: "🎫 ticket #1" })).toBeVisible();
+  await expect(feed.getByRole("button", { name: "🎫 ticket #1", exact: true })).toBeVisible();
 });
 
 test("SR-004 the ticket link opens the ticket with its summary, source message and checked answers", async ({ page }) => {
   await openDashboard(page);
-  await page.getByRole("button", { name: "🎫 ticket #1" }).click();
+  await page.getByRole("button", { name: "🎫 ticket #1", exact: true }).click();
   const drawer = page.locator("aside").filter({ has: page.getByRole("heading", { name: "Connecting app to Postgres" }) });
   await expect(drawer).toBeVisible();
   await expect(drawer.getByText("New user unsure how to wire DATABASE_URL")).toBeVisible();
@@ -79,6 +79,60 @@ test("SR-031 the browser keeps retrying after a failed reconnect and catches up 
   await expect(page.getByTitle("Live: streaming from Discord")).toBeVisible({ timeout: 20_000 });
   await expect(page.getByText(text)).toHaveCount(1);
 });
+
+test("SR-070 a tab too far behind to replay resyncs instead of missing events", async ({ page }) => {
+  // The e2e API runs with REPLAY_MAX=300. Drop the stream, let 400 events go
+  // by (no-op filler plus one real message), then let it reconnect.
+  await page.route("**/api/stream*", (route) => route.fulfill({ status: 502, body: "Bad Gateway" }));
+  await page.goto("/");
+  await expect(page.getByText(/^hi all! how do i connect my node app/)).toBeVisible();
+  // The message comes after the filler, past the cap: a capped replay (the old
+  // behavior) would stop before reaching it.
+  await sql("insert into events (type, ref_id) select 'noop', g::text from generate_series(1, 400) g");
+  const text = `posted while far behind ${Date.now()}`;
+  await postMessage({ channel: "demo-help", author: "demo-priya", content: text, intent: "chitchat" });
+  await expect(page.getByText(text)).toHaveCount(0);
+
+  await page.unroute("**/api/stream*");
+  await expect(page.getByTitle("Live: streaming from Discord")).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByText(text)).toHaveCount(1);
+  // And it's live again afterwards.
+  const after = `live after resync ${Date.now()}`;
+  await postMessage({ channel: "demo-help", author: "demo-priya", content: after, intent: "chitchat" });
+  await expect(page.getByText(after)).toBeVisible();
+});
+
+test("SR-070 the API sends a resync frame, not a partial replay, past the cap", async () => {
+  const [{ id }] = await sql<{ id: string }>("select coalesce(max(id), 0) as id from events");
+  await sql("insert into events (type, ref_id) select 'noop', g::text from generate_series(1, 400) g");
+  const frames = await sseFrames(`${API_URL}/api/stream?since=${id}`, 1500);
+  expect(frames.map((f) => f.event)).toEqual(["resync"]);
+});
+
+/** Read an SSE stream for `ms` and return its named frames (pings excluded). */
+async function sseFrames(url: string, ms: number): Promise<{ event: string; id: string | null }[]> {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), ms);
+  let text = "";
+  try {
+    const res = await fetch(url, { signal: ctrl.signal });
+    const reader = res.body!.getReader();
+    const decoder = new TextDecoder();
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      text += decoder.decode(value);
+    }
+  } catch (err) {
+    if ((err as Error).name !== "AbortError") throw err;
+  } finally {
+    clearTimeout(timer);
+  }
+  return text
+    .split(/\r?\n\r?\n/)
+    .map((block) => ({ event: /^event: (.+)$/m.exec(block)?.[1] ?? "", id: /^id: (.+)$/m.exec(block)?.[1] ?? null }))
+    .filter((f) => f.event && f.event !== "ping");
+}
 
 /** Read an SSE stream for `ms` and return the ids of the frames received. */
 async function sseIds(url: string, headers: Record<string, string>, ms: number): Promise<number[]> {

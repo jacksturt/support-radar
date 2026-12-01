@@ -1,24 +1,32 @@
 // Bad actors → click a member: who they are, their risk over time, their flagged
 // messages first, then everything they've said in the watched channels.
 import type { AuthorDTO, AuthorProfileDTO, ChannelDTO, MessageDTO, ModActionDTO, RiskEventDTO } from "@radar/shared/dto";
-import { FLAG_THRESHOLD, RISK_HALF_LIFE_HOURS } from "@radar/shared/taxonomy";
+import { BEHAVIOR_SIGNALS, FLAG_THRESHOLD, HELPER_THRESHOLD, HELPER_WINDOW_DAYS, RISK_HALF_LIFE_HOURS } from "@radar/shared/taxonomy";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api";
+import { HistoryLink } from "./MessageHistory";
 import { TimeoutControl } from "./Panels";
 import { Avatar, cx, Empty, IntentTag, LabelChip, timeAgo, useTick } from "./ui";
 
 export function AuthorProfile({
-  author,
+  authorId,
+  live,
   channels,
   actions,
   isAdmin,
   sending,
   onTimeout,
   onJump,
+  onOpenHistory,
   onClose,
 }: {
-  /** The live author from the store, so risk and labels update while open. */
-  author: AuthorDTO;
+  authorId: string;
+  /**
+   * The live author from the store, so risk and labels update while open. Only
+   * people with some risk are in the store; for anyone else (a helper, say)
+   * the profile's own copy is used.
+   */
+  live?: AuthorDTO;
   channels: ChannelDTO[];
   /** Live moderator actions from the store. */
   actions: ModActionDTO[];
@@ -26,6 +34,7 @@ export function AuthorProfile({
   sending: boolean;
   onTimeout: () => void;
   onJump: (channelId: string) => void;
+  onOpenHistory: (messageId: number) => void;
   onClose: () => void;
 }) {
   useTick(30_000);
@@ -35,16 +44,17 @@ export function AuthorProfile({
   const listRef = useRef<HTMLDivElement>(null);
 
   // Refetch when the store says this author changed (new flag, new risk).
-  const version = `${author.id}|${author.risk}|${JSON.stringify(author.labelCounts)}`;
+  const version = `${authorId}|${live?.risk}|${JSON.stringify(live?.labelCounts)}`;
   useEffect(() => {
-    let live = true;
-    api<AuthorProfileDTO>(`/api/authors/${author.id}/profile`)
-      .then((p) => live && (setProfile(p), setFailed(false)))
-      .catch(() => live && setFailed(true));
+    let current = true;
+    api<AuthorProfileDTO>(`/api/authors/${authorId}/profile`)
+      .then((p) => current && (setProfile(p), setFailed(false)))
+      .catch(() => current && setFailed(true));
     return () => {
-      live = false;
+      current = false;
     };
   }, [version]);
+  const author = live ?? profile?.author;
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
@@ -53,15 +63,35 @@ export function AuthorProfile({
   }, [onClose]);
 
   const channelName = (id: string) => channels.find((c) => c.id === id)?.name ?? "unknown";
-  const deltaFor = useMemo(() => new Map((profile?.riskEvents ?? []).map((e) => [e.messageId, e.delta])), [profile]);
-  const flagged = (profile?.messages ?? []).filter((m) => m.analysis?.labels.length);
-  const latestTimeout = actions.filter((a) => a.type === "timeout" && a.targetAuthorId === author.id).sort((a, b) => b.id - a.id)[0];
+  // A message can carry several risk events (its labels, then "edited after flag").
+  const riskFor = useMemo(() => {
+    const m = new Map<number, { delta: number; labels: string[] }>();
+    for (const e of profile?.riskEvents ?? []) {
+      if (e.messageId == null) continue;
+      const r = m.get(e.messageId) ?? { delta: 0, labels: [] };
+      m.set(e.messageId, { delta: r.delta + e.delta, labels: [...r.labels, ...e.labels] });
+    }
+    return m;
+  }, [profile]);
+  // Flagged now, or flagged once and then edited away: the risk ledger remembers.
+  const flagged = (profile?.messages ?? []).filter((m) => m.analysis?.labels.length || riskFor.has(m.id));
+  const latestTimeout = actions.filter((a) => a.type === "timeout" && a.targetAuthorId === authorId).sort((a, b) => b.id - a.id)[0];
+  const help = profile?.helpfulness;
 
   const showMessage = (messageId: number | null) => {
     if (messageId == null) return;
     setHighlight(messageId);
     listRef.current?.querySelector(`[data-message-id="${messageId}"]`)?.scrollIntoView({ behavior: "smooth", block: "center" });
   };
+
+  if (!author)
+    return (
+      <div className="fixed inset-0 z-40 flex justify-end bg-black/40" onClick={onClose}>
+        <aside aria-label="Profile" className="h-full w-full max-w-lg bg-ink-900 shadow-2xl ring-1 ring-ink-800" onClick={(e) => e.stopPropagation()}>
+          <Empty>{failed ? "Couldn't load this profile." : "Loading…"}</Empty>
+        </aside>
+      </div>
+    );
 
   return (
     <div className="fixed inset-0 z-40 flex justify-end bg-black/40" onClick={onClose}>
@@ -92,10 +122,11 @@ export function AuthorProfile({
         </header>
 
         <div className="space-y-5 px-5 py-4">
-          <div className="grid grid-cols-3 gap-2 text-center">
+          <div className={cx("grid gap-2 text-center", help?.answers.length ? "grid-cols-4" : "grid-cols-3")}>
             <Stat label="risk now" value={author.risk.toFixed(0)} tone={author.flagged ? "bad" : author.risk >= 1 ? "warn" : undefined} />
             <Stat label="flagged msgs" value={profile ? String(flagged.length) : "…"} tone={flagged.length ? "warn" : undefined} />
             <Stat label="messages" value={profile ? String(profile.messageCount) : "…"} />
+            {help?.answers.length ? <Stat label="helpfulness" value={help.score.toFixed(1)} tone={help.score >= HELPER_THRESHOLD ? "good" : undefined} /> : null}
           </div>
 
           <div className="flex flex-wrap items-center gap-1">
@@ -136,9 +167,11 @@ export function AuthorProfile({
                         key={m.id}
                         m={m}
                         channel={channelName(m.channelId)}
-                        delta={deltaFor.get(m.id)}
+                        delta={riskFor.get(m.id)?.delta}
+                        signals={riskFor.get(m.id)?.labels.filter((l) => l in BEHAVIOR_SIGNALS)}
                         highlight={highlight === m.id}
                         onJump={() => onJump(m.channelId)}
+                        onOpenHistory={onOpenHistory}
                         detailed
                       />
                     ))}
@@ -155,10 +188,32 @@ export function AuthorProfile({
                 </h3>
                 <div className="space-y-1.5">
                   {profile.messages.map((m) => (
-                    <MessageRow key={m.id} m={m} channel={channelName(m.channelId)} highlight={false} onJump={() => onJump(m.channelId)} />
+                    <MessageRow key={m.id} m={m} channel={channelName(m.channelId)} highlight={false} onJump={() => onJump(m.channelId)} onOpenHistory={onOpenHistory} />
                   ))}
                 </div>
               </section>
+
+              {help && help.answers.length > 0 && (
+                <section>
+                  <h3 className="mb-1 text-xs font-semibold uppercase tracking-wide text-ink-500">Community answers checked</h3>
+                  <p className="mb-2 text-xs text-ink-300">
+                    ✅ {help.correct} correct · ◐ {help.partial} partly right · ⚠️ {help.incorrect} wrong
+                    {help.unsure ? ` · ❔ ${help.unsure} unsure` : ""} in the last {HELPER_WINDOW_DAYS} days
+                  </p>
+                  <div className="space-y-1.5">
+                    {help.answers.map((a) => (
+                      <div key={a.message.id} className={cx("rounded-md bg-ink-800/30 px-3 py-2 text-sm", a.verdict === "incorrect" && "border-l-2 border-amber-500/60")}>
+                        <div className="mb-0.5 flex items-center gap-2 text-[11px] text-ink-500">
+                          <span className="truncate">on “{a.ticketTitle ?? `ticket #${a.ticketId}`}”</span>
+                          <span className="shrink-0">· {timeAgo(a.message.createdAt)}</span>
+                          <span className="ml-auto shrink-0 font-medium">{VERDICT_LABEL[a.verdict] ?? a.verdict}</span>
+                        </div>
+                        <div className="whitespace-pre-wrap break-words text-ink-100">{a.message.content}</div>
+                      </div>
+                    ))}
+                  </div>
+                </section>
+              )}
 
               {profile.actions.length > 0 && (
                 <section>
@@ -166,7 +221,7 @@ export function AuthorProfile({
                   <ul className="space-y-1 text-xs text-ink-300">
                     {profile.actions.map((a) => (
                       <li key={a.id}>
-                        {timeAgo(a.requestedAt)} · {a.type === "timeout" ? "Timeout" : "Open thread"} ·{" "}
+                        {timeAgo(a.requestedAt)} · {ACTION_LABEL[a.type] ?? a.type} ·{" "}
                         <span className={a.status === "failed" ? "text-rose-300" : a.status === "done" ? "text-emerald-300" : "text-ink-500"}>
                           {a.status}
                           {a.result ? `: ${a.result}` : ""}
@@ -184,10 +239,13 @@ export function AuthorProfile({
   );
 }
 
-function Stat({ label, value, tone }: { label: string; value: string; tone?: "bad" | "warn" }) {
+const VERDICT_LABEL: Record<string, string> = { correct: "✅ correct", partial: "◐ partly right", incorrect: "⚠️ wrong", unsure: "❔ unsure", failed: "check failed" };
+const ACTION_LABEL: Record<string, string> = { timeout: "Timeout", open_thread: "Open thread", grant_role: "Helper role" };
+
+function Stat({ label, value, tone }: { label: string; value: string; tone?: "bad" | "warn" | "good" }) {
   return (
     <div className="rounded-lg bg-ink-800/60 px-2 py-2">
-      <div className={cx("text-lg font-semibold tabular-nums", tone === "bad" ? "text-rose-300" : tone === "warn" ? "text-amber-300" : "text-ink-100")}>{value}</div>
+      <div className={cx("text-lg font-semibold tabular-nums", tone === "bad" ? "text-rose-300" : tone === "warn" ? "text-amber-300" : tone === "good" ? "text-teal-300" : "text-ink-100")}>{value}</div>
       <div className="text-[10px] uppercase tracking-wide text-ink-500">{label}</div>
     </div>
   );
@@ -199,13 +257,18 @@ function MessageRow({
   delta,
   highlight,
   onJump,
+  onOpenHistory,
+  signals = [],
   detailed = false,
 }: {
   m: MessageDTO;
   channel: string;
   delta?: number;
+  /** Behavior signals recorded against this message, e.g. edited_after_flag. */
+  signals?: string[];
   highlight: boolean;
   onJump: () => void;
+  onOpenHistory: (id: number) => void;
   detailed?: boolean;
 }) {
   const labels = m.analysis?.labels ?? [];
@@ -223,15 +286,18 @@ function MessageRow({
           #{channel}
         </button>
         <span>· {timeAgo(m.createdAt)}</span>
-        {m.editedAt && !m.deletedAt && <span>(edited)</span>}
+        {!m.deletedAt && <HistoryLink msg={m} onOpen={onOpenHistory} />}
         {m.analysis && <IntentTag intent={m.analysis.intent} />}
         {delta != null && <span className="ml-auto font-medium text-rose-300">+{delta.toFixed(1)} risk</span>}
       </div>
-      {m.deletedAt ? <div className="italic text-ink-500">message deleted</div> : <div className="whitespace-pre-wrap break-words text-ink-100">{m.content}</div>}
-      {labels.length > 0 && (
+      {m.deletedAt ? <HistoryLink msg={m} onOpen={onOpenHistory} /> : <div className="whitespace-pre-wrap break-words text-ink-100">{m.content}</div>}
+      {labels.length + signals.length > 0 && (
         <div className="mt-1 flex flex-wrap gap-1">
           {labels.map((l) => (
             <LabelChip key={l} label={l} confidence={m.analysis?.labelConfidence[l]} />
+          ))}
+          {signals.map((l) => (
+            <LabelChip key={l} label={l} />
           ))}
         </div>
       )}

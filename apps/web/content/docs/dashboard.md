@@ -17,7 +17,8 @@ order: 60
 | `tickets`, `authors`, `incidents`, `modActions`, `sim` | snapshot + parallel fetches | the matching events |
 | `stats` | snapshot | polled every 10 s |
 | `fresh` | – | ids of newly arrived messages, for the flash-in animation |
-| `version` | – | bumped on message and ticket events; the Unanswered tab refetches on change |
+| `version` | – | bumped on message and ticket events; the Unanswered, Helpers and Trends tabs refetch on change |
+| `epoch` | – | bumped by every snapshot load; a resync clears the feeds and the open channel reloads |
 
 Components derive what they need with `useMemo` in [[apps/web/src/App.tsx#export function App|App]]: active ticket counts, flagged authors, active incidents, unread dots (message count per channel versus the last count seen).
 
@@ -31,7 +32,12 @@ Components derive what they need with `useMemo` in [[apps/web/src/App.tsx#export
 | Feed | [[apps/web/src/components/Feed.tsx#export function Feed|Feed]] | Sentiment bar, reply context, intent tag, label chips with confidence, ticket link; auto-scroll that pauses when you scroll up |
 | Triage | Ticket order: priority first (a scam aimed at the asker counts as at least high, never above urgent); within a priority 🚨 scam, then 🛠 engineer requested, then wrong answer, then recency. [[apps/web/src/components/Panels.tsx#export function TicketList|TicketList]], [[apps/web/src/components/Panels.tsx#export function BadActors|BadActors]], [[apps/web/src/components/Panels.tsx#export function Unanswered|Unanswered]], [[apps/web/src/components/Panels.tsx#export function AuditLog|AuditLog]] | Tabs with counts |
 | Ticket drawer | [[apps/web/src/components/Panels.tsx#export function TicketDrawer|TicketDrawer]] | Summary, actions, source messages, checked answers, Linear link, reply assist |
-| Bad actor profile | [[apps/web/src/components/AuthorProfile.tsx#export function AuthorProfile|AuthorProfile]] | Opened by clicking a name in Bad actors. Risk now, message counts, labels, Timeout; a risk-over-time chart (jumps at each flagged message, decays between, dashed flag line, hover readout, click a dot to find the message); flagged messages first with "+N risk" and the reason, then all messages across channels; moderator actions. Data from `GET /api/authors/:id/profile`; refetches when the author changes on the stream |
+| Helpers | [[apps/web/src/components/Insights.tsx#export function Helpers|Helpers]] | Members whose checked answers add up to a positive score, best first; "⭐ SUGGESTED HELPER" over the threshold; "⭐ Grant Helper role" (admin) queues a `grant_role` action and reflects the bot's result. Data from `GET /api/authors/helpers` |
+| Trends | [[apps/web/src/components/Insights.tsx#export function Trends|Trends]] | One card per category: tickets in 30 days vs its threshold, "🔁 Repeat issue", 8 weekly bars (hover for the count), words that keep coming up, example tickets, and a recorded fix with the rate before and since. "+ Record a fix" (admin). Data from `GET /api/trends` |
+| Human contact (IOPS) | [[apps/web/src/components/Insights.tsx#function IopsCard|IopsCard]] | Top of Trends: first human reply, answered within 1h, answers / day (and share wrong), resolved / day, tickets avoided by fixes, over 7 days. Hover a number for how it's counted. Data from `GET /api/iops`. [What the numbers mean](/docs/decisions#iops-what-human-interactions-means-here) |
+| Notifications | `NotifyMenu` in App, [[apps/web/src/notify.ts#export function useNotifications|useNotifications]] | 🔕/🔔 in the header. Turn on browser notifications and pick kinds; saved in this browser. Fires on transitions in the store (never on page load); clicking one focuses the tab and opens the ticket or profile |
+| Message history | [[apps/web/src/components/MessageHistory.tsx#export function MessageHistory|MessageHistory]] | "(edited)" and "message deleted" in the feed, profiles and tickets open every version with its labels and reason. Moderators only; others are asked to unlock |
+| Bad actor profile | [[apps/web/src/components/AuthorProfile.tsx#export function AuthorProfile|AuthorProfile]] | Opened by clicking a name in Bad actors. Risk now, message counts, labels, Timeout; a risk-over-time chart (jumps at each flagged message, decays between, dashed flag line, hover readout, click a dot to find the message); flagged messages first with "+N risk" and the reason, then all messages across channels; moderator actions. Data from `GET /api/authors/:id/profile`; refetches when the author changes on the stream. Also opens from Helpers, for people with no risk at all, and then adds a helpfulness stat and every checked answer with its verdict |
 
 ## 3. Phone layout
 
@@ -61,6 +67,7 @@ In dev the plugin watches the docs and every referenced file and reloads the pag
 
 ## When to change this
 
+- **Notifications:** Web Push when people need alerts with the dashboard closed. [More](/docs/decisions#notifications-in-the-browser-not-push-yet)
 - **Moderator auth:** Discord login with role checks as soon as there's a second moderator or any real use. [More](/docs/decisions#moderator-auth)
 - **Transport:** WebSocket only for two-way features; see [Live streaming](/docs/streaming#when-to-change-this). [More](/docs/decisions#sse-to-the-browser)
 

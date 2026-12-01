@@ -73,7 +73,7 @@ test("SR-018 timing out a bad actor is queued for the bot and audited", async ({
   await unlockAdmin(page);
   await page.getByRole("button", { name: "Close", exact: true }).click();
   await panel(page).getByRole("button", { name: /^Bad actors/ }).click();
-  await panel(page).getByRole("button", { name: "Timeout 10m" }).first().click();
+  await panel(page).locator("div.border-b").filter({ hasText: "Railway Support" }).getByRole("button", { name: "Timeout 10m" }).click();
   // Queued for the bot: the button says so and can't be pressed twice.
   await expect(panel(page).getByRole("button", { name: "Timing out…" })).toBeDisabled();
   await panel(page).getByRole("button", { name: "Audit" }).click();
@@ -85,7 +85,7 @@ test("SR-018 the timeout button shows the bot's result: time left, or Discord's 
   await unlockAdmin(page);
   await page.getByRole("button", { name: "Close", exact: true }).click();
   await panel(page).getByRole("button", { name: /^Bad actors/ }).click();
-  await panel(page).getByRole("button", { name: "Timeout 10m" }).first().click();
+  await panel(page).locator("div.border-b").filter({ hasText: "Railway Support" }).getByRole("button", { name: "Timeout 10m" }).click();
   await expect(panel(page).getByRole("button", { name: "Timing out…" })).toBeVisible();
   const [action] = await sql<{ id: number }>("select id from mod_actions where type = 'timeout' order by id desc limit 1");
 

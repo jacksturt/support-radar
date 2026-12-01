@@ -3,11 +3,14 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { api, getToken, setToken } from "./api";
 import { Feed } from "./components/Feed";
 import { AuthorProfile } from "./components/AuthorProfile";
+import { MessageHistory } from "./components/MessageHistory";
+import { Helpers, Trends } from "./components/Insights";
 import { AuditLog, BadActors, TicketDrawer, TicketList, Unanswered, useTimeoutAction } from "./components/Panels";
 import { Button, cx, timeAgo } from "./components/ui";
+import { NOTIFY_KINDS, notificationsSupported, useNotifications, useNotifyPrefs, type NotifyKind } from "./notify";
 import { useRadar } from "./store";
 
-type Tab = "tickets" | "actors" | "unanswered" | "audit";
+type Tab = "tickets" | "actors" | "helpers" | "unanswered" | "trends" | "audit";
 
 function Stat({ label, value, tone }: { label: string; value: string; tone?: string }) {
   return (
@@ -62,6 +65,59 @@ function IncidentBanner({ incidents, isAdmin, onError }: { incidents: IncidentDT
           </Button>
         </div>
       ))}
+    </div>
+  );
+}
+
+/** 🔔 in the header: turn browser notifications on and pick what to hear about. Per viewer, remembered in this browser. */
+function NotifyMenu({ notify }: { notify: ReturnType<typeof useNotifyPrefs> }) {
+  const [open, setOpen] = useState(false);
+  const { prefs, permission, update, enable } = notify;
+  const on = prefs.enabled && permission === "granted";
+  return (
+    <div className="relative">
+      <button
+        onClick={() => setOpen((o) => !o)}
+        className={cx("rounded-md px-2.5 py-1.5 text-xs font-medium ring-1", on ? "text-ink-100 ring-brand/50" : "text-ink-300 ring-ink-700 hover:text-ink-100")}
+        aria-label="Notifications"
+        aria-expanded={open}
+        title={on ? "Notifications on" : "Notifications off"}
+      >
+        {on ? "🔔" : "🔕"}
+      </button>
+      {open && (
+        <>
+          <div className="fixed inset-0 z-40" onClick={() => setOpen(false)} />
+          <div role="dialog" aria-label="Notification settings" className="fixed inset-x-4 top-14 z-50 space-y-2 rounded-lg sm:absolute sm:inset-x-auto sm:right-0 sm:top-auto sm:mt-2 sm:w-72 bg-ink-900 p-3 text-xs shadow-2xl ring-1 ring-ink-700">
+            <div className="font-semibold text-ink-100">Notifications</div>
+            {!notificationsSupported() ? (
+              <p className="text-ink-500">This browser doesn&apos;t support notifications.</p>
+            ) : permission === "denied" ? (
+              <p className="text-amber-300">Notifications are blocked for this site. Allow them in your browser&apos;s site settings, then reload.</p>
+            ) : on ? (
+              <Button variant="ghost" className="!px-0" onClick={() => update({ enabled: false })}>
+                Turn off
+              </Button>
+            ) : (
+              <Button variant="primary" onClick={() => (permission === "granted" ? update({ enabled: true }) : enable())}>
+                Turn on notifications
+              </Button>
+            )}
+            <div className="space-y-1.5 border-t border-ink-800 pt-2">
+              {(Object.keys(NOTIFY_KINDS) as NotifyKind[]).map((k) => (
+                <label key={k} className="flex items-start gap-2" title={NOTIFY_KINDS[k].hint}>
+                  <input type="checkbox" className="mt-0.5 accent-[var(--color-brand)]" checked={prefs[k]} onChange={(e) => update({ [k]: e.target.checked })} />
+                  <span>
+                    <span className="text-ink-100">{NOTIFY_KINDS[k].label}</span>
+                    <span className="block text-[10px] text-ink-500">{NOTIFY_KINDS[k].hint}</span>
+                  </span>
+                </label>
+              ))}
+            </div>
+            <p className="text-[10px] text-ink-500">Works while this dashboard is open, even in a background tab. Saved in this browser only.</p>
+          </div>
+        </>
+      )}
     </div>
   );
 }
@@ -186,6 +242,7 @@ export function App() {
   }, []);
   const [ticketId, setTicketId] = useState<number | null>(null);
   const [profileId, setProfileId] = useState<string | null>(null);
+  const [historyId, setHistoryId] = useState<number | null>(null);
   const [adminOpen, setAdminOpen] = useState(false);
   const [isAdmin, setIsAdmin] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
@@ -195,6 +252,12 @@ export function App() {
     setTimeout(() => setToast(null), 4000);
   };
   const timeouts = useTimeoutAction(notify);
+  const notifyPrefs = useNotifyPrefs();
+  useNotifications(state, notifyPrefs.prefs, (n) => {
+    if (n.open.ticketId) setTicketId(n.open.ticketId);
+    else if (n.open.authorId) setProfileId(n.open.authorId);
+    else setPane("feed");
+  });
 
   // Validate a remembered token once on load.
   useEffect(() => {
@@ -210,7 +273,7 @@ export function App() {
 
   useEffect(() => {
     if (channelId) loadChannel(channelId).catch((e) => notify(e.message));
-  }, [channelId]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [channelId, state.epoch]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const tickets = useMemo(() => Object.values(state.tickets), [state.tickets]);
   const activeTickets = tickets.filter((t) => t.status === "suggested" || t.status === "open").length;
@@ -238,6 +301,14 @@ export function App() {
   }
 
   const unansweredWrong = tickets.filter((t) => t.answerState === "wrong_answer" && (t.status === "suggested" || t.status === "open")).length;
+  // Refetch an open history when its message changes live (another edit, a delete).
+  const historyVersion = (id: number) => {
+    for (const feed of Object.values(state.feeds)) {
+      const m = feed.find((x) => x.id === id);
+      if (m) return `${m.editedAt}|${m.deletedAt}|${m.revisions}`;
+    }
+    return "";
+  };
   const jumpToChannel = (id: string) => {
     setChannelId(id);
     setPane("feed");
@@ -277,16 +348,18 @@ export function App() {
   const tabs: { id: Tab; label: string; count?: number }[] = [
     { id: "tickets", label: "Tickets", count: activeTickets },
     { id: "actors", label: "Bad actors", count: flagged },
+    { id: "helpers", label: "Helpers" },
     { id: "unanswered", label: "Unanswered", count: unansweredWrong },
+    { id: "trends", label: "Trends" },
     { id: "audit", label: "Audit" },
   ];
 
   return (
     <div className="flex h-dvh flex-col">
-      <header className="flex items-center gap-4 border-b border-ink-800 bg-ink-900 px-4 py-2.5 pt-[max(0.625rem,env(safe-area-inset-top))]">
+      <header className="flex items-center gap-2 border-b sm:gap-4 border-ink-800 bg-ink-900 px-4 py-2.5 pt-[max(0.625rem,env(safe-area-inset-top))]">
         <div className="flex items-center gap-2">
           <span className="text-lg">📡</span>
-          <span className="font-semibold tracking-tight">Sturt's Station</span>
+          <span className="whitespace-nowrap font-semibold tracking-tight">Sturt's Station</span>
           <span
             className={cx("ml-1 h-2 w-2 rounded-full", state.connected ? "bg-emerald-400 shadow-[0_0_8px] shadow-emerald-400/70" : "bg-ink-500")}
             title={state.connected ? "Live: streaming from Discord" : "Reconnecting…"}
@@ -294,6 +367,7 @@ export function App() {
         </div>
         <div className="flex-1" />
         <StatsStrip stats={state.stats} />
+        <NotifyMenu notify={notifyPrefs} />
         <a href="/docs" className="rounded-md px-2.5 py-1.5 text-xs font-medium text-ink-300 ring-1 ring-ink-700 hover:text-ink-100" title="Engineering docs">
           📖<span className="ml-1 hidden sm:inline">Docs</span>
         </a>
@@ -355,13 +429,14 @@ export function App() {
             loading={!state.ready || Boolean(channelId && !state.loadedChannels[channelId])}
             channelName={channel?.name ?? ""}
             onOpenTicket={setTicketId}
+            onOpenHistory={setHistoryId}
           />
         </main>
 
         <aside
           className={cx(
             pane === "triage" ? "flex" : "hidden",
-            "min-h-0 flex-1 flex-col bg-ink-900/50 md:flex md:w-96 md:flex-none md:shrink-0 md:border-l md:border-ink-800",
+            "min-h-0 flex-1 flex-col bg-ink-900/50 md:flex md:w-96 md:flex-none md:shrink-0 md:border-l md:border-ink-800 xl:w-[30rem]",
           )}
         >
           <div className="flex shrink-0 overflow-x-auto border-b border-ink-800 px-2">
@@ -369,7 +444,7 @@ export function App() {
               <button
                 key={t.id}
                 onClick={() => setTab(t.id)}
-                className={cx("relative shrink-0 whitespace-nowrap px-3 py-2.5 text-xs font-medium", tab === t.id ? "text-ink-100" : "text-ink-500 hover:text-ink-300")}
+                className={cx("relative shrink-0 whitespace-nowrap px-2 py-2.5 text-xs font-medium", tab === t.id ? "text-ink-100" : "text-ink-500 hover:text-ink-300")}
               >
                 {t.label}
                 {t.count ? <span className={cx("ml-1.5 rounded-full px-1.5 text-[10px]", t.id === "actors" ? "bg-rose-500/20 text-rose-300" : "bg-ink-700")}>{t.count}</span> : null}
@@ -380,6 +455,8 @@ export function App() {
           <div className="min-h-0 flex-1 overflow-y-auto">
             {tab === "tickets" && <TicketList tickets={tickets} onOpen={setTicketId} />}
             {tab === "actors" && <BadActors authors={authors} actions={Object.values(state.modActions)} isAdmin={isAdmin} sending={timeouts.sending} onTimeout={timeouts.timeout} onOpen={setProfileId} />}
+            {tab === "helpers" && <Helpers version={state.version} actions={Object.values(state.modActions)} isAdmin={isAdmin} onOpen={setProfileId} onError={notify} />}
+            {tab === "trends" && <Trends version={state.version} isAdmin={isAdmin} onOpenTicket={setTicketId} onError={notify} />}
             {tab === "unanswered" && (
               <Unanswered version={state.version} channels={state.channels} tickets={tickets} onJump={jumpToChannel} onOpenTicket={setTicketId} />
             )}
@@ -411,9 +488,11 @@ export function App() {
         ))}
       </nav>
 
-      {profileId && state.authors[profileId] && (
+      {profileId && (
         <AuthorProfile
-          author={state.authors[profileId]}
+          key={profileId}
+          authorId={profileId}
+          live={state.authors[profileId]}
           channels={state.channels}
           actions={Object.values(state.modActions)}
           isAdmin={isAdmin}
@@ -423,6 +502,7 @@ export function App() {
             setProfileId(null);
             jumpToChannel(id);
           }}
+          onOpenHistory={setHistoryId}
           onClose={() => setProfileId(null)}
         />
       )}
@@ -435,7 +515,11 @@ export function App() {
             setTicketId(null);
             setProfileId(id);
           }}
+          onOpenHistory={setHistoryId}
         />}
+      {historyId != null && (
+        <MessageHistory messageId={historyId} version={historyVersion(historyId)} isAdmin={isAdmin} onClose={() => setHistoryId(null)} />
+      )}
       <AdminDrawer
         open={adminOpen}
         onClose={() => setAdminOpen(false)}

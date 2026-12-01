@@ -63,7 +63,7 @@ A model refusal ([[apps/bot/src/classify.ts#export class ClassificationRefused|C
 
 ## 4. Persisting: one author at a time
 
-[[apps/bot/src/analyzer.ts#async function persist(msg: Claimed, r: Result)|persist()]] runs in one transaction that starts with `pg_advisory_xact_lock(hashtext('author:<id>'))`. Two messages from the same person therefore can't race into duplicate tickets or double-counted risk, while different authors proceed in parallel.
+[[apps/bot/src/analyzer.ts#async function persist(msg: Claimed, r: Result)|persist()]] runs in one transaction that starts with `pg_advisory_xact_lock(hashtext('author:<id>'))` ([[apps/bot/src/risk.ts#export async function lockAuthor|lockAuthor()]]). Two messages from the same person therefore can't race into duplicate tickets or double-counted risk, while different authors proceed in parallel.
 
 Labels are stored with their confidences, but only those at or above [[packages/shared/src/taxonomy.ts#export const LABEL_THRESHOLD|LABEL_THRESHOLD = 0.6]] are shown or scored. **Only labels new to this message add risk**, so re-analysis after an edit never double-charges.
 
@@ -71,7 +71,11 @@ Labels are stored with their confidences, but only those at or above [[packages/
 
 Risk is the sum of label weight × confidence, decayed with a 24-hour half-life ([[packages/shared/src/taxonomy.ts#export function decayedRisk|decayedRisk]]). Weights live in [[packages/shared/src/taxonomy.ts#export const LABEL_INFO|LABEL_INFO]] (Self-promo 4, Mean 10, Spammer 12, NSFW 15, Harassment 20, Scammer 35, Hate 40, Violent 50). Authors at or above [[packages/shared/src/taxonomy.ts#export const FLAG_THRESHOLD|FLAG_THRESHOLD = 25]] are flagged. The effect: one confident scam message flags immediately; a spammer cools off overnight; a single rude remark never flags anyone.
 
-**History.** `authors.risk_score` holds only the current value. Each time a message adds risk, the analyzer also writes a row to the [[packages/shared/src/schema.ts#export const riskEvents|risk_events]] ledger (author, message, delta, labels) in the same transaction, so the two can't disagree. The Bad actors profile replays that ledger with the same decay to draw risk over time ([[apps/web/src/components/AuthorProfile.tsx#function RiskChart|RiskChart]]). Migration `0006` backfilled the ledger from past analyses.
+**History.** `authors.risk_score` holds only the current value. Each time a message adds risk, the analyzer also writes a row to the [[packages/shared/src/schema.ts#export const riskEvents|risk_events]] ledger (author, message, delta, labels) in the same transaction, so the two can't disagree. The Bad actors profile replays that ledger with the same decay to draw risk over time ([[apps/web/src/components/AuthorProfile.tsx#function RiskChart|RiskChart]]). Migration `0006` backfilled the ledger from past analyses. Every risk change goes through one function, [[apps/bot/src/risk.ts#export async function addRisk|addRisk()]], which updates the score, writes the ledger row and emits `author.changed` together.
+
+**Behavior signals.** Risk also comes from what someone does, not just what a message says. Editing or deleting a message after it was flagged adds 8 ([[packages/shared/src/taxonomy.ts#export const BEHAVIOR_SIGNALS|BEHAVIOR_SIGNALS]]), once per message however many times it's edited. These go in the ledger (they show as violet chips on the profile) but not in label counts, which stay a record of what the classifier said.
+
+**Edits and deletes.** An edit first copies the text it replaces, with that version's labels and reason, into [[packages/shared/src/schema.ts#export const messageRevisions|message_revisions]], then overwrites the message and re-queues analysis ([[apps/bot/src/ingest.ts#export async function ingestEdit|ingestEdit()]]). An update that doesn't change the text (Discord sends these when a link preview loads) is ignored, so it no longer costs a re-analysis. A delete keeps the row and its last text ([[apps/bot/src/ingest.ts#export async function ingestDelete|ingestDelete()]]); the feed hides it, and moderators can open every version from "(edited)" or "message deleted". [When to change](/docs/decisions#edit-history)
 
 ## 6. Tickets
 
@@ -92,6 +96,7 @@ Every call goes through [[packages/shared/src/llm.ts#export async function asser
 - **Queue:** fairness by author in the claim query when a raid makes real questions wait; pg-boss when delayed jobs or more job types arrive. [More](/docs/decisions#the-work-queue)
 - **Throughput:** raise `ANALYZER_CONCURRENCY`, then move the analyzer into its own service with replicas when the oldest pending message is regularly over ~30 s old. [More](/docs/decisions#analysis-throughput)
 - **Classifier:** prompt caching when spend matters; a trained first pass once there are thousands of moderator-labeled messages. The eval gates every change. [More](/docs/decisions#the-classifier)
+- **Edit history:** a retention window once a privacy policy applies; tune or narrow the +8 if it flags people who simply apologised. [More](/docs/decisions#edit-history)
 - **Incident rule:** a per-category baseline once there are a few weeks of real history and the banner fires without a real incident. [More](/docs/decisions#the-incident-rule)
 
 ## Known limits

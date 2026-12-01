@@ -53,6 +53,9 @@ export default defineConfig({
         LINEAR_API_KEY: "",
         LINEAR_TEAM_KEY: "",
         LINEAR_WEBHOOK_SECRET,
+        // A small replay cap so the resync test needs hundreds of events, not thousands.
+        // Must stay above REPLAY_OVERLAP (100) or every reconnect would resync.
+        REPLAY_MAX: "300",
       },
     },
     {

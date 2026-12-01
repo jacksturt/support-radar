@@ -4,7 +4,6 @@
 import {
   BudgetExceededError,
   db,
-  decayedRisk,
   emit,
   LABEL_INFO,
   LABEL_THRESHOLD,
@@ -18,8 +17,9 @@ import { classify, ClassificationRefused, isRetryable, type Classification } fro
 import { prefilter, type Signal } from "./prefilter.js";
 import { upsertTicket } from "./tickets.js";
 import { checkLinkedAnswer, linkAnswer } from "./answers.js";
+import { addRisk, lockAuthor } from "./risk.js";
 
-const { messages, analyses, authors, riskEvents } = schema;
+const { messages, analyses, authors } = schema;
 
 const CONCURRENCY = Number(process.env.ANALYZER_CONCURRENCY ?? 3);
 const MAX_ATTEMPTS = 3;
@@ -123,7 +123,7 @@ async function persist(msg: Claimed, r: Result): Promise<void> {
 
   const replyId = await db.transaction(async (tx) => {
     // One author at a time: keeps risk math and ticket merging race-free.
-    await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${"author:" + msg.authorId}))`);
+    await lockAuthor(tx, msg.authorId);
 
     const previous = await tx.query.analyses.findFirst({ where: (a, { eq }) => eq(a.messageId, msg.id) });
     const values = {
@@ -148,19 +148,8 @@ async function persist(msg: Claimed, r: Result): Promise<void> {
     // re-analysis after an edit doesn't double-charge the author.
     const added = shown.filter((l) => !previous?.labels.includes(l));
     if (added.length) {
-      const author = await tx.query.authors.findFirst({ where: (a, { eq }) => eq(a.id, msg.authorId) });
-      if (author) {
-        const counts = { ...author.labelCounts };
-        let delta = 0;
-        for (const l of added) {
-          counts[l] = (counts[l] ?? 0) + 1;
-          delta += LABEL_INFO[l].riskWeight * (r.labelConfidence[l] ?? 0);
-        }
-        const risk = decayedRisk(author.riskScore, author.riskUpdatedAt) + delta;
-        await tx.update(authors).set({ labelCounts: counts, riskScore: risk, riskUpdatedAt: new Date() }).where(eq(authors.id, author.id));
-        await tx.insert(riskEvents).values({ authorId: author.id, messageId: msg.id, delta, labels: added });
-        await emit("author.changed", author.id, tx);
-      }
+      const delta = added.reduce((sum, l) => sum + LABEL_INFO[l].riskWeight * (r.labelConfidence[l] ?? 0), 0);
+      await addRisk(tx, msg.authorId, msg.id, delta, added);
     }
 
     if (r.ticket) await upsertTicket(tx, msg, r.ticket);

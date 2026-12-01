@@ -50,6 +50,13 @@
       "when": 1796090186135,
       "tag": "0006_risk_events",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1796153938900,
+      "tag": "0007_revisions_and_fixes",
+      "breakpoints": true
     }
   ]
 }

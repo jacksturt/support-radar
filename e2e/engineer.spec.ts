@@ -68,7 +68,6 @@ test("SR-066 a /engineer request shows as a 🛠 ticket, merges into an open one
   await expect(drawer.getByText("✓ Thread open in Discord")).toBeVisible();
 });
 
-test.afterAll(async () => {
-  const { pool } = await import("@radar/shared");
-  await pool.end();
-});
+// No pool.end() here: specs run in one worker and share the imported pool, so
+// ending it would break later specs that call bot code (history.spec.ts).
+// Playwright tears the worker down when the run ends.

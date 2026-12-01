@@ -1,5 +1,5 @@
 import { serve } from "@hono/node-server";
-import { BudgetExceededError, db, emit, optionalEnv, pool, requireEnv, schema, SCENARIOS } from "@radar/shared";
+import { BudgetExceededError, CATEGORIES, db, emit, HELPER_ROLE, optionalEnv, pool, requireEnv, schema, SCENARIOS } from "@radar/shared";
 import type { SnapshotDTO } from "@radar/shared/dto";
 import { desc, eq, inArray, sql } from "drizzle-orm";
 import { Hono, type MiddlewareHandler } from "hono";
@@ -14,7 +14,10 @@ import {
   activeIncidents,
   channelList,
   channelMessages,
+  helpers,
+  iops,
   latestSimRun,
+  messageHistory,
   messagesByIds,
   recentModActions,
   authorProfile,
@@ -24,11 +27,12 @@ import {
   ticketById,
   ticketList,
   ticketRepliesFor,
+  trends,
   unanswered,
 } from "./hydrate.js";
 import { clientCount, startHub, subscribe } from "./stream.js";
 
-const { tickets, incidents, modActions, simRuns, events } = schema;
+const { tickets, incidents, modActions, simRuns, events, issueFixes } = schema;
 
 const app = new Hono();
 const origins = optionalEnv("CORS_ORIGINS", "http://localhost:5173").split(",").map((s) => s.trim());
@@ -91,6 +95,9 @@ app.get("/api/messages", async (c) => {
 app.get("/api/channels", async (c) => c.json(await channelList()));
 app.get("/api/stats", async (c) => c.json(await stats()));
 app.get("/api/authors/risky", async (c) => c.json(await riskyAuthors()));
+app.get("/api/authors/helpers", async (c) => c.json(await helpers()));
+app.get("/api/trends", async (c) => c.json(await trends()));
+app.get("/api/iops", async (c) => c.json(await iops()));
 app.get("/api/authors/:id/profile", async (c) => {
   const profile = await authorProfile(c.req.param("id"));
   return profile ? c.json(profile) : c.json({ error: "not found" }, 404);
@@ -128,6 +135,12 @@ const admin: MiddlewareHandler = bearerAuth({ token: requireEnv("ADMIN_TOKEN") }
 
 app.post("/api/admin/check", admin, (c) => c.json({ ok: true }));
 
+// Edit history reveals deleted text, so it's behind the moderator token.
+app.get("/api/messages/:id/history", admin, async (c) => {
+  const history = await messageHistory(Number(c.req.param("id")));
+  return history ? c.json(history) : c.json({ error: "not found" }, 404);
+});
+
 async function requestModAction(values: typeof modActions.$inferInsert) {
   return db.transaction(async (tx) => {
     const [row] = await tx.insert(modActions).values(values).returning();
@@ -157,6 +170,17 @@ app.post("/api/authors/:id/timeout", admin, async (c) => {
     await requestModAction({ type: "timeout", targetAuthorId: c.req.param("id"), params: { minutes: body.minutes, reason: body.reason ?? "Flagged by Sturt's Station" } }),
     202,
   );
+});
+
+// Suggest-only: the dashboard flags likely Helpers, a moderator decides.
+app.post("/api/authors/:id/helper-role", admin, async (c) =>
+  c.json(await requestModAction({ type: "grant_role", targetAuthorId: c.req.param("id"), params: { role: HELPER_ROLE } }), 202),
+);
+
+app.post("/api/trends/fixes", admin, async (c) => {
+  const body = z.object({ category: z.enum(CATEGORIES), note: z.string().trim().min(3).max(300) }).parse(await c.req.json());
+  const [row] = await db.insert(issueFixes).values(body).returning();
+  return c.json(row, 201);
 });
 
 app.post("/api/incidents/:id/resolve", admin, async (c) => {

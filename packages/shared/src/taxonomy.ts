@@ -64,6 +64,44 @@ export const FLAG_THRESHOLD = 25;
 /** Risk halves every this many hours without new incidents. */
 export const RISK_HALF_LIFE_HOURS = 24;
 
+/**
+ * Behavior signals: risk added for what someone did, not what a message said.
+ * Editing or deleting a message after it was flagged is a classic way to hide
+ * a scam link or an insult once it's been seen. Recorded in the risk ledger
+ * (not label counts), once per message.
+ */
+export const BEHAVIOR_SIGNALS = {
+  edited_after_flag: { name: "Edited after flag", description: "Edited a message after it was flagged", riskWeight: 8 },
+  deleted_after_flag: { name: "Deleted after flag", description: "Deleted a message after it was flagged", riskWeight: 8 },
+} as const;
+export type BehaviorSignal = keyof typeof BEHAVIOR_SIGNALS;
+
+/**
+ * Helpfulness: the positive mirror of risk, from checked community answers.
+ * Each verdict scores points that halve every HELPER_HALF_LIFE_DAYS, so it
+ * reflects recent, sustained help. Slower than risk's 24h on purpose: being
+ * reliably right is built over weeks, not one good evening.
+ */
+export const HELPER_POINTS: Record<string, number> = { correct: 1, partial: 0.5, incorrect: -1, unsure: 0 };
+export const HELPER_HALF_LIFE_DAYS = 14;
+/** Suggest the Helper role at or above this score, with at least HELPER_MIN_CORRECT correct answers in the window. */
+export const HELPER_THRESHOLD = 2.5;
+export const HELPER_MIN_CORRECT = 3;
+/** Only answers checked within this many days count (older ones have decayed to almost nothing anyway). */
+export const HELPER_WINDOW_DAYS = 90;
+/** The Discord role a moderator can grant from the Helpers tab. */
+export const HELPER_ROLE = "Helper";
+
+/**
+ * Recurring issues: a category with this many tickets in RECURRING_WINDOW_DAYS
+ * needs a permanent fix (docs, automation or product), not more replies.
+ * Per category, because 5 billing tickets a month is a lot and 5 deploy
+ * questions isn't.
+ */
+export const RECURRING_WINDOW_DAYS = 30;
+export const RECURRING_THRESHOLDS: Record<string, number> = { billing: 5, account: 5, default: 8 };
+export const recurringThreshold = (category: string) => RECURRING_THRESHOLDS[category] ?? RECURRING_THRESHOLDS.default!;
+
 export function decayedRisk(score: number, updatedAt: Date | string | null, now = Date.now()): number {
   if (!updatedAt || score <= 0) return 0;
   const hours = (now - new Date(updatedAt).getTime()) / 3_600_000;

@@ -24,7 +24,7 @@ Each entry has the same parts:
 | Browser transport | SSE + REST | The browser needs to send frequent messages, not just occasional clicks (presence, typing, co-editing) | WebSocket with the same replay |
 | Event bus | Postgres outbox + `LISTEN/NOTIFY` | Sustained hundreds of events/sec, commit latency rising with event rate, or dozens of listening processes | Keep the outbox; add a relay into Redis or NATS |
 | Hydration | Each API replica hydrates each event | More than ~5 API replicas, or hydration queries showing up in database load | Hydrate once in the relay, publish full payloads |
-| Replay | From the `events` table, last 2,000 rows | Browsers can be more than 2,000 events behind | A "resync" signal that makes the browser reload its snapshot |
+| Replay | From the `events` table; past 2,000 rows behind, a `resync` frame makes the browser reload its snapshot | A resync becomes routine, or replays get slow | Tune the cap; a retention job |
 | Outbox size | Kept forever | Millions of rows, or the replay query slowing | A retention job: keep the longest reconnect window you support |
 | Work queue | `FOR UPDATE SKIP LOCKED` | Delayed jobs, priorities, more job types, or a raid starving real questions | pg-boss (still Postgres), then a dedicated queue |
 | Analysis throughput | 3 concurrent Claude calls in the bot process | The oldest pending message is regularly more than ~30 s old | A separate analyzer service with replicas |
@@ -32,6 +32,11 @@ Each entry has the same parts:
 | Discord gateway | One bot process | 2,500 servers (Discord requires sharding), or deploy gaps losing messages | Sharding; a hot standby with leader election |
 | Classifier | Regex pre-filter + Claude Haiku on every message | LLM spend becomes a real line item, or there are thousands of labeled real messages | Prompt caching, then a cheap trained first pass with Claude for the hard cases |
 | Answer checking | Claude Sonnet, no grounding | A Railway docs index exists, or volume grows | Ground answers in retrieved docs; a cheaper first pass |
+| Edit history | Every edit saves the replaced text and its labels | Revisions table in the millions, or a privacy/retention policy | Retention window; encrypt or drop deleted text after N days |
+| Helpers | Score computed on read from checked answers | Thousands of answers a day, or the Helpers tab getting slow | A stored score + ledger, like risk |
+| Repeat issues | Grouped by category, title words as hints | One category hides several different problems | Cluster by embedding similarity, LLM-named clusters |
+| IOPS | Five numbers from tickets, answers and fixes | Staff replies happen in threads the bot doesn't ingest, or there are per-engineer identities | Ingest thread replies; per-engineer metrics with Discord login |
+| Notifications | Browser notifications while the dashboard is open | On-call people need alerts with the tab closed, or on their phone | Web Push (service worker + server sender), then PagerDuty/Slack routing |
 | Ticket scope | Every question becomes a ticket | The bot can point people to docs and past threads | Links first; a ticket only when they didn't help |
 | Incident rule | 3 people in 10 minutes | Three reports in ten minutes is normal on a busy day | A per-category baseline (alert on a jump above normal) |
 | Moderation | Suggest only; a person acts | Raids outpace moderators | Automatic timeouts only for conclusive floods, reversible and audited |
@@ -82,18 +87,18 @@ Each entry has the same parts:
 
 ### Replay and the outbox
 
-- **Today:** a reconnecting browser sends the last id it saw; the API replays everything after `id − 100` ([[apps/api/src/stream.ts#const REPLAY_OVERLAP = 100|REPLAY_OVERLAP]], for transactions that commit out of id order), at most [[apps/api/src/stream.ts#const MAX_REPLAY = 2000|MAX_REPLAY = 2000]] rows, collapsed per object. Rows are never deleted.
+- **Today:** a reconnecting browser sends the last id it saw; the API replays everything after `id − 100` ([[apps/api/src/stream.ts#const REPLAY_OVERLAP = 100|REPLAY_OVERLAP]], for transactions that commit out of id order), at most [[apps/api/src/stream.ts#const MAX_REPLAY = Number|MAX_REPLAY = 2000]] rows, collapsed per object. Rows are never deleted.
 - **Why:** the outbox already exists for NOTIFY, so it doubles as the replay log at no extra cost.
+- **Too far behind:** past 2,000 rows the API sends one `resync` frame instead, and the browser reloads its snapshot and carries on from the newest id ([[apps/web/src/store.ts#const resync = async|resync()]]). Until 2026-12-01 it replayed the oldest 2,000 and silently dropped the rest.
 - **What it costs:**
-  - **Replay past 2,000 events loses data:** a browser further behind than that receives the oldest 2,000 and silently misses the rest.
+  - **A resync is a full reload** of tickets, bad actors and the open channel: a few hundred milliseconds and a reset scroll position.
   - **The overlap is a safety margin, not a guarantee:** a transaction that stays open while more than 100 later events commit could still be skipped.
   - **The table grows forever.**
 - **Change when:**
-  - a browser can plausibly fall more than 2,000 events behind: a busy server times the longest sleep you expect, e.g. 5 events/sec × 10 minutes = 3,000;
+  - resyncs become routine (log them): lower the cap if replays are slow, raise it if resyncs are frequent and snapshots are heavy;
   - any long-running transaction writes events;
   - `events` reaches millions of rows, or the replay query shows up as slow.
 - **Move to:**
-  - **Resync:** when replay would exceed the cap, send a "resync" event and have the browser reload its snapshot.
   - **Exact ordering:** record each transaction's id (`pg_current_xact_id()`) on the event and only replay rows known to be committed, as change-data-capture tools do.
   - **Retention:** a daily job deleting events older than the longest reconnect window you support (a day is generous). A browser that's been away longer resyncs.
 - **Effort:** small for each.
@@ -179,6 +184,53 @@ Each entry has the same parts:
 - **Change when:** label weights or the half-life change (store the weights used on each row, or the old history redraws with the new formula); moderators need to reset or adjust someone's score by hand (add an adjustment row type, never edit the score alone); the ledger reaches millions of rows (summarise old rows per day).
 - **Move to:** a `kind` column (flag, manual adjustment, appeal) and the weight version on each row.
 - **Effort:** small.
+
+## Community
+
+### Edit history
+
+- **Today:** an edit copies the text it replaces into [[packages/shared/src/schema.ts#export const messageRevisions|message_revisions]], with the labels and reason that version had, before overwriting `messages.content` ([[apps/bot/src/ingest.ts#export async function ingestEdit|ingestEdit()]]). A delete keeps the row and its last text. Editing or deleting a flagged message adds 8 risk once per message ([[packages/shared/src/taxonomy.ts#export const BEHAVIOR_SIGNALS|BEHAVIOR_SIGNALS]]). Only moderators can read old versions and deleted text (`GET /api/messages/:id/history` needs the admin token).
+- **Why:** "post a scam, edit it into something harmless once it's been seen" and "delete the insult" are the two classic ways to hide from moderators. Copy-on-edit keeps `messages` the fast current view (the feed never joins history) and costs one insert per real edit, which is rare. Discord also fires updates for embed unfurls; those don't change the text, so they save nothing and no longer cost a re-analysis.
+- **What it costs:** deleted text is kept indefinitely, which is a privacy cost: people delete things they regret. The +8 can't tell remorse from evasion.
+- **Change when:** a retention or privacy policy applies (GDPR erasure requests, a community rule that deleted means gone); the revisions table reaches millions of rows; moderators report the +8 flagging people who simply apologised.
+- **Move to:** a retention window (purge revisions and deleted text after, say, 30 days, unless the message was flagged); per-signal weights tuned from moderator feedback; only count "edited after flag" when the new version is no longer flagged.
+- **Effort:** small.
+
+### Helpers: computed on read
+
+- **Today:** the Helpers tab and profiles compute each person's score from `ticket_replies` on every request ([[apps/api/src/hydrate.ts#async function helperRows|helperRows()]]): correct +1, partial +½, incorrect −1, each halving every 14 days ([[packages/shared/src/taxonomy.ts#export const HELPER_POINTS|HELPER_POINTS]]). At 2.5 with at least 3 correct answers, the person is suggested for the Helper role. A moderator grants it (a `grant_role` moderator action the bot carries out); it's never automatic.
+- **Why:** checked answers are few (one per answer a model graded), so one grouped query is cheap, and there's no second copy of the score to keep in step. A 14-day half-life (risk uses 24 hours) because being reliably right is built over weeks, and a wrong answer should cost as much as a right one earns.
+- **What it costs:** the query scans the window on every load; there's no history chart like risk has; the score only sees answers the checker linked to a ticket, so help in threads or DMs doesn't count.
+- **Change when:** thousands of checked answers a day, or the Helpers query shows up in database load; moderators want to see how someone's helpfulness changed over time; the role is granted to people the community doesn't consider helpers (tune the threshold).
+- **Move to:** a stored score plus a ledger, exactly like risk (`risk_events` is the template). Count reactions or "this helped" buttons from the asker as a second signal.
+- **Effort:** small.
+
+### Repeat issues by category
+
+- **Today:** Trends groups the last 30 days of tickets by category against a per-category threshold ([[packages/shared/src/taxonomy.ts#export const RECURRING_THRESHOLDS|RECURRING_THRESHOLDS]]: 5 for billing and account, 8 otherwise), lists the title words that keep coming up, and compares the ticket rate in the 4 weeks before a recorded fix with the rate since ([[apps/api/src/hydrate.ts#export async function trends|trends()]]).
+- **Why:** categories already exist on every ticket, the result is explainable ("11 database tickets, threshold 8"), and title words are a free hint at the specific problem. The before/after rate answers "did the docs fix work?", which is the point: users should never have to reach out for support.
+- **What it costs:** one category can hide several unrelated problems (Postgres connection strings and backups are both "database"); words miss synonyms; a fixed threshold ignores how busy the server is.
+- **Change when:** a category is over threshold but its tickets don't share a problem; there are enough tickets that per-category thresholds should scale with volume; product and docs teams want this as a weekly report rather than a tab.
+- **Move to:** cluster ticket summaries by embedding similarity and have Claude name each cluster; thresholds as a share of all tickets; a weekly digest posted to Slack or Linear with links to the example tickets.
+- **Effort:** medium for clustering, small for the rest.
+
+### IOPS: what "human interactions" means here
+
+- **Today:** [Support Engineering is Engineering](https://blog.railway.com/p/support-engineering-is-engineering) talks about increasing "the IOPS between human interactions" without defining a metric. The Trends tab defines five, over the last 7 days ([[apps/api/src/hydrate.ts#export async function iops|iops()]]): median minutes from a ticket opening to its **first human response** (a linked community answer or a staff thread, whichever is first); the share of tickets answered **within an hour**; checked **answers per day** and the share graded wrong; tickets **resolved per day**; and **tickets avoided** by recorded fixes, (rate before − rate since) × weeks since.
+- **Why:** each is computed from data the system already has, each moves the right way when support gets better, and together they cover both halves of the post: more and faster human contact, and fewer tickets because the cause got fixed ("users should never have to reach out for support").
+- **What it costs:** staff replies inside Discord threads aren't ingested, so a thread counts only when it's opened; there's one shared admin token, so nothing is per engineer; "tickets avoided" assumes the trend before the fix would have continued.
+- **Change when:** support engineers mostly reply in threads (ingest thread messages and count a staff reply as a response); there's Discord login (per-engineer conversations and response times); the numbers are used for decisions (store a daily snapshot so they have a history and a chart).
+- **Move to:** ingest thread replies from members with a staff role; a nightly `iops_daily` row per metric; a weekly digest alongside repeat issues.
+- **Effort:** small for snapshots, medium for thread ingest.
+
+### Notifications in the browser, not push (yet)
+
+- **Today:** each viewer turns on browser notifications from 🔔 in the header and picks kinds (incidents, urgent tickets, scams aimed at someone, engineer requests, wrong answers, newly flagged members), saved in their browser. The dashboard fires them from state transitions on the stream ([[apps/web/src/notify.ts#export function noticesBetween|noticesBetween()]]); a snapshot load is the baseline, so opening the page never replays old news. Each notification has a tag, so several open tabs replace one notification instead of stacking.
+- **Why:** it reuses the live stream that already exists, needs no server changes, no keys and no stored subscriptions, and covers the common case: an on-call engineer with the dashboard open in a background tab.
+- **What it costs:** nothing arrives with the tab closed or the laptop asleep; preferences don't follow you to another browser; there's no escalation if nobody looks.
+- **Change when:** on-call people need alerts with the dashboard closed or on their phone; there's more than one person on call (route by rota); an alert must be acknowledged.
+- **Move to:** Web Push: a service worker, a `push_subscriptions` table with each viewer's preferences, and a sender that listens to the outbox and applies the same `noticesBetween` rules server side (the function is pure for this reason). Then PagerDuty or Slack for escalation.
+- **Effort:** medium.
 
 ## Support workflow
 

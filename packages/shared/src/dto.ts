@@ -26,6 +26,63 @@ export type AuthorProfileDTO = {
   riskEvents: RiskEventDTO[];
   /** Moderator actions aimed at this author, newest first. */
   actions: ModActionDTO[];
+  /** Their checked community answers: the Helpers side of the profile. */
+  helpfulness: HelpfulnessDTO;
+};
+
+/** Verdict counts and the decayed helpfulness score (taxonomy.ts HELPER_*), over HELPER_WINDOW_DAYS. */
+export type HelpfulnessCounts = { score: number; correct: number; partial: number; incorrect: number; unsure: number };
+
+export type HelpfulnessDTO = HelpfulnessCounts & {
+  /** Newest first, up to 20. */
+  answers: { verdict: string; explanation: string | null; ticketId: number; ticketTitle: string | null; message: MessageDTO }[];
+};
+
+/** A row in the Helpers tab. */
+export type HelperDTO = HelpfulnessCounts & {
+  author: AuthorDTO;
+  lastAnswerAt: string;
+  /** Over the threshold: suggest the Helper role to a moderator. Never granted automatically. */
+  suggested: boolean;
+  /** The latest "grant Helper role" action for this person, if any. */
+  roleAction: ModActionDTO | null;
+};
+
+/**
+ * "IOPS between human interactions" made concrete: how quickly and how often
+ * people get a human answer, over the last `windowDays`. See docs/decisions.md.
+ */
+export type IopsDTO = {
+  windowDays: number;
+  ticketsOpened: number;
+  /** Median minutes from a ticket opening to its first human response (a linked answer or a staff thread). Null with no responses. */
+  medianFirstReplyMinutes: number | null;
+  /** Share of tickets opened in the window that got a human response within an hour (0-1). */
+  repliedWithinHour: number | null;
+  /** Checked community answers per day, and the share graded incorrect. */
+  answersPerDay: number;
+  wrongAnswerShare: number | null;
+  resolvedPerDay: number;
+  /** Estimated tickets that didn't happen because of recorded fixes: (rate before − rate since) × weeks since, summed. */
+  ticketsAvoided: number;
+  fixes: number;
+};
+
+/** One category in the Trends tab: is the same problem coming back? */
+export type TrendDTO = {
+  category: string;
+  /** Tickets in the last RECURRING_WINDOW_DAYS, and the count that makes it a repeat issue. */
+  count: number;
+  threshold: number;
+  recurring: boolean;
+  /** Tickets per week for the last 8 weeks, oldest first. */
+  weekly: number[];
+  /** Words that keep showing up in this category's ticket titles. */
+  terms: { term: string; count: number }[];
+  /** Recent tickets, newest first, up to 5. */
+  examples: { id: number; title: string; createdAt: string }[];
+  /** The latest recorded fix, and the ticket rate either side of it. */
+  fix: { id: number; note: string; fixedAt: string; perWeekBefore: number; perWeekAfter: number } | null;
 };
 
 export type AnalysisDTO = {
@@ -51,7 +108,15 @@ export type MessageDTO = {
   author: AuthorDTO;
   analysis: AnalysisDTO | null;
   ticketId: number | null;
+  /** Earlier versions saved by edits (see MessageHistoryDTO). */
+  revisions: number;
 };
+
+/** One version of a message's text, with the labels it had then. */
+export type MessageVersionDTO = { content: string; labels: string[]; rationale: string | null; postedAt: string; replacedAt: string | null };
+
+/** A message's edit history, moderators only (it includes deleted text). Versions are oldest first; the last is current. */
+export type MessageHistoryDTO = { message: MessageDTO; versions: MessageVersionDTO[] };
 
 export type TicketDTO = {
   id: number;
@@ -150,4 +215,6 @@ export type StreamEvents = {
   channels: ChannelDTO[];
   mod_action: ModActionDTO;
   sim: SimRunDTO;
+  /** Too far behind to replay: reload the snapshot, then carry on from this frame's id. */
+  resync: { reason: string };
 };

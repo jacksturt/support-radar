@@ -6,6 +6,40 @@ order: 2
 
 In the spirit of [Railway's changelog](https://railway.com/changelog), but daily: one entry for each day something shipped, newest first. Each entry lists its commits at the bottom.
 
+## #0005: Helpers, repeat issues, edit history, and notifications
+
+**2026-12-01**
+
+Until today Sturt's Station mostly watched for things going wrong. Today it learned to notice things going right: the members whose answers are reliably correct, and the fixes that made a whole category of questions go away. Let's get into it! 🚉
+
+### Helpers
+
+Every community answer already gets checked. Now those verdicts add up. The new **Helpers** tab ranks members by a helpfulness score (✅ +1, ◐ +½, ⚠️ −1, halving every 14 days), and anyone over the threshold with at least three correct answers is marked **⭐ Suggested Helper**. A moderator can grant them a Helper role in Discord with one click; the bot creates the role the first time ([[apps/bot/src/mod-actions.ts#async function grantRole|grantRole()]]). It's a suggestion, never automatic. Profiles now open for anyone, not just bad actors, and show every checked answer with its verdict.
+
+### Trends: is the same problem coming back?
+
+Incident detection catches three reports in ten minutes. **Trends** watches weeks. Each category gets its ticket count for the last 30 days against its own threshold, eight weekly bars, the words that keep coming up ("postgres ×10"), and example tickets. Over the threshold, it's marked **🔁 Repeat issue: needs a permanent fix**. Record the fix ("rewrote the Postgres connection docs") and Trends shows the ticket rate before and since, so you can see whether it worked ([[apps/api/src/hydrate.ts#export async function trends|trends()]]).
+
+### IOPS, measured
+
+Railway's post talks about increasing "the IOPS between human interactions" but doesn't say how to measure it. Trends now opens with five numbers that do: median time to the first human reply, the share answered within an hour, community answers per day (and how many were wrong), tickets resolved per day, and tickets avoided by fixes ([[apps/api/src/hydrate.ts#export async function iops|iops()]]).
+
+### Every version of a message
+
+Posting a scam and editing it into "gm everyone" once it's been seen no longer works. Each edit saves the text it replaces, with the verdict that version had. Moderators click "(edited)" or "message deleted" to see every version, flagged ones in red ([[apps/web/src/components/MessageHistory.tsx#export function MessageHistory|MessageHistory]]). Editing or deleting a message after it was flagged adds a little risk, once per message.
+
+### Notifications
+
+Click 🔕 in the header to get browser notifications for possible incidents, urgent tickets, scams aimed at someone, engineer requests, wrong answers and newly flagged members, and switch off the ones you don't want. They work while the dashboard is open, even in a background tab. Click one to jump straight to the ticket ([[apps/web/src/notify.ts#export function useNotifications|useNotifications()]]).
+
+### Fixes and improvements
+
+- We fixed a dashboard more than 2,000 events behind silently missing the rest. The API now sends a `resync` and the dashboard reloads its snapshot ([[apps/web/src/store.ts#const resync = async|resync()]]).
+- We stopped re-analyzing a message when Discord sends an "edit" that doesn't change the text, like a link preview loading. That was an LLM call each time.
+- We moved every risk change into one function ([[apps/bot/src/risk.ts#export async function addRisk|addRisk()]]), so the score, its history and the live update can't drift apart.
+- We widened the triage panel on large screens so all six tabs fit.
+- The demo seed now has eight weeks of history.
+
 ## #0004: Bad actor profiles, a stream that always comes back, Sturt's Station
 
 **2026-11-30**

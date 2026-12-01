@@ -1,8 +1,9 @@
 import type { Message, PartialMessage, User, GuildMember } from "discord.js";
-import { db, emit, schema } from "@radar/shared";
+import { BEHAVIOR_SIGNALS, db, emit, schema, type BehaviorSignal, type Tx } from "@radar/shared";
 import { and, eq, sql } from "drizzle-orm";
+import { addRisk, lockAuthor } from "./risk.js";
 
-const { authors, messages } = schema;
+const { authors, messages, messageRevisions, riskEvents } = schema;
 
 /** Messages older than this when first seen (backfill) are stored but not sent to the LLM. */
 const ANALYZE_MAX_AGE_MS = 24 * 3_600_000;
@@ -60,31 +61,67 @@ export async function ingestMessage(msg: Message, opts: { selfId: string }): Pro
   });
 }
 
-/** Edits re-queue analysis: editing a harmless message into a scam is a classic evasion trick. */
+/**
+ * Edits re-queue analysis: editing a harmless message into a scam is a classic
+ * evasion trick. The text being replaced is saved first, with the labels it
+ * had, so moderators can see every version (message_revisions). Editing a
+ * flagged message also adds a little risk: the other half of the trick is
+ * editing a scam into something harmless once it's been seen.
+ */
 export async function ingestEdit(msg: Message, opts: { selfId: string }): Promise<void> {
+  const content = renderContent(msg);
   await db.transaction(async (tx) => {
-    const updated = await tx
+    const current = await tx.query.messages.findFirst({ where: (m, { eq }) => eq(m.discordId, msg.id) });
+    if (!current || current.content === content) return; // not stored, or nothing changed (an embed unfurl)
+    await lockAuthor(tx, current.authorId);
+    const analysis = await tx.query.analyses.findFirst({ where: (a, { eq }) => eq(a.messageId, current.id) });
+    await tx.insert(messageRevisions).values({
+      messageId: current.id,
+      content: current.content,
+      labels: analysis?.labels ?? [],
+      rationale: analysis?.rationale ?? null,
+      postedAt: current.editedAt ?? current.createdAt,
+    });
+    await tx
       .update(messages)
       .set({
-        content: renderContent(msg),
+        content,
         editedAt: msg.editedAt ?? new Date(),
         analysisStatus: msg.author.id === opts.selfId ? "skipped" : "pending",
         attempts: 0,
       })
-      .where(eq(messages.discordId, msg.id))
-      .returning({ id: messages.id });
-    if (updated[0]) await emit("message.updated", updated[0].id, tx);
+      .where(eq(messages.id, current.id));
+    if (analysis?.labels.length) await behaviorRisk(tx, current.authorId, current.id, "edited_after_flag");
+    await emit("message.updated", current.id, tx);
   });
 }
 
-/** Soft delete: the row is kept for the moderation audit trail but hidden in the feed. */
+/** Soft delete: the row and its last text are kept for moderators but hidden in the feed. */
 export async function ingestDelete(msg: Message | PartialMessage): Promise<void> {
   await db.transaction(async (tx) => {
     const updated = await tx
       .update(messages)
       .set({ deletedAt: new Date() })
       .where(and(eq(messages.discordId, msg.id), sql`${messages.deletedAt} is null`))
-      .returning({ id: messages.id });
-    if (updated[0]) await emit("message.deleted", updated[0].id, tx);
+      .returning({ id: messages.id, authorId: messages.authorId });
+    const row = updated[0];
+    if (!row) return;
+    const analysis = await tx.query.analyses.findFirst({ where: (a, { eq }) => eq(a.messageId, row.id) });
+    if (analysis?.labels.length) {
+      await lockAuthor(tx, row.authorId);
+      await behaviorRisk(tx, row.authorId, row.id, "deleted_after_flag");
+    }
+    await emit("message.deleted", row.id, tx);
   });
+}
+
+/** Add a behavior signal's risk, at most once per message and signal. */
+async function behaviorRisk(tx: Tx, authorId: string, messageId: number, signal: BehaviorSignal): Promise<void> {
+  const [already] = await tx
+    .select({ id: riskEvents.id })
+    .from(riskEvents)
+    .where(and(eq(riskEvents.messageId, messageId), sql`${signal} = any(${riskEvents.labels})`))
+    .limit(1);
+  if (already) return;
+  await addRisk(tx, authorId, messageId, BEHAVIOR_SIGNALS[signal].riskWeight, [signal], { countLabels: false });
 }

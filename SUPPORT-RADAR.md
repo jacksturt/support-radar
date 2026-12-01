@@ -241,7 +241,7 @@ The in-app page [Decisions and when to change them](https://web-production-53dfc
 ## Known problems
 
 - **Single gateway.** If the bot is down, backfill only covers 50 messages per channel. Scaling would need sharding plus leader election.
-- **NOTIFY isn't durable on its own.** Replay depends on the browser's `Last-Event-ID`. The outbox needs a retention job, and replay is capped at 2000 events.
+- **NOTIFY isn't durable on its own.** Replay depends on the browser's `Last-Event-ID`. The outbox needs a retention job. A browser more than 2,000 events behind resyncs (reloads its snapshot) instead of replaying.
 - **The LLM makes mistakes.** Conservative prompting and a 0.6 display threshold help. The eval set is small and written by one person. Labels can be biased against dialects and non-native English.
 - **Prompt injection is mitigated, not solved.** But nothing happens automatically.
 - **Privacy.** Content goes to a third-party LLM and is soft-deleted, not erased. A real deployment needs retention rules, a privacy notice and secret redaction.
@@ -262,6 +262,7 @@ In the spirit of Railway's weekly changelog, but daily. The full entries live in
 
 | # | Date | Headline |
 |---|---|---|
+| #0005 | 2026-12-01 | Helpers, repeat issues (Trends), IOPS, edit history, notifications, resync |
 | #0004 | 2026-11-30 | Bad actor profiles, a stream that always comes back, Sturt's Station |
 | #0003 | 2026-11-28 | Talk to an Engineer, Linear sync, a dashboard for your phone, docs in the app |
 | #0002 | 2026-11-25 | Every question gets a ticket, community answers get checked |

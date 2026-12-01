@@ -68,7 +68,7 @@ api --> web: only what happened after 312
 [[apps/api/src/stream.ts#export async function subscribe|subscribe()]] then closes the window between "snapshot taken" and "stream open":
 
 1. Register the client **first**, with a `pending` queue, so live events that arrive during replay are held, not lost.
-2. Read outbox rows after `since − REPLAY_OVERLAP` (capped at [[apps/api/src/stream.ts#const MAX_REPLAY = 2000|MAX_REPLAY = 2000]]), remember every id read in `replayed`, and **collapse them per object**: a message created then analyzed is sent once, fully hydrated, at the position of its last change.
+2. Read outbox rows after `since − REPLAY_OVERLAP`, remember every id read in `replayed`, and **collapse them per object**: a message created then analyzed is sent once, fully hydrated, at the position of its last change. If there are more than [[apps/api/src/stream.ts#const MAX_REPLAY = Number|MAX_REPLAY = 2000]] rows, send one `resync` frame instead (below).
 3. Drain the queue, skipping ids already in `replayed`, and go live in the same synchronous step, so nothing can land between the two.
 
 Because frames carry the outbox id as the SSE `id`, the browser knows the last id it saw, and every reconnect resumes from it: a phone that sleeps for ten minutes gets the missed changes when it wakes.
@@ -78,6 +78,8 @@ Because frames carry the outbox id as the SSE `id`, the browser knows the last i
 - reopens the stream on any error with `?since=<last id seen>`, waiting 1 s, 2 s, 4 s… up to 15 s between attempts;
 - reconnects at once when the browser fires `online`;
 - treats 45 s without any frame or ping as a dead connection and reconnects. Laptop sleep and network switches can leave a socket that never reports an error.
+
+**Too far behind: resync.** A tab that slept through a raid can be thousands of events behind. Replaying them all is slow (each is hydrated), and replaying only the first 2,000 would silently drop the rest, which is what this used to do. Instead the API sends a single `resync` frame whose id is the newest event. The browser reloads its snapshot (tickets, bad actors, moderator actions, then the open channel), holding any live frames that arrive meanwhile and applying them after the snapshot so newer state wins ([[apps/web/src/store.ts#const resync = async|resync()]]), then carries on from that id. [[e2e/feed.spec.ts#SR-070 a tab too far behind|SR-070]] covers it; `REPLAY_MAX` lowers the cap for tests.
 
 Testing tip: DevTools' **Offline** setting doesn't close a stream that's already open, so the dot stays green. See checklist item SR-031 for a way to force a disconnect.
 
@@ -130,12 +132,12 @@ Full reasoning, costs and migration paths are on [Decisions and when to change t
 - **SSE → WebSocket** when the browser needs to *send* often: presence, typing, co-editing. Not for scale; presence alone can ride on SSE plus a heartbeat POST. [More](/docs/decisions#sse-to-the-browser)
 - **Add Redis or NATS behind the outbox** at sustained hundreds of events/sec (watch commit latency against event rate), dozens of listening processes, or events that must leave this database. Keep the outbox; add one relay. [More](/docs/decisions#postgres-as-the-event-bus)
 - **Hydrate once instead of per replica** past about 5 API replicas. [More](/docs/decisions#hydrating-once-per-replica)
-- **A resync signal** as soon as a browser can fall more than 2,000 events behind; **a retention job** once `events` reaches millions of rows. [More](/docs/decisions#replay-and-the-outbox)
+- **Raise or lower `MAX_REPLAY`** by measuring how long a resync takes against a replay: resync costs a snapshot load (a few hundred ms); replay costs one hydration per object. **A retention job** once `events` reaches millions of rows. [More](/docs/decisions#replay-and-the-outbox)
 
 ## Known limits
 
 - **NOTIFY isn't durable on its own.** If a replica's `LISTEN` connection is down, its connected clients miss live events until *they* reconnect and replay.
-- **Replay is capped at 2,000 events, silently.** A browser further behind gets the oldest 2,000 and misses the rest; the fix is a resync signal ([when](/docs/decisions#replay-and-the-outbox)).
+- **A resync drops the feed's scroll position and the "new" flash** for messages it reloads. It's rare (only after more than 2,000 events), and correct beats smooth.
 - **The overlap is a margin, not a proof.** A transaction that stays open while more than 100 later events commit could still be skipped on reconnect. With short analysis transactions that doesn't happen in practice; the rigorous fix is to record each transaction's id (`pg_current_xact_id()`) on the event and only replay rows whose transactions are known to be committed, as change-data-capture tools do.
 - **Live delivery is still commit order, not id order.** A connected browser can receive 282 before 281. Nothing depends on id order inside the browser (everything is upserted by id), so this only matters for replay, which the overlap handles.
 - **The outbox grows forever.** It needs a retention job (anything older than the longest plausible reconnect window can go).

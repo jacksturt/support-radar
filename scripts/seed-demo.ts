@@ -1,7 +1,7 @@
 // Populates a local database with a realistic slice of support traffic so the
 // dashboard can be explored without Discord or an API key:  npm run seed
 // Uses fake ids prefixed "demo-"; safe to run repeatedly.
-import { db, emit, LABEL_INFO, pool, schema, type Label } from "@radar/shared";
+import { BEHAVIOR_SIGNALS, db, emit, LABEL_INFO, pool, schema, type Label } from "@radar/shared";
 import { sql } from "drizzle-orm";
 
 const { channels, authors, messages, analyses, tickets, incidents, riskEvents } = schema;
@@ -106,6 +106,124 @@ for (const [i, s] of seeds.entries()) {
     await emit("message.created", m!.id, tx);
   });
 }
+
+// Evasion: Moonbag posts a fake Nitro link, it's flagged, and they edit it into
+// something harmless. The scam survives in message_revisions with its verdict,
+// and the edit itself adds "edited after flag" risk.
+await db.transaction(async (tx) => {
+  const at = (min: number) => new Date(Date.now() - min * 60_000);
+  const scam = { scam_phishing: 0.92 };
+  const [m] = await tx
+    .insert(messages)
+    .values({ discordId: `demo-${run}-edited`, channelId: CH.general, authorId: "demo-moon", content: "gm everyone ☀️", createdAt: at(3.5), editedAt: at(3), analysisStatus: "done" })
+    .returning({ id: messages.id });
+  await tx.insert(schema.messageRevisions).values({
+    messageId: m!.id,
+    content: "🎁 free Discord Nitro for Railway users, claim before it expires: dlscord-gift.com/railway",
+    labels: ["scam_phishing"],
+    rationale: "Fake Nitro giveaway on a lookalike domain (dlscord, not discord): classic credential phishing.",
+    postedAt: at(3.5),
+    replacedAt: at(3),
+  });
+  await tx.insert(analyses).values({ messageId: m!.id, sentiment: 0.4, intent: "chitchat", labels: [], labelConfidence: {}, rationale: "seeded demo data", source: "llm", model: "seed", latencyMs: 700 });
+  const scamRisk = LABEL_INFO.scam_phishing.riskWeight * scam.scam_phishing;
+  const editRisk = BEHAVIOR_SIGNALS.edited_after_flag.riskWeight;
+  await tx.execute(sql`
+    update authors set risk_score = risk_score + ${scamRisk + editRisk}, risk_updated_at = now(),
+      label_counts = label_counts || jsonb_build_object('scam_phishing', coalesce((label_counts->>'scam_phishing')::int, 0) + 1)
+    where id = 'demo-moon'`);
+  await tx.insert(riskEvents).values([
+    { authorId: "demo-moon", messageId: m!.id, delta: scamRisk, labels: ["scam_phishing"], createdAt: at(3.5) },
+    { authorId: "demo-moon", messageId: m!.id, delta: editRisk, labels: ["edited_after_flag"], createdAt: at(3) },
+  ]);
+  await emit("author.changed", "demo-moon", tx);
+  await emit("message.created", m!.id, tx);
+});
+
+// Eight weeks of history: resolved tickets and checked community answers, so
+// Trends has repeat issues to find (database questions keep coming; a
+// networking docs fix 24 days ago worked) and Helpers has people to suggest
+// (Priya's answers are reliably right; Alex's often aren't). Inserted after
+// the live seed so tickets #1-#5 keep their ids.
+await db.insert(authors).values(
+  [
+    { id: "demo-kai", displayName: "Kai" },
+    { id: "demo-noor", displayName: "Noor" },
+    { id: "demo-lee", displayName: "Lee" },
+  ].map((p) => ({ ...p, username: p.displayName.toLowerCase(), isBot: true })),
+).onConflictDoNothing();
+type Past = { days: number; cat: string; title: string; who: string; ch?: string; answer?: { by: string; verdict: "correct" | "partial" | "incorrect"; text: string } };
+const right = (text: string) => ({ by: "demo-priya", verdict: "correct" as const, text });
+const past: Past[] = [
+  // database: the same question, over and over (a docs gap)
+  { days: 2, cat: "database", title: "Can't connect app to Postgres", who: "demo-kai", answer: right("use a reference variable: DATABASE_URL=${{Postgres.DATABASE_URL}} in your service variables") },
+  { days: 4, cat: "database", title: "DATABASE_URL undefined in Node app", who: "demo-noor", answer: right("the variable has to be on the app service, not just the database. add a reference variable") },
+  { days: 6, cat: "database", title: "Postgres connection refused from service", who: "demo-lee", answer: { by: "demo-alex", verdict: "incorrect", text: "postgres only accepts connections from your laptop, you need a VPN" } },
+  { days: 9, cat: "database", title: "How to connect to Postgres from Next.js", who: "demo-dana", answer: right("add DATABASE_URL as a reference variable and read process.env.DATABASE_URL at runtime, not build time") },
+  { days: 12, cat: "database", title: "Connecting to Postgres over private network", who: "demo-kai", answer: right("use postgres.railway.internal from services in the same project and environment") },
+  { days: 15, cat: "database", title: "Postgres connection string not working", who: "demo-sam" },
+  { days: 19, cat: "database", title: "ECONNREFUSED connecting to Postgres", who: "demo-noor", answer: right("your app is using localhost; point it at the DATABASE_URL reference variable") },
+  { days: 23, cat: "database", title: "Where to find the Postgres DATABASE_URL", who: "demo-lee", answer: { by: "demo-alex", verdict: "correct", text: "it's in the Postgres service's Variables tab" } },
+  { days: 26, cat: "database", title: "Prisma can't reach Postgres", who: "demo-kai", answer: right("set DATABASE_URL on the service and run migrations in the pre-deploy command") },
+  { days: 29, cat: "database", title: "Postgres connect timeout from app", who: "demo-dana" },
+  { days: 38, cat: "database", title: "Connect Django to Postgres", who: "demo-noor" },
+  { days: 52, cat: "database", title: "Postgres connection pooling question", who: "demo-sam" },
+  // networking: frequent until the private networking docs were rewritten 24 days ago
+  { days: 10, cat: "networking", title: "Custom domain stuck on pending", who: "demo-lee" },
+  { days: 26, cat: "networking", title: "railway.internal hostname not resolving", who: "demo-sam", answer: { by: "demo-alex", verdict: "incorrect", text: "private networking only works on the Pro plan" } },
+  { days: 30, cat: "networking", title: "Private networking not resolving between services", who: "demo-kai", answer: right("private networking resolves within one project and environment; check both services are in production") },
+  { days: 33, cat: "networking", title: "Service can't reach another over private network", who: "demo-dana" },
+  { days: 37, cat: "networking", title: "Private networking DNS lookup fails", who: "demo-noor", answer: { by: "demo-priya", verdict: "partial", text: "try the .railway.internal name, it might need a minute after deploy" } },
+  { days: 41, cat: "networking", title: "Private network connection refused", who: "demo-lee" },
+  { days: 46, cat: "networking", title: "How does private networking work", who: "demo-sam", answer: { by: "demo-sam", verdict: "correct", text: "every service gets <name>.railway.internal inside its project and environment" } },
+  { days: 50, cat: "networking", title: "railway.internal not working with Node fetch", who: "demo-kai" },
+  // deploy, build, billing, account: background noise under the thresholds
+  { days: 5, cat: "deploy", title: "Deploy stuck in initializing", who: "demo-noor", ch: CH.deployments },
+  { days: 13, cat: "deploy", title: "Healthcheck failing after deploy", who: "demo-lee", ch: CH.deployments, answer: { by: "demo-alex", verdict: "correct", text: "your app has to listen on the PORT variable" } },
+  { days: 20, cat: "deploy", title: "Rollback button greyed out", who: "demo-kai", ch: CH.deployments },
+  { days: 33, cat: "deploy", title: "Deploy fails with exit code 137", who: "demo-sam", ch: CH.deployments },
+  { days: 3, cat: "build", title: "Build failing on Python version", who: "demo-dana", ch: CH.deployments },
+  { days: 17, cat: "build", title: "Build stuck installing dependencies", who: "demo-noor", ch: CH.deployments },
+  { days: 41, cat: "build", title: "Dockerfile build cache not used", who: "demo-lee", ch: CH.deployments },
+  { days: 11, cat: "billing", title: "Change the address on invoices", who: "demo-kai" },
+  { days: 8, cat: "account", title: "Can't log in with GitHub", who: "demo-noor" },
+];
+const daysAgo = (d: number, plusMin = 0) => new Date(Date.now() - d * 86_400_000 + plusMin * 60_000);
+for (const [i, p] of past.entries()) {
+  await db.transaction(async (tx) => {
+    const ch = p.ch ?? CH.help;
+    const [q] = await tx
+      .insert(messages)
+      .values({ discordId: `demo-${run}-past-${i}`, channelId: ch, authorId: p.who, content: p.title.toLowerCase() + "?", createdAt: daysAgo(p.days), analysisStatus: "done" })
+      .returning({ id: messages.id });
+    await tx.insert(analyses).values({ messageId: q!.id, sentiment: -0.2, intent: "question", rationale: "seeded demo data", source: "llm", model: "seed", latencyMs: 800 });
+    const [t] = await tx
+      .insert(tickets)
+      .values({
+        status: "resolved",
+        title: p.title,
+        category: p.cat,
+        priority: "low",
+        summary: p.title,
+        authorId: p.who,
+        channelId: ch,
+        messageIds: [q!.id],
+        answerState: p.answer ? { correct: "answered", partial: "unverified", incorrect: "wrong_answer" }[p.answer.verdict] : "unanswered",
+        createdAt: daysAgo(p.days),
+        updatedAt: daysAgo(p.days, 90),
+      })
+      .returning({ id: tickets.id });
+    if (p.answer) {
+      const [a] = await tx
+        .insert(messages)
+        .values({ discordId: `demo-${run}-past-${i}-a`, channelId: ch, authorId: p.answer.by, content: p.answer.text, createdAt: daysAgo(p.days, 20), replyToDiscordId: `demo-${run}-past-${i}`, analysisStatus: "done" })
+        .returning({ id: messages.id });
+      await tx.insert(analyses).values({ messageId: a!.id, sentiment: 0.3, intent: "answer", rationale: "seeded demo data", source: "llm", model: "seed", latencyMs: 800 });
+      await tx.insert(schema.ticketReplies).values({ ticketId: t!.id, messageId: a!.id, verdict: p.answer.verdict, explanation: "seeded demo data", model: "seed", createdAt: daysAgo(p.days, 20), checkedAt: daysAgo(p.days, 21) });
+    }
+  });
+}
+await db.insert(schema.issueFixes).values({ category: "networking", note: "Rewrote the private networking docs: same project and environment, .railway.internal names", fixedAt: daysAgo(24) });
 
 // Dana's follow-up joins her existing ticket, and three reporters = incident.
 await db.execute(sql`update tickets set message_ids = message_ids || ${inserted[8]!}::bigint where author_id = 'demo-dana' and category = 'deploy'`);

@@ -72,8 +72,15 @@ Reply assist exists because of a deliberate product position: canned, auto-gener
 
 Every request is logged to `reply_assists` for auditing; the message that was finally sent is not, because Sturt's Station never sees it.
 
+## 6. Helpers
+
+Checked answers have a positive use too: recognising the members who keep getting them right. [[apps/api/src/hydrate.ts#export async function helpers|helpers()]] sums each person's verdicts in the last 90 days (correct +1, partial +½, incorrect −1, unsure 0), each halving every 14 days, so the score reflects recent, sustained help and one wrong answer costs as much as one right answer earns. At [[packages/shared/src/taxonomy.ts#export const HELPER_THRESHOLD|2.5]] with at least 3 correct, the Helpers tab marks them "⭐ SUGGESTED HELPER".
+
+**A moderator decides.** "⭐ Grant Helper role" queues a `grant_role` moderator action; the bot creates a "Helper" role the first time and adds it ([[apps/bot/src/mod-actions.ts#async function grantRole|grantRole()]]). Nothing is granted automatically: the checker can be wrong, and a badge handed out by a model would mean less. It's the same rule as moderation: Sturt's Station suggests, people act.
+
 ## When to change this
 
+- **Helpers:** store the score with a ledger (like risk) once checked answers reach thousands a day or moderators want history; tune the threshold if the role goes to the wrong people. [More](/docs/decisions#helpers-computed-on-read)
 - **Answer checking:** ground it in retrieved Railway docs once a docs index exists; a Haiku first pass if volume grows. [More](/docs/decisions#answer-checking)
 - **Ticket scope:** links first, tickets only when they didn't help, once the bot can point to docs and threads. [More](/docs/decisions#ticket-scope)
 - **Reply assist:** never sends AI-written text. What can change is relaying a human's reply from the dashboard. [More](/docs/decisions#replies-stay-human)

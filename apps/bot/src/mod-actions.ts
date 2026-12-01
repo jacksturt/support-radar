@@ -2,7 +2,7 @@
 // a pending row; the bot (the only process holding a Discord session) claims
 // and performs it, and records the outcome for the audit log.
 import { ChannelType, type Client } from "discord.js";
-import { db, emit, requireEnv, schema } from "@radar/shared";
+import { db, emit, HELPER_ROLE, requireEnv, schema } from "@radar/shared";
 import { and, eq, sql } from "drizzle-orm";
 
 const { modActions, tickets } = schema;
@@ -62,6 +62,23 @@ async function timeout(client: Client, authorId: string, minutes: number, reason
   return `timed out ${member.displayName} for ${minutes}m`;
 }
 
+/**
+ * Give a member the Helper role, creating it the first time. Needs Manage
+ * Roles, and the bot's own role must sit above it (a role the bot creates
+ * does). Only ever runs because a moderator pressed the button.
+ */
+async function grantRole(client: Client, authorId: string, roleName: string): Promise<string> {
+  const guild = await client.guilds.fetch(requireEnv("GUILD_ID"));
+  const roles = await guild.roles.fetch();
+  const role =
+    roles.find((r) => r.name === roleName) ??
+    (await guild.roles.create({ name: roleName, color: 0x2dd4bf, mentionable: false, reason: "Sturt's Station: recognising members whose answers are reliably right" }));
+  const member = await guild.members.fetch(authorId);
+  if (member.roles.cache.has(role.id)) return `${member.displayName} already has ${roleName}`;
+  await member.roles.add(role, "Granted by a moderator from Sturt's Station's Helpers tab");
+  return `gave ${member.displayName} the ${roleName} role`;
+}
+
 export async function runModAction(client: Client, id: number): Promise<void> {
   const action = await claim(id);
   if (!action) return; // another process got it, or it's not pending
@@ -72,6 +89,8 @@ export async function runModAction(client: Client, id: number): Promise<void> {
     } else if (action.type === "timeout" && action.targetAuthorId) {
       const minutes = Number(action.params.minutes ?? 10);
       result = await timeout(client, action.targetAuthorId, minutes, String(action.params.reason ?? "Flagged by Sturt's Station"));
+    } else if (action.type === "grant_role" && action.targetAuthorId) {
+      result = await grantRole(client, action.targetAuthorId, String(action.params.role ?? HELPER_ROLE));
     } else {
       throw new Error(`unknown action ${action.type}`);
     }

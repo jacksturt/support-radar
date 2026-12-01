@@ -1,6 +1,7 @@
 import type { AuthorDTO, MessageDTO } from "@radar/shared/dto";
 import { LABEL_THRESHOLD } from "@radar/shared/taxonomy";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { HistoryLink } from "./MessageHistory";
 import { Avatar, cx, Empty, IntentTag, LabelChip, sentimentColor, timeAgo, useTick } from "./ui";
 
 function Analysis({ msg }: { msg: MessageDTO }) {
@@ -34,12 +35,14 @@ function MessageCard({
   replyTo,
   fresh,
   onOpenTicket,
+  onOpenHistory,
 }: {
   msg: MessageDTO;
   author: AuthorDTO;
   replyTo?: MessageDTO;
   fresh: boolean;
   onOpenTicket: (id: number) => void;
+  onOpenHistory: (id: number) => void;
 }) {
   const deleted = Boolean(msg.deletedAt);
   return (
@@ -63,10 +66,12 @@ function MessageCard({
           <span className="text-[11px] text-ink-500" title={new Date(msg.createdAt).toLocaleString()}>
             {timeAgo(msg.createdAt)}
           </span>
-          {msg.editedAt && !deleted && <span className="text-[10px] text-ink-500">(edited)</span>}
+          {!deleted && <HistoryLink msg={msg} onOpen={onOpenHistory} />}
         </div>
         {deleted ? (
-          <div className="text-sm italic text-ink-500">message deleted</div>
+          <div>
+            <HistoryLink msg={msg} onOpen={onOpenHistory} />
+          </div>
         ) : (
           <div className="whitespace-pre-wrap break-words text-sm leading-relaxed text-ink-100/90">{msg.content}</div>
         )}
@@ -90,6 +95,7 @@ export function Feed({
   loading,
   channelName,
   onOpenTicket,
+  onOpenHistory,
 }: {
   messages: MessageDTO[];
   authors: Record<string, AuthorDTO>;
@@ -97,6 +103,7 @@ export function Feed({
   loading: boolean;
   channelName: string;
   onOpenTicket: (id: number) => void;
+  onOpenHistory: (id: number) => void;
 }) {
   useTick();
   const scroller = useRef<HTMLDivElement>(null);
@@ -145,6 +152,7 @@ export function Feed({
               replyTo={m.replyToDiscordId ? byDiscordId.get(m.replyToDiscordId) : undefined}
               fresh={Boolean(fresh[m.id])}
               onOpenTicket={onOpenTicket}
+              onOpenHistory={onOpenHistory}
             />
           ))
         )}

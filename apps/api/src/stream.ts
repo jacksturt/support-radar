@@ -4,7 +4,7 @@
 // horizontally with no sticky sessions.
 import { db, listen, schema, type EventType, type RadarEvent } from "@radar/shared";
 import type { StreamEvents } from "@radar/shared/dto";
-import { asc, gt } from "drizzle-orm";
+import { asc, desc, gt } from "drizzle-orm";
 import {
   authorById,
   channelList,
@@ -17,7 +17,13 @@ import {
 
 export type Outgoing = { id: number; event: keyof StreamEvents; data: unknown };
 
-const MAX_REPLAY = 2000;
+/**
+ * A client further behind than this isn't replayed event by event: it's told to
+ * resync (reload the snapshot) instead, which is cheaper than hydrating
+ * thousands of rows and can't silently drop the tail. Overridable for tests;
+ * must stay well above REPLAY_OVERLAP, or every reconnect would resync.
+ */
+const MAX_REPLAY = Number(process.env.REPLAY_MAX ?? 2000);
 /**
  * Event ids come from a sequence, so they're assigned at INSERT, but NOTIFY is
  * delivered at COMMIT. Two concurrent transactions can therefore commit in the
@@ -114,6 +120,7 @@ export function clientCount() {
  *      replay is running are held instead of lost.
  *   2. Replay every row after `since - REPLAY_OVERLAP`, collapsed per object
  *      (a message created then analyzed is sent once, fully hydrated).
+ *      More than MAX_REPLAY rows behind: send one `resync` frame instead.
  *   3. Drain the queue, skipping rows the replay already covered, then go live.
  */
 export async function subscribe(since: number | null, send: (msg: Outgoing) => void): Promise<() => void> {
@@ -126,7 +133,15 @@ export async function subscribe(since: number | null, send: (msg: Outgoing) => v
       .from(schema.events)
       .where(gt(schema.events.id, Math.max(0, since - REPLAY_OVERLAP)))
       .orderBy(asc(schema.events.id))
-      .limit(MAX_REPLAY);
+      .limit(MAX_REPLAY + 1);
+    if (rows.length > MAX_REPLAY) {
+      // Too far behind to replay. Point the client at the newest event so it
+      // resumes from there after reloading its snapshot; everything live from
+      // now on still arrives through the pending queue below.
+      const [newest] = await db.select({ id: schema.events.id }).from(schema.events).orderBy(desc(schema.events.id)).limit(1);
+      send({ id: newest!.id, event: "resync", data: { reason: `more than ${MAX_REPLAY} events behind` } });
+      rows.length = 0;
+    }
     const latest = new Map<string, (typeof rows)[number]>();
     for (const r of rows) {
       client.replayed.add(r.id);

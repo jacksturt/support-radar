@@ -27,10 +27,12 @@ test("SR-007 tickets: urgent first, a scam aimed at the asker counts as high, a 
   await expect(rows.nth(4)).toContainText("Duplicate Pro plan charge");
 });
 
-test("SR-008 the Closed filter starts empty", async ({ page }) => {
+test("SR-008 the Closed filter lists resolved and dismissed tickets", async ({ page }) => {
   await openDashboard(page);
   await panel(page).getByRole("button", { name: "Closed" }).click();
-  await expect(page.getByText("No closed tickets.")).toBeVisible();
+  // The seed's eight weeks of history are all resolved.
+  await expect(panel(page).getByText("Prisma can't reach Postgres")).toBeVisible();
+  await expect(panel(page).getByText("Production 502s after deploy")).toHaveCount(0);
 });
 
 test("SR-009 bad actors are ranked by risk and the scammer is flagged", async ({ page }) => {
@@ -38,7 +40,8 @@ test("SR-009 bad actors are ranked by risk and the scammer is flagged", async ({
   await panel(page).getByRole("button", { name: /^Bad actors/ }).click();
   const p = panel(page);
   await expect(p.getByText("Railway Support")).toBeVisible();
-  // The scammer (one confident scam, 33) and the spammer (two floods, 28) are over 25; the troll (21) isn't.
+  // The scammer (one confident scam, 33) and the spammer (two floods plus a scam
+  // they edited away, 68) are over 25; the troll (21) isn't.
   await expect(p.getByText("FLAGGED")).toHaveCount(2);
   await expect(p.getByText("xX_grief_Xx")).toBeVisible();
   await expect(p.getByText("Moonbag")).toBeVisible();

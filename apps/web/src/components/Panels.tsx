@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { api } from "../api";
 import { Avatar, Button, cx, Empty, LabelChip, PriorityBadge, timeAgo, useTick } from "./ui";
 import { ReplyAssist } from "./ReplyAssist";
+import { HistoryLink } from "./MessageHistory";
 
 const PRIORITY_ORDER: Record<string, number> = { urgent: 0, high: 1, medium: 2, low: 3 };
 /** Sort rank: the ticket's priority, raised to at least high when a scam is aimed at the asker. */
@@ -306,7 +307,9 @@ export function AuditLog({ actions, authors }: { actions: ModActionDTO[]; author
           <div key={a.id} className="border-b border-ink-800/70 px-3 py-2 text-xs">
             <div className="flex items-center gap-2">
               <span className={cx("font-semibold", a.status === "done" ? "text-emerald-400" : a.status === "failed" ? "text-red-400" : "text-amber-300")}>{a.status}</span>
-              <span className="text-ink-100">{a.type === "open_thread" ? `Open thread for ticket #${a.ticketId}` : `Timeout ${authors[a.targetAuthorId ?? ""]?.displayName ?? a.targetAuthorId}`}</span>
+              <span className="text-ink-100">{a.type === "open_thread"
+                  ? `Open thread for ticket #${a.ticketId}`
+                  : `${a.type === "grant_role" ? "Helper role for" : "Timeout"} ${authors[a.targetAuthorId ?? ""]?.displayName ?? a.targetAuthorId}`}</span>
               <span className="ml-auto text-ink-500">{timeAgo(a.requestedAt)}</span>
             </div>
             {a.result && <div className="mt-0.5 text-ink-500">{a.result}</div>}
@@ -322,6 +325,7 @@ export function TicketDrawer({
   onClose,
   onError,
   onOpenAuthor,
+  onOpenHistory,
 }: {
   ticket: TicketDTO;
   isAdmin: boolean;
@@ -329,6 +333,7 @@ export function TicketDrawer({
   onError: (m: string) => void;
   /** Open someone's Bad actors profile (from the scam list). */
   onOpenAuthor?: (authorId: string) => void;
+  onOpenHistory: (messageId: number) => void;
 }) {
   const [messages, setMessages] = useState<MessageDTO[]>([]);
   const [replies, setReplies] = useState<TicketReplyDTO[]>([]);
@@ -458,7 +463,8 @@ export function TicketDrawer({
               {messages.map((m) => (
                 <div key={m.id} className="rounded-lg bg-ink-850 p-3 text-sm ring-1 ring-ink-800">
                   <div className="mb-1 text-[11px] text-ink-500">{timeAgo(m.createdAt)}</div>
-                  {m.deletedAt ? <i className="text-ink-500">deleted</i> : m.content}
+                  {m.deletedAt ? <HistoryLink msg={m} onOpen={onOpenHistory} /> : m.content}
+                  {!m.deletedAt && m.revisions > 0 && <HistoryLink msg={m} onOpen={onOpenHistory} className="ml-1" />}
                 </div>
               ))}
             </div>

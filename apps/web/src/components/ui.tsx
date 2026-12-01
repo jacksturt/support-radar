@@ -1,5 +1,5 @@
 import type { AuthorDTO } from "@radar/shared/dto";
-import { LABEL_INFO, type Label } from "@radar/shared/taxonomy";
+import { BEHAVIOR_SIGNALS, LABEL_INFO, type BehaviorSignal, type Label } from "@radar/shared/taxonomy";
 import { useEffect, useState, type ButtonHTMLAttributes, type ReactNode } from "react";
 
 export function cx(...c: (string | false | null | undefined)[]) {
@@ -44,13 +44,14 @@ const LABEL_STYLE: Record<Label, string> = {
   nsfw: "bg-pink-500/15 text-pink-300 ring-pink-500/30",
   violent_extremism: "bg-red-700/30 text-red-100 ring-red-500/50",
 };
+const BEHAVIOR_STYLE = "bg-violet-500/15 text-violet-200 ring-violet-500/30";
 
 export function LabelChip({ label, confidence, count }: { label: string; confidence?: number; count?: number }) {
-  const info = LABEL_INFO[label as Label];
+  const info = LABEL_INFO[label as Label] ?? BEHAVIOR_SIGNALS[label as BehaviorSignal];
   return (
     <span
       title={info ? `${info.description}${confidence != null ? ` · ${Math.round(confidence * 100)}% confidence` : ""}` : label}
-      className={cx("pop inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] font-medium ring-1 ring-inset", LABEL_STYLE[label as Label] ?? "bg-ink-800 text-ink-300 ring-ink-700")}
+      className={cx("pop inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] font-medium ring-1 ring-inset", LABEL_STYLE[label as Label] ?? (label in BEHAVIOR_SIGNALS ? BEHAVIOR_STYLE : "bg-ink-800 text-ink-300 ring-ink-700"))}
     >
       {info?.name ?? label}
       {count != null && count > 1 && <span className="opacity-70">×{count}</span>}
