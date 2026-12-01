@@ -426,7 +426,16 @@ export function App() {
           onClose={() => setProfileId(null)}
         />
       )}
-      {ticket && <TicketDrawer ticket={ticket} isAdmin={isAdmin} onClose={() => setTicketId(null)} onError={notify} />}
+      {ticket && <TicketDrawer
+          ticket={ticket}
+          isAdmin={isAdmin}
+          onClose={() => setTicketId(null)}
+          onError={notify}
+          onOpenAuthor={(id) => {
+            setTicketId(null);
+            setProfileId(id);
+          }}
+        />}
       <AdminDrawer
         open={adminOpen}
         onClose={() => setAdminOpen(false)}

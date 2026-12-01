@@ -184,6 +184,14 @@ export const CHECKLIST: ChecklistSection[] = [
         ],
       },
       {
+        id: "SR-069",
+        label: "A 🚨 SCAM ticket shows the scam message itself; the poster's name opens their profile",
+        phase: "dashboard",
+        e2e: "covered",
+        e2eNote: "e2e/triage.spec.ts",
+        steps: ['Open a ticket marked "🚨 SCAM" (in the demo, "Connecting app to Postgres"; live, run the Raid scenario).', "Under the red banner, confirm the scam message is shown with who posted it, when, and the AI's reason.", "Click the poster's name and confirm their Bad actors profile opens."],
+      },
+      {
         id: "SR-010",
         label: "Unanswered tab shows wrong answers first, then people still waiting",
         phase: "dashboard",

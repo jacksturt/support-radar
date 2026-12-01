@@ -18,6 +18,7 @@ import {
   messagesByIds,
   recentModActions,
   authorProfile,
+  scamMessagesFor,
   riskyAuthors,
   stats,
   ticketById,
@@ -107,7 +108,8 @@ app.get("/api/tickets", async (c) => {
 app.get("/api/tickets/:id", async (c) => {
   const ticket = await ticketById(Number(c.req.param("id")));
   if (!ticket) return c.json({ error: "not found" }, 404);
-  return c.json({ ticket, messages: await messagesByIds(ticket.messageIds), replies: await ticketRepliesFor(ticket.id) });
+  const [messages, replies, scams] = await Promise.all([messagesByIds(ticket.messageIds), ticketRepliesFor(ticket.id), ticket.scamTargeted ? scamMessagesFor(ticket.id) : []]);
+  return c.json({ ticket, messages, replies, scams });
 });
 
 // ---------- Linear webhook (signed by Linear, not ADMIN_TOKEN) ----------

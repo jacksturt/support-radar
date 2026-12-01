@@ -291,6 +291,7 @@ In the spirit of Railway's weekly changelog.
 - Added a Playwright e2e suite (31 specs, desktop and mobile) and an interactive QA checklist at `/dev/checklist`, kept in sync with the specs by a test.
 - Ticket meta rows wrap cleanly on narrow screens.
 - **Support Radar is now Sturt's Station.** The dashboard, docs, Discord bot messages and Linear issues use the new name; new Linear issues get the `sturts-station` label. The repo, the Railway services and their URLs keep `support-radar` for now.
+- A 🚨 SCAM ticket now shows the scam message itself under the banner, and the poster's name opens their profile.
 - Click anyone in Bad actors for a profile: risk over time, their flagged messages first (with how much each added and why), then everything they've said. Risk history comes from a new ledger table, backfilled from past analyses.
 - `/#triage` now works when the dashboard is already open, and switching panes on a phone updates the URL.
 - The Timeout button now shows what happened: "Timing out…" while the bot works, then a "⏱ Timed out · 10m left" countdown, or Discord's error with a retry. Before, nothing on the button changed.

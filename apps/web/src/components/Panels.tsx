@@ -321,24 +321,29 @@ export function TicketDrawer({
   isAdmin,
   onClose,
   onError,
+  onOpenAuthor,
 }: {
   ticket: TicketDTO;
   isAdmin: boolean;
   onClose: () => void;
   onError: (m: string) => void;
+  /** Open someone's Bad actors profile (from the scam list). */
+  onOpenAuthor?: (authorId: string) => void;
 }) {
   const [messages, setMessages] = useState<MessageDTO[]>([]);
   const [replies, setReplies] = useState<TicketReplyDTO[]>([]);
+  const [scams, setScams] = useState<MessageDTO[]>([]);
   const [requested, setRequested] = useState(false);
   useEffect(() => {
-    api<{ messages: MessageDTO[]; replies: TicketReplyDTO[] }>(`/api/tickets/${ticket.id}`)
+    api<{ messages: MessageDTO[]; replies: TicketReplyDTO[]; scams?: MessageDTO[] }>(`/api/tickets/${ticket.id}`)
       .then((r) => {
         setMessages(r.messages);
         setReplies(r.replies);
+        setScams(r.scams ?? []);
       })
       .catch(() => {});
     // updatedAt changes whenever a reply is linked or checked
-  }, [ticket.id, ticket.messageIds.length, ticket.updatedAt]);
+  }, [ticket.id, ticket.messageIds.length, ticket.updatedAt, ticket.scamTargeted]);
 
   const setStatus = (status: string) => api(`/api/tickets/${ticket.id}/status`, { body: { status }, admin: true }).catch((e) => onError(e.message));
   const openThread = () => {
@@ -371,7 +376,27 @@ export function TicketDrawer({
         <div className="space-y-5 px-5 py-4">
           {ticket.scamTargeted && (
             <div className="rounded-lg bg-red-500/10 px-3 py-2 text-sm text-red-200 ring-1 ring-red-500/40">
-              🚨 Someone posted a scam-labeled message aimed at {ticket.author.displayName} (a reply or mention). Reach them before they act on it, and check the Bad actors tab.
+              🚨 Someone posted a scam-labeled message aimed at {ticket.author.displayName} (a reply or mention). Reach them before they act on it.
+              {scams.length > 0 && (
+                <div className="mt-2 space-y-2">
+                  {scams.map((m) => (
+                    <div key={m.id} className="rounded-md bg-ink-950/50 px-2.5 py-2 text-ink-100 ring-1 ring-red-500/30">
+                      <div className="mb-0.5 flex items-center gap-2 text-[11px] text-red-200/80">
+                        {onOpenAuthor ? (
+                          <button className="font-semibold text-red-200 hover:underline" onClick={() => onOpenAuthor(m.author.id)} title="Open their Bad actors profile">
+                            {m.author.displayName}
+                          </button>
+                        ) : (
+                          <span className="font-semibold text-red-200">{m.author.displayName}</span>
+                        )}
+                        <span>· {timeAgo(m.createdAt)}</span>
+                      </div>
+                      <div className="whitespace-pre-wrap break-words">{m.content}</div>
+                      {m.analysis?.rationale && <div className="mt-1 text-xs italic text-ink-500">{m.analysis.rationale}</div>}
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
           )}
           {ticket.engineer ? (

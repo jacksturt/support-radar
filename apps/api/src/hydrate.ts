@@ -22,7 +22,7 @@ import type {
   TicketReplyDTO,
   UnansweredDTO,
 } from "@radar/shared/dto";
-import { and, asc, desc, eq, gt, inArray, lt, sql, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, gt, inArray, lt, sql, type SQL, type SQLWrapper } from "drizzle-orm";
 
 const { messages, authors, analyses, tickets, ticketReplies, incidents, channels, modActions, simRuns, riskEvents } = schema;
 
@@ -128,6 +128,34 @@ export async function riskyAuthors(): Promise<AuthorDTO[]> {
 /** Link to a Discord channel or thread in the watched server. */
 const discordUrl = (id: string | null) => (id && process.env.GUILD_ID ? `https://discord.com/channels/${process.env.GUILD_ID}/${id}` : null);
 
+/**
+ * A scam aimed at the ticket's asker: a scam-labeled message (alias m, joined
+ * to its analysis as ma) from someone else in the same channel, during the
+ * ticket's conversation, that mentions the asker or replies to one of the
+ * ticket's messages. Shared by the 🚨 badge and the drawer's list so they
+ * always agree.
+ */
+function scamAimedAt(t: { authorId: SQLWrapper; channelId: SQLWrapper; createdAt: SQLWrapper; updatedAt: SQLWrapper; messageIds: SQLWrapper }) {
+  return sql`'scam_phishing' = any(ma.labels)
+    and m.author_id <> ${t.authorId}
+    and m.channel_id = ${t.channelId}
+    and m.deleted_at is null
+    and m.created_at >= ${t.createdAt} - interval '1 minute'
+    and m.created_at <= ${t.updatedAt} + interval '2 hours'
+    and (${t.authorId} = any(m.mentions)
+         or m.reply_to_discord_id in (select q.discord_id from messages q where q.id = any(${t.messageIds})))`;
+}
+
+/** The scam messages behind a ticket's 🚨 badge, oldest first. */
+export async function scamMessagesFor(ticketId: number): Promise<MessageDTO[]> {
+  const t = { authorId: sql`t.author_id`, channelId: sql`t.channel_id`, createdAt: sql`t.created_at`, updatedAt: sql`t.updated_at`, messageIds: sql`t.message_ids` };
+  return selectMessages(
+    sql`${messages.id} in (select m.id from messages m join analyses ma on ma.message_id = m.id join tickets t on t.id = ${ticketId} where ${scamAimedAt(t)})`,
+    "asc",
+    20,
+  );
+}
+
 async function selectTickets(where: SQL | undefined, limit = 200): Promise<TicketDTO[]> {
   const rows = await db
     .select({
@@ -140,16 +168,13 @@ async function selectTickets(where: SQL | undefined, limit = 200): Promise<Ticke
       // last activity. Without the window, one scam reply would flag every
       // ticket that person ever had in the channel (Discord replies count as
       // mentions), including ones opened afterwards.
-      scamTargeted: sql<boolean>`exists (
-        select 1 from messages m join analyses ma on ma.message_id = m.id
-        where 'scam_phishing' = any(ma.labels)
-          and m.author_id <> ${tickets.authorId}
-          and m.channel_id = ${tickets.channelId}
-          and m.deleted_at is null
-          and m.created_at >= ${tickets.createdAt} - interval '1 minute'
-          and m.created_at <= ${tickets.updatedAt} + interval '2 hours'
-          and (${tickets.authorId} = any(m.mentions)
-               or m.reply_to_discord_id in (select q.discord_id from messages q where q.id = any(${tickets.messageIds}))))`,
+      scamTargeted: sql<boolean>`exists (select 1 from messages m join analyses ma on ma.message_id = m.id where ${scamAimedAt({
+        authorId: tickets.authorId,
+        channelId: tickets.channelId,
+        createdAt: tickets.createdAt,
+        updatedAt: tickets.updatedAt,
+        messageIds: tickets.messageIds,
+      })})`,
     })
     .from(tickets)
     .innerJoin(authors, eq(authors.id, tickets.authorId))

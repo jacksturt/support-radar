@@ -93,3 +93,13 @@ test("SR-068 clicking a bad actor opens their profile: risk chart, flagged messa
   await profile.getByRole("button", { name: "Close" }).click();
   await expect(profile).toBeHidden();
 });
+
+test("SR-069 a 🚨 ticket shows the scam message itself, and its poster opens their profile", async ({ page }) => {
+  await openDashboard(page);
+  await panel(page).getByRole("button").filter({ hasText: "Connecting app to Postgres" }).click();
+  const drawer = page.locator("aside").filter({ has: page.getByRole("heading", { name: "Connecting app to Postgres" }) });
+  await expect(drawer.getByText(/Someone posted a scam-labeled message aimed at Sam/)).toBeVisible();
+  await expect(drawer.getByText(/Official Railway Support here\. DM me your account email and API token/)).toBeVisible();
+  await drawer.getByRole("button", { name: "Railway Support" }).click();
+  await expect(page.getByRole("complementary", { name: "Profile: Railway Support" })).toBeVisible();
+});
