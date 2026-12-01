@@ -19,7 +19,7 @@ import { prefilter, type Signal } from "./prefilter.js";
 import { upsertTicket } from "./tickets.js";
 import { checkLinkedAnswer, linkAnswer } from "./answers.js";
 
-const { messages, analyses, authors } = schema;
+const { messages, analyses, authors, riskEvents } = schema;
 
 const CONCURRENCY = Number(process.env.ANALYZER_CONCURRENCY ?? 3);
 const MAX_ATTEMPTS = 3;
@@ -151,12 +151,14 @@ async function persist(msg: Claimed, r: Result): Promise<void> {
       const author = await tx.query.authors.findFirst({ where: (a, { eq }) => eq(a.id, msg.authorId) });
       if (author) {
         const counts = { ...author.labelCounts };
-        let risk = decayedRisk(author.riskScore, author.riskUpdatedAt);
+        let delta = 0;
         for (const l of added) {
           counts[l] = (counts[l] ?? 0) + 1;
-          risk += LABEL_INFO[l].riskWeight * (r.labelConfidence[l] ?? 0);
+          delta += LABEL_INFO[l].riskWeight * (r.labelConfidence[l] ?? 0);
         }
+        const risk = decayedRisk(author.riskScore, author.riskUpdatedAt) + delta;
         await tx.update(authors).set({ labelCounts: counts, riskScore: risk, riskUpdatedAt: new Date() }).where(eq(authors.id, author.id));
+        await tx.insert(riskEvents).values({ authorId: author.id, messageId: msg.id, delta, labels: added });
         await emit("author.changed", author.id, tx);
       }
     }

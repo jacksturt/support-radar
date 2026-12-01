@@ -6,7 +6,7 @@ import { expect, openDashboard, test } from "./helpers.js";
 
 test("SR-001 dashboard loads and the live stream connects", async ({ page }) => {
   await openDashboard(page);
-  await expect(page.getByText("Support Radar").first()).toBeVisible();
+  await expect(page.getByText("Sturt's Station").first()).toBeVisible();
 });
 
 test("SR-002 channels are listed under their categories and #help is selected by default", async ({ page }) => {
@@ -52,6 +52,32 @@ test("SR-006 a new message streams in live without a reload", async ({ page }) =
   const text = `live e2e message ${Date.now()}`;
   await postMessage({ channel: "demo-help", author: "demo-priya", content: text, intent: "chitchat" });
   await expect(page.getByText(text)).toBeVisible();
+});
+
+test("SR-031 the browser keeps retrying after a failed reconnect and catches up once back", async ({ page }) => {
+  // A reconnect answered with a non-200 (a 502 from the edge while the API
+  // redeploys) makes Chrome close an EventSource for good; the dashboard must
+  // retry on its own. First connection: opens, then ends at once (a dropped
+  // connection). Every reconnect after that: 502, until the "API" is back.
+  let calls = 0;
+  await page.route("**/api/stream*", (route) =>
+    calls++ === 0
+      ? route.fulfill({ status: 200, headers: { "content-type": "text/event-stream" }, body: "retry: 500\n\n" })
+      : route.fulfill({ status: 502, body: "Bad Gateway" }),
+  );
+  await page.goto("/");
+  await expect(page.getByText(/^hi all! how do i connect my node app/)).toBeVisible(); // snapshot loaded
+  await expect(page.getByTitle("Reconnecting…")).toBeVisible();
+
+  // Something happens while the stream is down, and a retry or two fails.
+  const text = `missed while disconnected ${Date.now()}`;
+  await postMessage({ channel: "demo-help", author: "demo-priya", content: text, intent: "chitchat" });
+  await page.waitForTimeout(3000);
+  expect(calls).toBeGreaterThan(1);
+
+  await page.unroute("**/api/stream*");
+  await expect(page.getByTitle("Live: streaming from Discord")).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByText(text)).toHaveCount(1);
 });
 
 /** Read an SSE stream for `ms` and return the ids of the frames received. */

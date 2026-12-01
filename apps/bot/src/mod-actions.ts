@@ -71,7 +71,7 @@ export async function runModAction(client: Client, id: number): Promise<void> {
       result = await openThread(client, action.ticketId);
     } else if (action.type === "timeout" && action.targetAuthorId) {
       const minutes = Number(action.params.minutes ?? 10);
-      result = await timeout(client, action.targetAuthorId, minutes, String(action.params.reason ?? "Flagged by Support Radar"));
+      result = await timeout(client, action.targetAuthorId, minutes, String(action.params.reason ?? "Flagged by Sturt's Station"));
     } else {
       throw new Error(`unknown action ${action.type}`);
     }

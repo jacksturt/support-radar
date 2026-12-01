@@ -1,4 +1,4 @@
-# SUPPORT RADAR: Features, Architecture and Decisions
+# STURT'S STATION: Features, Architecture and Decisions
 
 The long-form companion to the [README](README.md): what the system does, how each part works, why it was built that way, and what changed when. Checked against the code on `main` on 2026-11-28. If this file and the code disagree, the code wins. Please fix this file.
 
@@ -137,7 +137,7 @@ People who asked for help and have had no reply, mention or answer, oldest first
 | Aspect | Detail |
 |---|---|
 | What | **Urgent and high** tickets automatically become Linear issues in the support team (`LINEAR_TEAM_KEY`). Lower priorities stay in the dashboard, because every question is a ticket and creating issues for all of them would flood Linear. |
-| Issue contents | The ticket title; a description with the summary, category, priority, reporter, a link to Support Radar, and every source message quoted with a link to the Discord message; Linear priority (Urgent=1, High=2); labels `support-radar` and the category (created if missing); state **Todo**. |
+| Issue contents | The ticket title; a description with the summary, category, priority, reporter, a link to Sturt's Station, and every source message quoted with a link to the Discord message; Linear priority (Urgent=1, High=2); labels `support-radar` and the category (created if missing); state **Todo**. |
 | Two-way status | Dashboard → Linear: Resolve → Done, Dismiss → Canceled, reopen → Todo. Linear → dashboard via a signed webhook (`/webhooks/linear`): Done → resolved, Canceled or Duplicate → dismissed, any open state on a closed ticket → reopened. Merged follow-ups are posted as comments. |
 | Exactly once | Every API replica hears `ticket.changed`, so each step starts with a conditional `UPDATE` claim in Postgres; only the replica whose claim succeeds calls Linear. `linear_state_type` stores the issue's last known state, which stops the webhook and the outbound sync from bouncing a change back and forth. A crashed claim is freed after 2 minutes. On boot and on reconnect a sweep catches up on tickets from the last 24 hours, so turning the integration on doesn't import weeks of old tickets. |
 | Security | The webhook needs a valid HMAC-SHA256 `Linear-Signature` over the raw body (constant-time compare) and a `webhookTimestamp` within 5 minutes. |
@@ -207,18 +207,20 @@ Infrastructure as Code in `.railway/railway.ts` (`npx railway config plan` / `ap
 
 ## Decisions log
 
+The in-app page [Decisions and when to change them](https://web-production-53dfcafc.up.railway.app/docs/decisions) expands each of these with what it costs, the signals to watch, the next step and how big it is.
+
 | # | Decision | Chosen | Over | Why | Revisit when |
 |---|---|---|---|---|---|
-| D1 | Browser transport | SSE | WebSockets, polling | One-way traffic; free reconnect and resume; no library | Presence or collaborative triage needs two-way traffic |
-| D2 | Event bus | Postgres outbox + LISTEN/NOTIFY | Redis pub/sub | Transactional (fires only on commit), replayable, no extra service | Thousands of events/sec |
-| D3 | Process split | Bot / API / web / simulator | One process | The gateway must be a singleton; the API should scale and deploy independently | – |
-| D4 | Classifier | Pre-filter + Claude Haiku | VADER / small toxicity model | Sarcasm, impersonation, "this is f***ing broken" (frustrated, not toxic), ticket summaries | Volume makes ~$0.30 per 1k messages matter |
-| D5 | Work queue | `FOR UPDATE SKIP LOCKED` | BullMQ, pg-boss | ~15 lines, no dependency | Scheduled jobs, priorities, dead-letter handling |
+| D1 | Browser transport | SSE | WebSockets, polling | One-way traffic; free reconnect and resume; no library | The browser needs to send often (presence, typing, co-editing). Not for scale alone |
+| D2 | Event bus | Postgres outbox + LISTEN/NOTIFY | Redis pub/sub | Transactional (fires only on commit), replayable, no extra service | Sustained hundreds of events/sec with commit latency rising, dozens of listeners, or events leaving this database. Then keep the outbox and add a relay to Redis or NATS |
+| D3 | Process split | Bot / API / web / simulator | One process | The gateway must be a singleton; the API should scale and deploy independently | Restarts lose messages (hot standby with leader election), or the analyzer needs its own replicas (oldest pending message over ~30 s) |
+| D4 | Classifier | Pre-filter + Claude Haiku | VADER / small toxicity model | Sarcasm, impersonation, "this is f***ing broken" (frustrated, not toxic), ticket summaries | LLM spend is a real line item (100k messages/day ≈ $30/day), or thousands of moderator-labeled messages exist to train a cheaper first pass |
+| D5 | Work queue | `FOR UPDATE SKIP LOCKED` | BullMQ, pg-boss | ~15 lines, no dependency | Delayed jobs, more job types, or a raid starving real questions. Fairness first, then pg-boss |
 | D6 | Replies | Reply assist, copy-only | Auto-drafted / auto-sent replies | Specific, owned, human replies; slower on purpose | Never for sending. Drafting stays human |
 | D7 | Ticket scope | Every question gets a ticket, how-tos included (as low priority) | Only escalations | Nothing in the system yet points people to an existing doc or thread, so any question without a ticket could go unanswered unnoticed. Ticketing everything is the safety net, and it makes community answer checking possible | The bot can point to docs and past threads itself. Then a question gets the links first, and only becomes a ticket for a human when the person says they didn't help (or doesn't respond) — see FUTURE.md |
 | D8 | Answer checking | Sonnet with a primer and a "can't verify" option | Haiku, or no checking | Accuracy matters more than cost here; low volume | A real Railway docs index exists (see FUTURE.md) |
-| D9 | Incident rule | 3 people / 10 min, deploy+build+networking pooled | Per-category thresholds | One outage gets described three ways | Real traffic gives a base rate |
-| D10 | Moderation | Suggest + human action + audit | Auto-timeout / auto-ban | A fooled classifier can only mislabel, never punish | – |
+| D9 | Incident rule | 3 people / 10 min, deploy+build+networking pooled | Per-category thresholds | One outage gets described three ways | A few weeks of real history show false alarms (more than ~1 a week). Then a per-category baseline |
+| D10 | Moderation | Suggest + human action + audit | Auto-timeout / auto-ban | A fooled classifier can only mislabel, never punish | Raids outpace moderators. Then automatic, reversible timeouts for conclusive floods only |
 | D11 | Deploy config | Railway IaC (`railway.ts`) | `railway.json` | Config-as-code JSON is deprecated | – |
 | D12 | Mobile | One pane + bottom bar + left drawer | A stacked responsive column | On a phone the triage panel was squeezed; Discord users already know the drawer | – |
 | D13 | Talk to an Engineer | Private user thread + staff thread | DMs, a public thread | Account details stay private; staff context lives in one place | Engineers need to reply from the staff thread (relay) |
@@ -260,7 +262,7 @@ In the spirit of Railway's weekly changelog.
 
 ### #0001: Week of Nov 23, 2026
 
-**Support Radar ships.** A Discord bot streams a support community into a live dashboard, Claude triages every message, and a support engineer on call can work it from a phone.
+**Sturt's Station ships.** A Discord bot streams a support community into a live dashboard, Claude triages every message, and a support engineer on call can work it from a phone.
 
 **Live pipeline.** Messages reach the browser in about a second through a Postgres outbox, LISTEN/NOTIFY and SSE, with gap-free replay and a backfill when the bot boots. Analysis arrives afterwards, so the feed never waits for the AI.
 
@@ -274,7 +276,7 @@ In the spirit of Railway's weekly changelog.
 
 **Talk to an Engineer.** `/engineer` collects a category, urgency and project context, opens a private thread with the member, posts the request with their recent tickets to a staff-only channel, and puts it on the dashboard as a 🛠 ticket (and in Linear when it's urgent or high).
 
-**Engineering docs, in the app.** `/docs` has ten reference docs with sequence diagrams and 165 code references that resolve at build time and open the exact line on GitHub. If a referenced function moves or is renamed, the build warns and the tests fail.
+**Engineering docs, in the app.** `/docs` has 13 pages with sequence diagrams and over 300 code references that resolve at build time and open the exact line on GitHub. It includes Getting started, a searchable glossary, and a decisions page that says when each choice should change and what replaces it. If a referenced function moves or is renamed, the build warns and the tests fail.
 
 **Built for your phone.** The dashboard has a bottom Feed/Triage bar and a Discord-style channel drawer you open with ☰ or a swipe, and leaves room for the notch and home bar.
 
@@ -288,5 +290,10 @@ In the spirit of Railway's weekly changelog.
 - Railway config moved to Infrastructure as Code.
 - Added a Playwright e2e suite (31 specs, desktop and mobile) and an interactive QA checklist at `/dev/checklist`, kept in sync with the specs by a test.
 - Ticket meta rows wrap cleanly on narrow screens.
+- **Support Radar is now Sturt's Station.** The dashboard, docs, Discord bot messages and Linear issues use the new name; new Linear issues get the `sturts-station` label. The repo, the Railway services and their URLs keep `support-radar` for now.
+- Click anyone in Bad actors for a profile: risk over time, their flagged messages first (with how much each added and why), then everything they've said. Risk history comes from a new ledger table, backfilled from past analyses.
+- `/#triage` now works when the dashboard is already open, and switching panes on a phone updates the URL.
+- The Timeout button now shows what happened: "Timing out…" while the bot works, then a "⏱ Timed out · 10m left" countdown, or Discord's error with a retry. Before, nothing on the button changed.
+- The dashboard now reconnects the live stream itself. Before, a reconnect that got a 502 (for example while the API redeployed) made the browser stop retrying, and the dashboard stayed grey until reloaded. It also notices a connection that died silently, after 45 seconds without a ping.
 
 **Coming up:** see [FUTURE.md](FUTURE.md). Next on the list are helper badges and recurring-issue alerts.

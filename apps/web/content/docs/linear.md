@@ -35,7 +35,7 @@ note api: sync sees desired state == stored state → no outbound call
 - **Claims first.** The conditional update only succeeds if there's no issue and no claim yet. Exactly one replica proceeds; the others get zero rows back and return.
 - **Builds the body.** Summary; category, priority and reporter; a link to the dashboard; then every source message quoted, with timestamp and a link to the exact Discord message ([[apps/api/src/linear.ts#async function messageBlock(|messageBlock()]], using `GUILD_ID`).
 - **Maps priority** to Linear's scale ([[apps/api/src/linear.ts#const LINEAR_PRIORITY|LINEAR_PRIORITY]]: urgent 1, high 2) and sets the team's first `unstarted` state (Todo).
-- **Labels** it `support-radar` plus the ticket category, creating labels that don't exist yet ([[apps/api/src/linear.ts#async function labelId(name: string)|labelId()]]).
+- **Labels** it `sturts-station` plus the ticket category, creating labels that don't exist yet ([[apps/api/src/linear.ts#async function labelId(name: string)|labelId()]]).
 - **On failure** releases the claim and stores `linear_error`, so the next change or the sweep retries.
 
 Team id, workflow states and labels are fetched once and cached ([[apps/api/src/linear.ts#async function getTeam()|getTeam()]]). Calls are plain GraphQL over `fetch` ([[apps/api/src/linear.ts#async function gql|gql()]]) with the personal API key; no SDK.
@@ -72,6 +72,10 @@ Each replica processes Linear work through a single promise chain ([[apps/api/sr
 
 - **e2e** (SR-024–026 in [`e2e/linear.spec.ts`](https://github.com/jacksturt/support-radar/blob/main/e2e/linear.spec.ts)): the issue link renders; a correctly signed "completed" webhook resolves the ticket live and a "started" one reopens it; bad signatures and stale timestamps get 401 and change nothing.
 - **Live check** against the real team: one issue created (no duplicate on a second sync), Urgent priority, both labels, a follow-up comment, Resolve → Done. The test issue was deleted afterwards.
+
+## When to change this
+
+- Route by category when more than one team takes tickets; add a "Send to Linear" button if the team wants a person to decide; sync title and summary edits when they matter. [More](/docs/decisions#linear)
 
 ## Known limits
 

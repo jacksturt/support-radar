@@ -20,7 +20,7 @@ api --> web: SSE frame — id: 281, event: message, data: MessageDTO
 note web: reducer upserts the card by id
 ```
 
-The other half is how a browser joins without missing anything: it fetches a snapshot from `GET /api/snapshot` that includes the newest outbox id, opens the stream from that id, and on reconnect `EventSource` sends `Last-Event-ID` so the API replays the gap from the outbox (§4).
+The other half is how a browser joins without missing anything: it fetches a snapshot from `GET /api/snapshot` that includes the newest outbox id, opens the stream from that id, and on reconnect the browser resumes from the last id it saw, so the API replays the gap from the outbox (§4).
 
 ## 1. Writing: the outbox
 
@@ -44,7 +44,7 @@ Edits and deletes follow the same pattern. [[apps/bot/src/ingest.ts#export async
 
 [[apps/api/src/stream.ts#export function startHub|startHub]] subscribes once per replica. [[apps/api/src/stream.ts#function onEvent(e: RadarEvent)|onEvent]] hydrates **one event at a time** through a promise chain (see "Ordering" below). Hydration maps each event type to a DTO ([[apps/api/src/stream.ts#async function hydrate(type: EventType, refId: string)|hydrate]]): every message-ish event becomes a full `message` frame (author, analysis and ticket link joined in), so the browser has one code path for "upsert this message".
 
-The route itself is [[apps/api/src/index.ts#app.get("/api/stream"|GET /api/stream]]. It prefers the `Last-Event-ID` header over the `since` query parameter, and writes a `: ping` comment every 20 s because proxies drop idle connections.
+The route itself is [[apps/api/src/index.ts#app.get("/api/stream"|GET /api/stream]]. It prefers the `Last-Event-ID` header over the `since` query parameter, and sends a `ping` event every 20 s: proxies drop idle connections, and the browser uses the pings to notice a connection that died silently (§4). The ping has no `id`, so it doesn't move the browser's resume point.
 
 ## 4. Joining and reconnecting: gap-free replay
 
@@ -59,7 +59,7 @@ web -> api: GET /api/stream?since=280
 note api: subscribe(): register client (live events queue up), replay events > 280 collapsed per object, then drain the queue
 api --> web: replayed frames, then live frames (each with its outbox id)
 note web..pg: connection drops — deploy, phone sleeps, proxy timeout
-web -> api: EventSource reconnects with Last-Event-ID: 312
+web -> api: GET /api/stream?since=312 (retries with backoff until it opens)
 api --> web: only what happened after 312
 ```
 
@@ -71,7 +71,15 @@ api --> web: only what happened after 312
 2. Read outbox rows after `since − REPLAY_OVERLAP` (capped at [[apps/api/src/stream.ts#const MAX_REPLAY = 2000|MAX_REPLAY = 2000]]), remember every id read in `replayed`, and **collapse them per object**: a message created then analyzed is sent once, fully hydrated, at the position of its last change.
 3. Drain the queue, skipping ids already in `replayed`, and go live in the same synchronous step, so nothing can land between the two.
 
-Because frames carry the outbox id as the SSE `id`, the browser's `EventSource` tracks the last id it saw and sends it on every automatic reconnect: a phone that sleeps for ten minutes gets the missed changes when it wakes.
+Because frames carry the outbox id as the SSE `id`, the browser knows the last id it saw, and every reconnect resumes from it: a phone that sleeps for ten minutes gets the missed changes when it wakes.
+
+**The browser reconnects itself** ([[apps/web/src/store.ts#function connect()|connect()]]) rather than relying on `EventSource`'s built-in retry. That retry gives up for good when a reconnect gets a non-200 response, for example a 502 from Railway's edge while the API redeploys, and every open dashboard would sit grey until reloaded. Instead the store:
+
+- reopens the stream on any error with `?since=<last id seen>`, waiting 1 s, 2 s, 4 s… up to 15 s between attempts;
+- reconnects at once when the browser fires `online`;
+- treats 45 s without any frame or ping as a dead connection and reconnects. Laptop sleep and network switches can leave a socket that never reports an error.
+
+Testing tip: DevTools' **Offline** setting doesn't close a stream that's already open, so the dot stays green. See checklist item SR-031 for a way to force a disconnect.
 
 ### Ordering, and why replay overlaps
 
@@ -115,11 +123,21 @@ When the bot starts, [[apps/bot/src/index.ts#async function backfill(guild: Guil
 | Outbox + NOTIFY | Redis pub/sub | Transactional (fires only on commit), replayable from the same table, and no extra service. Redis pub/sub is fire-and-forget, so an outbox would still be needed for replay. |
 | Hydrate per replica | Hydrate per client | One query per event per replica, however many browsers are connected. |
 
+## When to change this
+
+Full reasoning, costs and migration paths are on [Decisions and when to change them](/docs/decisions#transport-and-events).
+
+- **SSE → WebSocket** when the browser needs to *send* often: presence, typing, co-editing. Not for scale; presence alone can ride on SSE plus a heartbeat POST. [More](/docs/decisions#sse-to-the-browser)
+- **Add Redis or NATS behind the outbox** at sustained hundreds of events/sec (watch commit latency against event rate), dozens of listening processes, or events that must leave this database. Keep the outbox; add one relay. [More](/docs/decisions#postgres-as-the-event-bus)
+- **Hydrate once instead of per replica** past about 5 API replicas. [More](/docs/decisions#hydrating-once-per-replica)
+- **A resync signal** as soon as a browser can fall more than 2,000 events behind; **a retention job** once `events` reaches millions of rows. [More](/docs/decisions#replay-and-the-outbox)
+
 ## Known limits
 
-- **NOTIFY isn't durable on its own.** If a replica's `LISTEN` connection is down, its connected clients miss live events until *they* reconnect and replay. Replay is capped at 2,000 events.
+- **NOTIFY isn't durable on its own.** If a replica's `LISTEN` connection is down, its connected clients miss live events until *they* reconnect and replay.
+- **Replay is capped at 2,000 events, silently.** A browser further behind gets the oldest 2,000 and misses the rest; the fix is a resync signal ([when](/docs/decisions#replay-and-the-outbox)).
 - **The overlap is a margin, not a proof.** A transaction that stays open while more than 100 later events commit could still be skipped on reconnect. With short analysis transactions that doesn't happen in practice; the rigorous fix is to record each transaction's id (`pg_current_xact_id()`) on the event and only replay rows whose transactions are known to be committed, as change-data-capture tools do.
 - **Live delivery is still commit order, not id order.** A connected browser can receive 282 before 281. Nothing depends on id order inside the browser (everything is upserted by id), so this only matters for replay, which the overlap handles.
 - **The outbox grows forever.** It needs a retention job (anything older than the longest plausible reconnect window can go).
-- **Postgres NOTIFY tops out** at a few thousand events per second. A support server is orders of magnitude below that.
+- **NOTIFY commits one at a time.** Each transaction that NOTIFYs takes a database-wide lock as it commits, so under heavy write load (hundreds of events per second and up) commit latency climbs. A support server is far below that; [when to change it](/docs/decisions#postgres-as-the-event-bus).
 - **Threads aren't streamed.** [[apps/bot/src/index.ts#function isWatchable|isWatchable]] accepts text and announcement channels only, which keeps ticket threads and `/engineer` threads out of the feed.

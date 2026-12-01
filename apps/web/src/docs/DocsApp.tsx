@@ -48,7 +48,7 @@ function Header() {
     <header className="sticky top-0 z-20 flex items-center gap-3 border-b border-ink-800 bg-ink-900/95 px-4 py-2.5 pt-[max(0.625rem,env(safe-area-inset-top))] backdrop-blur">
       <a href="/" className="flex items-center gap-2">
         <span className="text-lg">📡</span>
-        <span className="font-semibold tracking-tight">Support Radar</span>
+        <span className="font-semibold tracking-tight">Sturt's Station</span>
       </a>
       <span className="text-ink-500">/</span>
       <span className="text-sm text-ink-300">Docs</span>
@@ -69,7 +69,7 @@ function Index({ navigate }: { navigate: (to: string) => void }) {
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">Engineering docs</h1>
           <p className="mt-1 max-w-2xl text-sm text-ink-300">
-            Architecture, design decisions and known issues for each part of Support Radar. All {refs} code references were resolved against{" "}
+            Architecture, design decisions and known issues for each part of Sturt's Station. All {refs} code references were resolved against{" "}
             <a className="font-mono text-brand hover:underline" href={`${meta.repoUrl}/commit/${meta.sha}`} target="_blank" rel="noreferrer">
               {meta.sha.slice(0, 7)}
             </a>{" "}
@@ -102,7 +102,7 @@ function Page({ slug, navigate }: { slug: string; navigate: (to: string) => void
   const idx = docs.findIndex((d) => d.slug === slug);
   const doc = docs[idx];
   useEffect(() => {
-    document.title = doc ? `${doc.title} · Support Radar docs` : "Support Radar docs";
+    document.title = doc ? `${doc.title} · Sturt's Station docs` : "Sturt's Station docs";
     if (location.hash) requestAnimationFrame(() => document.getElementById(location.hash.slice(1))?.scrollIntoView());
   }, [doc]);
   if (!doc) {
@@ -215,7 +215,7 @@ export function DocsApp() {
   const [path, navigate] = usePath();
   const slug = path.replace(/^\/docs\/?/, "").replace(/\/$/, "");
   useEffect(() => {
-    if (!slug) document.title = "Support Radar docs";
+    if (!slug) document.title = "Sturt's Station docs";
   }, [slug]);
   return (
     <div className="min-h-dvh">

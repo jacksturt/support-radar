@@ -35,7 +35,7 @@ const RULES = `**Welcome to the Railway Support Sim** 🚂
 2. Railway staff will **never** DM you first or ask for your API tokens or password.
 3. No spam, self-promotion or crypto.
 4. Post in the right channel: #help, #deployments or #billing.
-_This server is a test environment for Support Radar, an AI-assisted triage and moderation tool. Some members are bots with scripted personalities._`;
+_This server is a test environment for Sturt's Station, an AI-assisted triage and moderation tool. Some members are bots with scripted personalities._`;
 
 async function ensureCategory(guild: Guild, name: string): Promise<CategoryChannel> {
   const existing = guild.channels.cache.find((c) => c.type === ChannelType.GuildCategory && c.name === name);

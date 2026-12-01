@@ -110,8 +110,8 @@ async function createIssue(ticket: Ticket): Promise<void> {
     const description = [
       claimed.summary,
       "",
-      `**Category:** ${claimed.category} · **Priority:** ${claimed.priority} · **Reported by:** ${author?.name ?? claimed.authorId} · Support Radar ticket #${claimed.id}`,
-      DASHBOARD_URL ? `[Open in Support Radar](${DASHBOARD_URL}/#triage)` : "",
+      `**Category:** ${claimed.category} · **Priority:** ${claimed.priority} · **Reported by:** ${author?.name ?? claimed.authorId} · Sturt's Station ticket #${claimed.id}`,
+      DASHBOARD_URL ? `[Open in Sturt's Station](${DASHBOARD_URL}/#triage)` : "",
       "",
       ...(claimed.engineerRequestedAt
         ? [
@@ -124,7 +124,7 @@ async function createIssue(ticket: Ticket): Promise<void> {
         : []),
       ...(claimed.messageIds.length ? ["### From Discord", await messageBlock(claimed.messageIds)] : []),
       "",
-      "_Created automatically by Support Radar. Moving this issue to Done or Canceled resolves or dismisses the ticket._",
+      "_Created automatically by Sturt's Station. Moving this issue to Done or Canceled resolves or dismisses the ticket._",
     ].join("\n");
     const data = await gql<{ issueCreate: { issue: { id: string; identifier: string; url: string; state: { type: string } } } }>(
       `mutation($input: IssueCreateInput!) { issueCreate(input: $input) { issue { id identifier url state { type } } } }`,
@@ -134,7 +134,7 @@ async function createIssue(ticket: Ticket): Promise<void> {
           title: claimed.title,
           description,
           priority: LINEAR_PRIORITY[claimed.priority] ?? 0,
-          labelIds: [await labelId("support-radar"), await labelId(claimed.category.replace("_", " "))],
+          labelIds: [await labelId("sturts-station"), await labelId(claimed.category.replace("_", " "))],
           stateId: await stateId("unstarted"),
         },
       },
@@ -260,7 +260,7 @@ export function startLinearSync(): void {
   console.log(`[linear] syncing urgent/high tickets to team ${TEAM_KEY}`);
 }
 
-// ---------- webhook: Linear -> Support Radar ----------
+// ---------- webhook: Linear -> Sturt's Station ----------
 
 /** Verify Linear's HMAC-SHA256 signature over the raw body and reject stale deliveries (replays). */
 export function verifyWebhook(raw: string, signature: string | undefined): boolean {

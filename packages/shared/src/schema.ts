@@ -68,6 +68,26 @@ export type TicketSuggestion = {
   summary: string;
 };
 
+/**
+ * Risk ledger: one row each time a message adds to an author's risk, written in
+ * the same transaction as authors.risk_score. authors.risk_score stays the fast
+ * current value; this is the history behind it (the profile's risk chart).
+ */
+export const riskEvents = pgTable(
+  "risk_events",
+  {
+    id: serial("id").primaryKey(),
+    authorId: text("author_id")
+      .notNull()
+      .references(() => authors.id, { onDelete: "cascade" }),
+    messageId: bigint("message_id", { mode: "number" }).references(() => messages.id, { onDelete: "set null" }),
+    delta: real("delta").notNull(),
+    labels: text("labels").array().notNull().default([]),
+    createdAt: ts("created_at").notNull().defaultNow(),
+  },
+  (t) => [index("risk_events_author_created_idx").on(t.authorId, t.createdAt)],
+);
+
 export const analyses = pgTable("analyses", {
   messageId: bigint("message_id", { mode: "number" })
     .primaryKey()

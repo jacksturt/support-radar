@@ -1,6 +1,7 @@
 // SR-012 – SR-018: moderator actions behind ADMIN_TOKEN. The bot isn't running
 // in these tests, so Discord-side actions (threads, timeouts) are checked up
 // to the point where they're queued for the bot. See TESTING.md.
+import { sql } from "./db.js";
 import { expect, openDashboard, panel, test, unlockAdmin } from "./helpers.js";
 
 test("SR-012 a wrong moderator token is rejected", async ({ page }) => {
@@ -73,6 +74,36 @@ test("SR-018 timing out a bad actor is queued for the bot and audited", async ({
   await page.getByRole("button", { name: "Close", exact: true }).click();
   await panel(page).getByRole("button", { name: /^Bad actors/ }).click();
   await panel(page).getByRole("button", { name: "Timeout 10m" }).first().click();
+  // Queued for the bot: the button says so and can't be pressed twice.
+  await expect(panel(page).getByRole("button", { name: "Timing out…" })).toBeDisabled();
   await panel(page).getByRole("button", { name: "Audit" }).click();
   await expect(panel(page).getByText("Timeout Railway Support")).toBeVisible();
 });
+
+test("SR-018 the timeout button shows the bot's result: time left, or Discord's error and a retry", async ({ page }) => {
+  await openDashboard(page);
+  await unlockAdmin(page);
+  await page.getByRole("button", { name: "Close", exact: true }).click();
+  await panel(page).getByRole("button", { name: /^Bad actors/ }).click();
+  await panel(page).getByRole("button", { name: "Timeout 10m" }).first().click();
+  await expect(panel(page).getByRole("button", { name: "Timing out…" })).toBeVisible();
+  const [action] = await sql<{ id: number }>("select id from mod_actions where type = 'timeout' order by id desc limit 1");
+
+  // Play the bot: Discord refuses (the bot's role is below the member's).
+  await finishAction(action!.id, "failed", "Missing Permissions");
+  await expect(panel(page).getByText("Failed: Missing Permissions")).toBeVisible();
+  await panel(page).getByRole("button", { name: "Retry timeout" }).click();
+
+  // The retry succeeds: the button becomes a countdown.
+  await expect(panel(page).getByRole("button", { name: "Timing out…" })).toBeVisible();
+  const [retry] = await sql<{ id: number }>("select id from mod_actions where type = 'timeout' order by id desc limit 1");
+  await finishAction(retry!.id, "done", "timed out Railway Support for 10m");
+  await expect(panel(page).getByText("⏱ Timed out · 10m left")).toBeVisible();
+  await expect(panel(page).getByRole("button", { name: "Timing out…" })).toBeHidden();
+});
+
+/** Do what the bot does when it finishes a moderator action: update the row and emit the event. */
+async function finishAction(id: number, status: "done" | "failed", result: string) {
+  await sql("update mod_actions set status = $2, result = $3, completed_at = now() where id = $1", [id, status, result]);
+  await sql("insert into events (type, ref_id) values ('mod_action.changed', $1)", [String(id)]);
+}

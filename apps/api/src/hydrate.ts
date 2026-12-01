@@ -10,6 +10,7 @@ import {
   SUPPORT_INTENTS,
 } from "@radar/shared";
 import type {
+  AuthorProfileDTO,
   AuthorDTO,
   ChannelDTO,
   IncidentDTO,
@@ -23,7 +24,7 @@ import type {
 } from "@radar/shared/dto";
 import { and, asc, desc, eq, gt, inArray, lt, sql, type SQL } from "drizzle-orm";
 
-const { messages, authors, analyses, tickets, ticketReplies, incidents, channels, modActions, simRuns } = schema;
+const { messages, authors, analyses, tickets, ticketReplies, incidents, channels, modActions, simRuns, riskEvents } = schema;
 
 const iso = (d: Date | null) => (d ? d.toISOString() : null);
 
@@ -96,6 +97,27 @@ export async function channelMessages(channelId: string, beforeId: number | null
 export async function authorById(id: string): Promise<AuthorDTO | null> {
   const a = await db.query.authors.findFirst({ where: (t, { eq }) => eq(t.id, id) });
   return a ? toAuthor(a) : null;
+}
+
+/** The Bad actors profile: messages, risk history and moderator actions for one author. */
+export async function authorProfile(id: string): Promise<AuthorProfileDTO | null> {
+  const a = await db.query.authors.findFirst({ where: (t, { eq }) => eq(t.id, id) });
+  if (!a) return null;
+  const [msgs, events, actions, [count]] = await Promise.all([
+    selectMessages(eq(messages.authorId, id), "desc", 200),
+    db.select().from(riskEvents).where(eq(riskEvents.authorId, id)).orderBy(asc(riskEvents.createdAt), asc(riskEvents.id)).limit(1000),
+    db.select().from(modActions).where(eq(modActions.targetAuthorId, id)).orderBy(desc(modActions.id)).limit(20),
+    db.select({ n: sql<number>`count(*)::int` }).from(messages).where(eq(messages.authorId, id)),
+  ]);
+  return {
+    author: toAuthor(a),
+    firstSeen: a.firstSeen.toISOString(),
+    lastSeen: a.lastSeen.toISOString(),
+    messageCount: count?.n ?? 0,
+    messages: msgs,
+    riskEvents: events.map((e) => ({ at: e.createdAt.toISOString(), delta: e.delta, labels: e.labels, messageId: e.messageId })),
+    actions: actions.map(toModAction),
+  };
 }
 
 export async function riskyAuthors(): Promise<AuthorDTO[]> {
@@ -218,6 +240,11 @@ export function toModAction(m: typeof modActions.$inferSelect): ModActionDTO {
     status: m.status,
     result: m.result,
     requestedAt: m.requestedAt.toISOString(),
+    completedAt: iso(m.completedAt),
+    until:
+      m.type === "timeout" && m.status === "done" && m.completedAt
+        ? new Date(m.completedAt.getTime() + Number(m.params.minutes ?? 10) * 60_000).toISOString()
+        : null,
   };
 }
 

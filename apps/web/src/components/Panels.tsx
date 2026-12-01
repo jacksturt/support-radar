@@ -107,7 +107,46 @@ export function TicketList({ tickets, onOpen }: { tickets: TicketDTO[]; onOpen: 
   );
 }
 
-export function BadActors({ authors, isAdmin, onError }: { authors: AuthorDTO[]; isAdmin: boolean; onError: (m: string) => void }) {
+/** Timeout requests: which authors have a POST in flight (before the action row streams back), and how to send one. */
+export function useTimeoutAction(onError: (m: string) => void) {
+  const [sending, setSending] = useState<Set<string>>(new Set());
+  const timeout = (id: string) => {
+    setSending((s) => new Set(s).add(id));
+    const done = () =>
+      setSending((s) => {
+        const n = new Set(s);
+        n.delete(id);
+        return n;
+      });
+    api(`/api/authors/${id}/timeout`, { body: { minutes: 10 }, admin: true })
+      .then(done)
+      .catch((e) => {
+        done();
+        onError(e.message);
+      });
+  };
+  return { sending, timeout };
+}
+
+export function BadActors({
+  authors,
+  actions,
+  isAdmin,
+  sending,
+  onTimeout,
+  onOpen,
+}: {
+  authors: AuthorDTO[];
+  actions: ModActionDTO[];
+  isAdmin: boolean;
+  sending: Set<string>;
+  onTimeout: (authorId: string) => void;
+  onOpen: (authorId: string) => void;
+}) {
+  useTick(15_000); // the "m left" countdown
+  const latestTimeout = new Map<string, ModActionDTO>();
+  for (const m of actions)
+    if (m.type === "timeout" && m.targetAuthorId && m.id > (latestTimeout.get(m.targetAuthorId)?.id ?? 0)) latestTimeout.set(m.targetAuthorId, m);
   const ranked = authors.filter((a) => a.risk >= 1).sort((a, b) => b.risk - a.risk);
   const max = Math.max(50, ...ranked.map((a) => a.risk));
   if (!ranked.length) return <Empty>No one has been flagged. 🎉</Empty>;
@@ -115,7 +154,11 @@ export function BadActors({ authors, isAdmin, onError }: { authors: AuthorDTO[];
     <div>
       {ranked.map((a) => (
         <div key={a.id} className="border-b border-ink-800/70 px-3 py-3">
-          <div className="flex items-center gap-2">
+          <button
+            className="-mx-1 flex w-[calc(100%+0.5rem)] items-center gap-2 rounded px-1 py-0.5 text-left hover:bg-ink-800/60"
+            onClick={() => onOpen(a.id)}
+            title="Open profile: risk over time and message history"
+          >
             <Avatar author={a} size={28} />
             <div className="min-w-0 flex-1">
               <div className="flex items-center gap-2">
@@ -127,26 +170,62 @@ export function BadActors({ authors, isAdmin, onError }: { authors: AuthorDTO[];
               </div>
             </div>
             <span className="w-10 text-right text-xs tabular-nums text-ink-300">{a.risk.toFixed(0)}</span>
-          </div>
+            <span className="text-ink-500" aria-hidden>›</span>
+          </button>
           <div className="mt-2 flex flex-wrap items-center gap-1">
             {Object.entries(a.labelCounts)
               .sort((x, y) => y[1] - x[1])
               .map(([l, n]) => (
                 <LabelChip key={l} label={l} count={n} />
               ))}
-            <Button
-              variant="danger"
-              className="ml-auto !py-1"
-              disabled={!isAdmin}
-              title={isAdmin ? "Time this member out in Discord for 10 minutes" : "Admin token required"}
-              onClick={() => api(`/api/authors/${a.id}/timeout`, { body: { minutes: 10 }, admin: true }).catch((e) => onError(e.message))}
-            >
-              Timeout 10m
-            </Button>
+            <TimeoutControl
+              action={latestTimeout.get(a.id)}
+              sending={sending.has(a.id)}
+              isAdmin={isAdmin}
+              onTimeout={() => onTimeout(a.id)}
+            />
           </div>
         </div>
       ))}
     </div>
+  );
+}
+
+/**
+ * The timeout button reflects the member's latest timeout action as it streams
+ * back from the bot: sending → waiting for the bot → timed out (with time left)
+ * or failed (with Discord's reason, and a retry).
+ */
+export function TimeoutControl({ action, sending, isAdmin, onTimeout }: { action?: ModActionDTO; sending: boolean; isAdmin: boolean; onTimeout: () => void }) {
+  const msLeft = action?.until ? new Date(action.until).getTime() - Date.now() : 0;
+  if (msLeft > 0)
+    return (
+      <span
+        className="ml-auto rounded-md bg-rose-500/10 px-2 py-1 text-xs font-medium text-rose-200 ring-1 ring-rose-500/30"
+        title={action?.result ?? undefined}
+      >
+        ⏱ Timed out · {Math.max(1, Math.ceil(msLeft / 60_000))}m left
+      </span>
+    );
+  const pending = sending || action?.status === "pending";
+  const failed = !pending && action?.status === "failed";
+  return (
+    <span className="ml-auto flex items-center gap-2">
+      {failed && (
+        <span className="max-w-[14rem] truncate text-[11px] text-rose-300" title={action?.result ?? undefined}>
+          Failed: {action?.result}
+        </span>
+      )}
+      <Button
+        variant="danger"
+        className="!py-1"
+        disabled={!isAdmin || pending}
+        title={isAdmin ? "Time this member out in Discord for 10 minutes" : "Admin token required"}
+        onClick={onTimeout}
+      >
+        {pending ? "Timing out…" : failed ? "Retry timeout" : "Timeout 10m"}
+      </Button>
+    </span>
   );
 }
 

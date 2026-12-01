@@ -138,6 +138,63 @@ export function useRadar() {
     let cancelled = false;
     let source: EventSource | null = null;
     let statsTimer: ReturnType<typeof setInterval>;
+    // Reconnection is handled here rather than left to EventSource: when a
+    // reconnect attempt fails outright (offline, DNS, a cross-origin network
+    // error) Chrome closes the EventSource for good and never retries.
+    let lastId = 0;
+    let retry: ReturnType<typeof setTimeout> | undefined;
+    let watchdog: ReturnType<typeof setTimeout> | undefined;
+    let attempt = 0;
+    const SILENCE_MS = 45_000; // the API pings every 20s
+
+    const reconnectSoon = (delay: number) => {
+      source?.close();
+      source = null;
+      dispatch({ type: "connected", value: false });
+      clearTimeout(watchdog);
+      clearTimeout(retry);
+      retry = setTimeout(connect, delay);
+    };
+    const feedWatchdog = () => {
+      clearTimeout(watchdog);
+      watchdog = setTimeout(() => reconnectSoon(0), SILENCE_MS);
+    };
+    function connect() {
+      if (cancelled) return;
+      // Resume from the last event seen; the API replays everything after it.
+      const es = new EventSource(`${API_URL}/api/stream?since=${lastId}`);
+      source = es;
+      feedWatchdog(); // also covers an attempt that hangs without opening or failing
+      es.onopen = () => {
+        attempt = 0;
+        dispatch({ type: "connected", value: true });
+        feedWatchdog();
+      };
+      es.onerror = () => {
+        if (source !== es) return;
+        // Wait 1s, 2s, 4s… up to 15s between attempts.
+        reconnectSoon(Math.min(15_000, 1000 * 2 ** attempt++));
+      };
+      es.addEventListener("ping", feedWatchdog);
+      const on = <T extends Action["type"]>(name: T) =>
+        es.addEventListener(name, (e) => {
+          const ev = e as MessageEvent;
+          if (/^\d+$/.test(ev.lastEventId)) lastId = Math.max(lastId, Number(ev.lastEventId));
+          feedWatchdog();
+          dispatch({ type: name, data: JSON.parse(ev.data) } as Action);
+        });
+      on("message");
+      on("ticket");
+      on("author");
+      on("incident");
+      on("channels");
+      on("mod_action");
+      on("sim");
+    }
+    // Back online: retry now instead of waiting out the backoff.
+    const onOnline = () => {
+      if (!source || source.readyState !== EventSource.OPEN) reconnectSoon(0);
+    };
 
     (async () => {
       try {
@@ -151,18 +208,9 @@ export function useRadar() {
         if (cancelled) return;
         dispatch({ type: "snapshot", data, tickets, authors, modActions, sim });
 
-        source = new EventSource(`${API_URL}/api/stream?since=${data.lastEventId}`);
-        source.onopen = () => dispatch({ type: "connected", value: true });
-        source.onerror = () => dispatch({ type: "connected", value: false });
-        const on = <T extends Action["type"]>(name: T) =>
-          source!.addEventListener(name, (e) => dispatch({ type: name, data: JSON.parse((e as MessageEvent).data) } as Action));
-        on("message");
-        on("ticket");
-        on("author");
-        on("incident");
-        on("channels");
-        on("mod_action");
-        on("sim");
+        lastId = data.lastEventId;
+        connect();
+        window.addEventListener("online", onOnline);
 
         statsTimer = setInterval(() => {
           api<StatsDTO>("/api/stats").then((d) => dispatch({ type: "stats", data: d })).catch(() => {});
@@ -176,6 +224,9 @@ export function useRadar() {
       cancelled = true;
       source?.close();
       clearInterval(statsTimer);
+      clearTimeout(retry);
+      clearTimeout(watchdog);
+      window.removeEventListener("online", onOnline);
     };
   }, []);
 

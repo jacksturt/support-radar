@@ -1,10 +1,10 @@
 // Populates a local database with a realistic slice of support traffic so the
 // dashboard can be explored without Discord or an API key:  npm run seed
 // Uses fake ids prefixed "demo-"; safe to run repeatedly.
-import { db, emit, pool, schema } from "@radar/shared";
+import { db, emit, LABEL_INFO, pool, schema, type Label } from "@radar/shared";
 import { sql } from "drizzle-orm";
 
-const { channels, authors, messages, analyses, tickets, incidents } = schema;
+const { channels, authors, messages, analyses, tickets, incidents, riskEvents } = schema;
 
 const CH = { help: "demo-help", deployments: "demo-deployments", general: "demo-general" };
 await db
@@ -57,7 +57,6 @@ const seeds: Seed[] = [
   { ch: CH.general, who: "demo-alex", ago: 2, intent: "feedback", sentiment: 0.8, text: "love the new canvas btw, it's so much nicer for seeing how services connect" },
 ];
 
-const WEIGHTS: Record<string, number> = { scam_phishing: 35, toxic: 10, harassment: 20, spam: 8, self_promo: 4 };
 const inserted: number[] = [];
 const run = Date.now();
 
@@ -90,13 +89,14 @@ for (const [i, s] of seeds.entries()) {
       latencyMs: 900,
     });
     if (labels.length) {
-      const add = labels.reduce((sum, l) => sum + (WEIGHTS[l] ?? 5) * (s.labels![l] ?? 0), 0);
+      const add = labels.reduce((sum, l) => sum + LABEL_INFO[l as Label].riskWeight * (s.labels![l] ?? 0), 0);
       const counts = Object.fromEntries(labels.map((l) => [l, 1]));
       await tx.execute(sql`
         update authors set risk_score = risk_score + ${add}, risk_updated_at = now(),
           label_counts = (select coalesce(jsonb_object_agg(k, coalesce((label_counts->>k)::int, 0) + coalesce((${JSON.stringify(counts)}::jsonb->>k)::int, 0)), '{}'::jsonb)
                           from jsonb_object_keys(label_counts || ${JSON.stringify(counts)}::jsonb) k)
         where id = ${s.who}`);
+      await tx.insert(riskEvents).values({ authorId: s.who, messageId: m!.id, delta: add, labels, createdAt: new Date(Date.now() - s.ago * 60_000) });
       await emit("author.changed", s.who, tx);
     }
     if (s.ticket) {

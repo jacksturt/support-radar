@@ -43,6 +43,8 @@ The full testing guide, including the gotchas hit while writing the suite, is [`
 
 Docs are reference material for the team, not marketing: say what the code does, why, and what's known to be wrong with it, and point at the code for every claim that has a home.
 
+**What, why, and when to change it.** Every design choice gets all three. "When" means the signal that the choice stops being right, measurable where possible ("oldest pending message regularly over 30 s", not "at scale"), plus the next step and roughly how big it is. Add it to [Decisions and when to change them](/docs/decisions) and link it from the page's "When to change this" section. A new feature isn't documented until it has one.
+
 **Frontmatter.** `title`, `summary` (one sentence, shown on the index) and `order` (sort key; leave gaps of 10).
 
 **Code references.** `[[path#needle|label]]`, where `path` is relative to the repo root and `needle` is plain text that appears on the line you mean. **The first line containing it wins**, so pick something unique and stable, typically a declaration (`export async function syncTicket`) rather than a comment or a number. The needle can't contain `[`, `]` or `|`; cut it before them. `[[path]]` points at line 1. References inside fenced code blocks are left literal.

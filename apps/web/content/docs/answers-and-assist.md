@@ -6,7 +6,7 @@ order: 30
 
 ## Design summary
 
-Communities answer most questions before support sees them. That's good until someone confidently answers wrong: the asker thanks them, stops waiting, and commits their database password. Support Radar therefore **tickets every question**, **links community answers to those tickets**, has **Claude Sonnet grade each answer**, and moves a possibly-wrong verdict to the **top of its priority level**; a scam aimed at the asker ranks as high priority. When a support engineer then replies, **reply assist** gives them talking points and polishes *their own* draft; it never drafts the reply, and there is no send button.
+Communities answer most questions before support sees them. That's good until someone confidently answers wrong: the asker thanks them, stops waiting, and commits their database password. Sturt's Station therefore **tickets every question**, **links community answers to those tickets**, has **Claude Sonnet grade each answer**, and moves a possibly-wrong verdict to the **top of its priority level**; a scam aimed at the asker ranks as high priority. When a support engineer then replies, **reply assist** gives them talking points and polishes *their own* draft; it never drafts the reply, and there is no send button.
 
 ```sequence
 participants: an=Analyzer tx | db=Postgres | chk=Answer checker | s=Claude Sonnet | ui=Dashboard
@@ -70,7 +70,13 @@ Reply assist exists because of a deliberate product position: canned, auto-gener
 | Freshen up | [[apps/api/src/assist.ts#export async function freshen|freshen()]] | Edits *their* draft for clarity and warmth. The [[apps/api/src/assist.ts#const FRESHEN_SYSTEM|prompt]] forbids new facts, links, promises, unrequested apologies, sign-offs and boilerplate. Changes are shown as a word diff to accept or reject. |
 | Copy-only | [[apps/web/src/components/ReplyAssist.tsx#await navigator.clipboard.writeText(draft)|clipboard]] | No send button. A person posts the reply, so a person owns it. |
 
-Every request is logged to `reply_assists` for auditing; the message that was finally sent is not, because Support Radar never sees it.
+Every request is logged to `reply_assists` for auditing; the message that was finally sent is not, because Sturt's Station never sees it.
+
+## When to change this
+
+- **Answer checking:** ground it in retrieved Railway docs once a docs index exists; a Haiku first pass if volume grows. [More](/docs/decisions#answer-checking)
+- **Ticket scope:** links first, tickets only when they didn't help, once the bot can point to docs and threads. [More](/docs/decisions#ticket-scope)
+- **Reply assist:** never sends AI-written text. What can change is relaying a human's reply from the dashboard. [More](/docs/decisions#replies-stay-human)
 
 ## Known limits
 

@@ -1,10 +1,10 @@
 ---
 title: Getting started
-summary: Run Support Radar locally — the two-minute dashboard-only setup, the full setup with Discord and Claude, and every environment variable with where to get it.
+summary: Run Sturt's Station locally — the two-minute dashboard-only setup, the full setup with Discord and Claude, and every environment variable with where to get it.
 order: 5
 ---
 
-There are two ways to run Support Radar locally. **Dashboard only** needs no accounts or keys: demo data in a local Postgres, the API and the web app. **Full** adds the Discord bot, Claude, and optionally the persona simulator and Linear. Start with dashboard only; add the rest when you need it.
+There are two ways to run Sturt's Station locally. **Dashboard only** needs no accounts or keys: demo data in a local Postgres, the API and the web app. **Full** adds the Discord bot, Claude, and optionally the persona simulator and Linear. Start with dashboard only; add the rest when you need it.
 
 ## Prerequisites
 
@@ -71,7 +71,7 @@ Everything lives in one `.env` at the repo root; every service loads it ([[packa
 
 ### Discord: main bot
 
-1. Go to [discord.com/developers/applications](https://discord.com/developers/applications) → **New Application** → name it (e.g. "Support Radar").
+1. Go to [discord.com/developers/applications](https://discord.com/developers/applications) → **New Application** → name it (e.g. "Sturt's Station").
 2. **Bot** page → **Reset Token** → copy the long string into `DISCORD_TOKEN`. Discord shows it once; if you lose it, reset again (the old one stops working). This token is the bot's password: keep it out of chat and git.
 3. Same page, *Privileged Gateway Intents*: turn on **Server Members Intent** and **Message Content Intent**, then **Save Changes**. Without Message Content the bot receives messages with empty text; without the intents it can't log in at all.
 4. **General Information** page → copy the **Application ID** (a number, about 18–19 digits). It only goes in the invite URL below, not in `.env`.

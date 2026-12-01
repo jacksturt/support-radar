@@ -1,4 +1,4 @@
-// Railway infrastructure for Support Radar. Preview with `railway config plan`,
+// Railway infrastructure for Sturt's Station. Preview with `railway config plan`,
 // apply with `railway config apply`.
 //
 // Secrets (tokens, API keys, GUILD_ID) are set directly in Railway and kept

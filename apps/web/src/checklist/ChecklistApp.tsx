@@ -158,7 +158,7 @@ export function ChecklistApp() {
       <header className="sticky top-0 z-20 flex items-center gap-3 border-b border-ink-800 bg-ink-900/95 px-4 py-2.5 pt-[max(0.625rem,env(safe-area-inset-top))] backdrop-blur">
         <a href="/" className="flex items-center gap-2">
           <span className="text-lg">📡</span>
-          <span className="font-semibold tracking-tight">Support Radar</span>
+          <span className="font-semibold tracking-tight">Sturt's Station</span>
         </a>
         <span className="text-ink-500">/</span>
         <span className="text-sm text-ink-300">QA checklist</span>

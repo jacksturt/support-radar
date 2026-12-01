@@ -1,4 +1,4 @@
-# 📡 Support Radar
+# 📡 Sturt's Station
 
 A Discord bot that streams a support community's messages into a live web dashboard, with AI triage on top. Every message shows up in the browser within about a second. A moment later it gains an intent tag, a sentiment bar and, when warranted, bad-actor labels. People who need help get a suggested support ticket. When several people report the same problem at once, the dashboard raises a possible-incident banner.
 
@@ -144,7 +144,7 @@ v2 still answered "someone DMed me claiming to be staff, is that legit?" without
 
 ### Discord setup
 
-You'll make one Discord server and up to eight bot applications: the main **Support Radar** bot, plus seven optional persona bots for the simulator. The main bot works fine by itself. Without personas you just type in the server yourself.
+You'll make one Discord server and up to eight bot applications: the main **Sturt's Station** bot, plus seven optional persona bots for the simulator. The main bot works fine by itself. Without personas you just type in the server yourself.
 
 **Two values from the developer portal that are easy to mix up:**
 
@@ -167,7 +167,7 @@ If you'd rather use Developer Mode and right-click the server → **Copy Server 
 
 #### 3. Create the main bot
 
-At [discord.com/developers/applications](https://discord.com/developers/applications), click **New Application** and name it "Support Radar".
+At [discord.com/developers/applications](https://discord.com/developers/applications), click **New Application** and name it "Sturt's Station".
 
 - **General Information** page: copy the **Application ID**.
 - **Bot** page: click **Reset Token** and copy the token into `DISCORD_TOKEN` in `.env`.
@@ -228,7 +228,7 @@ The personalities, scripted fallback lines and scenarios are defined in `package
 
 #### 7. Let the bot time out the personas
 
-In Server Settings → **Roles**, drag the "Support Radar" role above the persona bots' roles. Discord only lets a bot time out members whose highest role is below its own, so without this the dashboard's **Timeout 10m** button fails with "Missing Permissions" (shown in the Audit tab).
+In Server Settings → **Roles**, drag the "Sturt's Station" role above the persona bots' roles. Discord only lets a bot time out members whose highest role is below its own, so without this the dashboard's **Timeout 10m** button fails with "Missing Permissions" (shown in the Audit tab).
 
 ## Deploying on Railway
 

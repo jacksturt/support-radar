@@ -31,6 +31,7 @@ Components derive what they need with `useMemo` in [[apps/web/src/App.tsx#export
 | Feed | [[apps/web/src/components/Feed.tsx#export function Feed|Feed]] | Sentiment bar, reply context, intent tag, label chips with confidence, ticket link; auto-scroll that pauses when you scroll up |
 | Triage | Ticket order: priority first (a scam aimed at the asker counts as at least high, never above urgent); within a priority 🚨 scam, then 🛠 engineer requested, then wrong answer, then recency. [[apps/web/src/components/Panels.tsx#export function TicketList|TicketList]], [[apps/web/src/components/Panels.tsx#export function BadActors|BadActors]], [[apps/web/src/components/Panels.tsx#export function Unanswered|Unanswered]], [[apps/web/src/components/Panels.tsx#export function AuditLog|AuditLog]] | Tabs with counts |
 | Ticket drawer | [[apps/web/src/components/Panels.tsx#export function TicketDrawer|TicketDrawer]] | Summary, actions, source messages, checked answers, Linear link, reply assist |
+| Bad actor profile | [[apps/web/src/components/AuthorProfile.tsx#export function AuthorProfile|AuthorProfile]] | Opened by clicking a name in Bad actors. Risk now, message counts, labels, Timeout; a risk-over-time chart (jumps at each flagged message, decays between, dashed flag line, hover readout, click a dot to find the message); flagged messages first with "+N risk" and the reason, then all messages across channels; moderator actions. Data from `GET /api/authors/:id/profile`; refetches when the author changes on the stream |
 
 ## 3. Phone layout
 
@@ -57,6 +58,11 @@ The docs you are reading are built by a Vite plugin, [[apps/web/docs-plugin.ts#e
 3. Record the commit being built (`RAILWAY_GIT_COMMIT_SHA`, else `git rev-parse HEAD`) so GitHub links open the exact line at that commit.
 
 In dev the plugin watches the docs and every referenced file and reloads the page on change. [[apps/web/src/docs/DocsApp.tsx#export function DocsApp|DocsApp]] is a small pushState router; [[apps/web/src/docs/CodeRef.tsx#export function CodeRef|CodeRef]] renders chips (GitHub on the live site; VS Code, Cursor or GitHub in dev); [[apps/web/src/docs/SequenceDiagram.tsx#export function SequenceDiagram|SequenceDiagram]] draws fenced code blocks tagged `sequence` as SVG. [[apps/web/src/main.tsx#const DocsApp = lazy|main.tsx]] loads the docs bundle only on `/docs`, so the dashboard doesn't carry markdown or syntax highlighting.
+
+## When to change this
+
+- **Moderator auth:** Discord login with role checks as soon as there's a second moderator or any real use. [More](/docs/decisions#moderator-auth)
+- **Transport:** WebSocket only for two-way features; see [Live streaming](/docs/streaming#when-to-change-this). [More](/docs/decisions#sse-to-the-browser)
 
 ## Known limits
 

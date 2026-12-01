@@ -36,6 +36,20 @@ test("SR-022 #triage deep-links straight to the triage pane", async ({ page }) =
   await expect(page.getByText("Production 502s after deploy")).toBeVisible();
 });
 
+test("SR-022 #triage also works when the dashboard is already open, and the URL follows the pane", async ({ page }) => {
+  await openDashboard(page, "/");
+  const ticket = page.getByText("Production 502s after deploy");
+  await expect(ticket).toBeHidden();
+  // Following a link to /#triage in an open tab changes only the hash; there's no reload.
+  await page.evaluate(() => (location.hash = "#triage"));
+  await expect(ticket).toBeVisible();
+  // Switching panes with the bottom bar updates the URL.
+  await page.getByRole("button", { name: /^💬\s*Feed/ }).click();
+  await expect(page).toHaveURL(/\/$/);
+  await page.getByRole("button", { name: /^🎫\s*Triage/ }).click();
+  await expect(page).toHaveURL(/#triage$/);
+});
+
 test("SR-023 a ticket opens full-width over the triage pane", async ({ page }) => {
   await openDashboard(page, "/#triage");
   await page.getByRole("button").filter({ hasText: "Duplicate Pro plan charge" }).click();
@@ -46,7 +60,7 @@ test("SR-023 a ticket opens full-width over the triage pane", async ({ page }) =
 });
 
 test("SR-029 docs pages fit a phone screen", async ({ page }) => {
-  for (const path of ["/docs", "/docs/streaming", "/docs/linear"]) {
+  for (const path of ["/docs", "/docs/streaming", "/docs/linear", "/docs/decisions"]) {
     await page.goto(path);
     await expect(page.locator("h1").first()).toBeVisible();
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);

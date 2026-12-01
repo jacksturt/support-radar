@@ -43,6 +43,13 @@
       "when": 1795914536031,
       "tag": "0005_engineer_requests",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1796090186135,
+      "tag": "0006_risk_events",
+      "breakpoints": true
     }
   ]
 }

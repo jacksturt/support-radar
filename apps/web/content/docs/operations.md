@@ -1,6 +1,6 @@
 ---
 title: Operations
-summary: Running Support Radar on Railway — the infrastructure-as-code definition, deploy gates, secrets, configuration per service, and the runbook for the failure modes seen so far.
+summary: Running Sturt's Station on Railway — the infrastructure-as-code definition, deploy gates, secrets, configuration per service, and the runbook for the failure modes seen so far.
 order: 80
 ---
 
@@ -67,6 +67,12 @@ Generated `*.up.railway.app` domains can't be declared in IaC; they were created
 - **Logs:** `railway logs --service <name>`
 - **Status:** `railway service list`; deployments with `railway deployment list --service <name>`
 - **Shell:** `railway ssh` (needs an SSH key registered from that machine with `railway ssh keys add`). npm isn't on the shell's PATH: `export PATH=/mise/installs/node/22.23.5/bin:$PATH`.
+
+## When to change this
+
+- **Environments:** Railway PR environments and staging once there's a second contributor or real users. [More](/docs/decisions#environments)
+- **Database:** PgBouncer for queries (direct connections kept for `LISTEN`) when connections near `max_connections`, about 7 API replicas at today's pool sizes. [More](/docs/decisions#the-database)
+- **Outbox retention:** a daily job once `events` reaches millions of rows. [More](/docs/decisions#replay-and-the-outbox)
 
 ## Known limits
 

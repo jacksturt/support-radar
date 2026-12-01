@@ -57,7 +57,7 @@ The model is fed the last 10 channel messages, the author's prior label counts a
 
 ### Prompt injection
 
-All user text is HTML-escaped ([[apps/bot/src/classify.ts#const escape = (s: string)|escape()]]) inside XML tags, so content can't close its own delimiter, and the system prompt states that tag contents are data, never instructions. The eval includes injection and tag-breakout fixtures. This mitigates rather than solves injection; the backstop is that nothing in Support Radar acts automatically, so a fooled classifier can only mislabel, never punish.
+All user text is HTML-escaped ([[apps/bot/src/classify.ts#const escape = (s: string)|escape()]]) inside XML tags, so content can't close its own delimiter, and the system prompt states that tag contents are data, never instructions. The eval includes injection and tag-breakout fixtures. This mitigates rather than solves injection; the backstop is that nothing in Sturt's Station acts automatically, so a fooled classifier can only mislabel, never punish.
 
 A model refusal ([[apps/bot/src/classify.ts#export class ClassificationRefused|ClassificationRefused]]) falls back to pre-filter signals instead of failing the message.
 
@@ -71,11 +71,13 @@ Labels are stored with their confidences, but only those at or above [[packages/
 
 Risk is the sum of label weight × confidence, decayed with a 24-hour half-life ([[packages/shared/src/taxonomy.ts#export function decayedRisk|decayedRisk]]). Weights live in [[packages/shared/src/taxonomy.ts#export const LABEL_INFO|LABEL_INFO]] (Self-promo 4, Mean 10, Spammer 12, NSFW 15, Harassment 20, Scammer 35, Hate 40, Violent 50). Authors at or above [[packages/shared/src/taxonomy.ts#export const FLAG_THRESHOLD|FLAG_THRESHOLD = 25]] are flagged. The effect: one confident scam message flags immediately; a spammer cools off overnight; a single rude remark never flags anyone.
 
+**History.** `authors.risk_score` holds only the current value. Each time a message adds risk, the analyzer also writes a row to the [[packages/shared/src/schema.ts#export const riskEvents|risk_events]] ledger (author, message, delta, labels) in the same transaction, so the two can't disagree. The Bad actors profile replays that ledger with the same decay to draw risk over time ([[apps/web/src/components/AuthorProfile.tsx#function RiskChart|RiskChart]]). Migration `0006` backfilled the ledger from past analyses.
+
 ## 6. Tickets
 
 [[apps/bot/src/tickets.ts#export async function upsertTicket|upsertTicket()]] merges a suggestion into the author's most recent active ticket in the **same category** updated within [[apps/bot/src/tickets.ts#const MERGE_WINDOW_MS|MERGE_WINDOW_MS]] (2 hours), raising its priority to the higher of the two and appending the message id. Otherwise it creates a new `suggested` ticket. Only support intents carry tickets (question, bug report, billing, feature request).
 
-**Why every question, even how-tos.** Nothing in Support Radar yet points people to an existing doc or past thread, so a question that didn't become a ticket could go unanswered without anyone noticing. Ticketing everything (how-tos as low priority) is the safety net, and it's what makes community answer checking possible. The planned replacement: the bot replies with links to existing docs and threads first, and a "that didn't help" response is what notifies a human and creates the ticket. Lower-priority tickets would then mostly disappear from the queue ([FUTURE.md](https://github.com/jacksturt/support-radar/blob/main/FUTURE.md)).
+**Why every question, even how-tos.** Nothing in Sturt's Station yet points people to an existing doc or past thread, so a question that didn't become a ticket could go unanswered without anyone noticing. Ticketing everything (how-tos as low priority) is the safety net, and it's what makes community answer checking possible. The planned replacement: the bot replies with links to existing docs and threads first, and a "that didn't help" response is what notifies a human and creates the ticket. Lower-priority tickets would then mostly disappear from the queue ([FUTURE.md](https://github.com/jacksturt/support-radar/blob/main/FUTURE.md)).
 
 ## 7. Incidents
 
@@ -84,6 +86,13 @@ On every new ticket, [[apps/bot/src/tickets.ts#async function detectIncident(tx:
 ## 8. Cost control
 
 Every call goes through [[packages/shared/src/llm.ts#export async function assertBudget|assertBudget()]] first and [[packages/shared/src/llm.ts#export async function recordUsage|recordUsage()]] after, which prices tokens ([[packages/shared/src/llm.ts#const PRICES|PRICES]]) into `llm_usage`. Once today's spend reaches `DAILY_LLM_BUDGET_USD` (default $1), classification falls back to pre-filter signals, reply assist returns 429, and personas use scripted lines. The dashboard header shows today's spend. Classification costs roughly $0.0003 per message.
+
+## When to change this
+
+- **Queue:** fairness by author in the claim query when a raid makes real questions wait; pg-boss when delayed jobs or more job types arrive. [More](/docs/decisions#the-work-queue)
+- **Throughput:** raise `ANALYZER_CONCURRENCY`, then move the analyzer into its own service with replicas when the oldest pending message is regularly over ~30 s old. [More](/docs/decisions#analysis-throughput)
+- **Classifier:** prompt caching when spend matters; a trained first pass once there are thousands of moderator-labeled messages. The eval gates every change. [More](/docs/decisions#the-classifier)
+- **Incident rule:** a per-category baseline once there are a few weeks of real history and the banner fires without a real incident. [More](/docs/decisions#the-incident-rule)
 
 ## Known limits
 

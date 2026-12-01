@@ -11,6 +11,23 @@ export type AuthorDTO = {
   labelCounts: Record<string, number>;
 };
 
+/** One step in an author's risk history: a message that added `delta` to their score. */
+export type RiskEventDTO = { at: string; delta: number; labels: string[]; messageId: number | null };
+
+/** Everything the Bad actors profile shows for one author. */
+export type AuthorProfileDTO = {
+  author: AuthorDTO;
+  firstSeen: string;
+  lastSeen: string;
+  messageCount: number;
+  /** Most recent first, up to 200, across every watched channel. */
+  messages: MessageDTO[];
+  /** Oldest first. The chart decays the score between steps (half-life in taxonomy.ts). */
+  riskEvents: RiskEventDTO[];
+  /** Moderator actions aimed at this author, newest first. */
+  actions: ModActionDTO[];
+};
+
 export type AnalysisDTO = {
   sentiment: number;
   intent: string;
@@ -90,6 +107,9 @@ export type ModActionDTO = {
   status: string;
   result: string | null;
   requestedAt: string;
+  completedAt: string | null;
+  /** For a timeout that succeeded: when it ends in Discord. */
+  until: string | null;
 };
 
 export type SimRunDTO = {

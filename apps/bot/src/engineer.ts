@@ -162,7 +162,7 @@ export async function handleEngineerModal(i: ModalSubmitInteraction, staffChanne
       { name: "Project", value: project || "not provided", inline: false },
       { name: "Reply to them in", value: userThreadId ? `<#${userThreadId}>` : `DM or <#${i.channelId}> (no private thread could be opened)`, inline: false },
       {
-        name: "Recent Support Radar tickets",
+        name: "Recent Sturt's Station tickets",
         value: recent.length ? recent.map((t) => `#${t.id} · ${t.priority} · ${t.status} · ${t.title}`).join("\n").slice(0, 1024) : "none",
         inline: false,
       },
@@ -201,7 +201,7 @@ export async function handleEngineerModal(i: ModalSubmitInteraction, staffChanne
     console.error("[engineer] could not record ticket:", (err as Error).message);
     ticketNote = "not recorded (database error, see bot logs)";
   }
-  embed.addFields({ name: "Support Radar ticket", value: ticketNote, inline: false });
+  embed.addFields({ name: "Sturt's Station ticket", value: ticketNote, inline: false });
   await staffThread.send({ content: roleId ? `<@&${roleId}>` : undefined, embeds: [embed] });
 
   await i.editReply(

@@ -4,7 +4,7 @@ summary: How the four services and one Postgres fit together, the path a Discord
 order: 0
 ---
 
-Support Radar is four services sharing one Postgres database: a **Discord bot** that is the only process holding a gateway session, a stateless **API** that serves snapshots and a live SSE stream, a static **web** dashboard, and a **simulator** that plays persona bots into the server. Postgres is more than storage here: it is also the event bus (an outbox table plus `LISTEN/NOTIFY`), the work queue for analysis (`FOR UPDATE SKIP LOCKED`) and the replay log for reconnecting browsers. This page is the map; each linked doc goes deep on one system.
+Sturt's Station is four services sharing one Postgres database: a **Discord bot** that is the only process holding a gateway session, a stateless **API** that serves snapshots and a live SSE stream, a static **web** dashboard, and a **simulator** that plays persona bots into the server. Postgres is more than storage here: it is also the event bus (an outbox table plus `LISTEN/NOTIFY`), the work queue for analysis (`FOR UPDATE SKIP LOCKED`) and the replay log for reconnecting browsers. This page is the map; each linked doc goes deep on one system.
 
 > **Code references.** Chips like [[apps/api/src/stream.ts#export function startHub|startHub]] open that exact line. A reference stores a file and a stable piece of text; the line is looked up when the site is built, so references follow the code as it moves. On the deployed site they open GitHub at the commit that was built. In local dev you can switch them to open in VS Code or Cursor. A red chip means the anchor text no longer exists; a banner at the top of the page lists any that have drifted, and the e2e suite fails on them.
 >
@@ -71,5 +71,7 @@ The important property is in the middle: **the AI never sits in front of the fee
 ## Running locally
 
 [Getting started](/docs/getting-started) has the two-minute dashboard-only setup, the full setup with Discord and Claude, and every environment variable with where to get it.
+
+[Decisions and when to change them](/docs/decisions) lists every major choice with the signals that mean it should change.
 
 [Contributing](/docs/contributing) covers the full edit → verify loop, including how to write these docs.

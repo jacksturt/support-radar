@@ -2,7 +2,8 @@ import type { IncidentDTO, SimRunDTO, StatsDTO } from "@radar/shared/dto";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api, getToken, setToken } from "./api";
 import { Feed } from "./components/Feed";
-import { AuditLog, BadActors, TicketDrawer, TicketList, Unanswered } from "./components/Panels";
+import { AuthorProfile } from "./components/AuthorProfile";
+import { AuditLog, BadActors, TicketDrawer, TicketList, Unanswered, useTimeoutAction } from "./components/Panels";
 import { Button, cx, timeAgo } from "./components/ui";
 import { useRadar } from "./store";
 
@@ -169,8 +170,22 @@ export function App() {
   const [drawerOpen, setDrawerOpen] = useState(false);
   const touchX = useRef<number | null>(null);
   // Phones show one pane at a time; md+ shows feed and triage side by side.
-  const [pane, setPane] = useState<"feed" | "triage">(() => (location.hash === "#triage" ? "triage" : "feed"));
+  // The URL hash and the pane stay in sync both ways: a link to /#triage works
+  // even when the dashboard is already open (only the hash changes, so the page
+  // doesn't reload), and switching panes updates the URL for sharing or refresh.
+  const [pane, setPaneState] = useState<"feed" | "triage">(() => (location.hash === "#triage" ? "triage" : "feed"));
+  const setPane = (p: "feed" | "triage") => {
+    setPaneState(p);
+    const hash = p === "triage" ? "#triage" : "";
+    if (location.hash !== hash) history.replaceState(null, "", `${location.pathname}${location.search}${hash}`);
+  };
+  useEffect(() => {
+    const onHash = () => setPaneState(location.hash === "#triage" ? "triage" : "feed");
+    window.addEventListener("hashchange", onHash);
+    return () => window.removeEventListener("hashchange", onHash);
+  }, []);
   const [ticketId, setTicketId] = useState<number | null>(null);
+  const [profileId, setProfileId] = useState<string | null>(null);
   const [adminOpen, setAdminOpen] = useState(false);
   const [isAdmin, setIsAdmin] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
@@ -179,6 +194,7 @@ export function App() {
     setToast(m);
     setTimeout(() => setToast(null), 4000);
   };
+  const timeouts = useTimeoutAction(notify);
 
   // Validate a remembered token once on load.
   useEffect(() => {
@@ -270,7 +286,7 @@ export function App() {
       <header className="flex items-center gap-4 border-b border-ink-800 bg-ink-900 px-4 py-2.5 pt-[max(0.625rem,env(safe-area-inset-top))]">
         <div className="flex items-center gap-2">
           <span className="text-lg">📡</span>
-          <span className="font-semibold tracking-tight">Support Radar</span>
+          <span className="font-semibold tracking-tight">Sturt's Station</span>
           <span
             className={cx("ml-1 h-2 w-2 rounded-full", state.connected ? "bg-emerald-400 shadow-[0_0_8px] shadow-emerald-400/70" : "bg-ink-500")}
             title={state.connected ? "Live: streaming from Discord" : "Reconnecting…"}
@@ -312,7 +328,7 @@ export function App() {
         >
           <div className="flex items-center gap-2 border-b border-ink-800 px-2 pb-3">
             <span className="text-lg">📡</span>
-            <span className="font-semibold tracking-tight">Support Radar</span>
+            <span className="font-semibold tracking-tight">Sturt's Station</span>
           </div>
           {channelList(true)}
         </nav>
@@ -363,7 +379,7 @@ export function App() {
           </div>
           <div className="min-h-0 flex-1 overflow-y-auto">
             {tab === "tickets" && <TicketList tickets={tickets} onOpen={setTicketId} />}
-            {tab === "actors" && <BadActors authors={authors} isAdmin={isAdmin} onError={notify} />}
+            {tab === "actors" && <BadActors authors={authors} actions={Object.values(state.modActions)} isAdmin={isAdmin} sending={timeouts.sending} onTimeout={timeouts.timeout} onOpen={setProfileId} />}
             {tab === "unanswered" && (
               <Unanswered version={state.version} channels={state.channels} tickets={tickets} onJump={jumpToChannel} onOpenTicket={setTicketId} />
             )}
@@ -395,6 +411,21 @@ export function App() {
         ))}
       </nav>
 
+      {profileId && state.authors[profileId] && (
+        <AuthorProfile
+          author={state.authors[profileId]}
+          channels={state.channels}
+          actions={Object.values(state.modActions)}
+          isAdmin={isAdmin}
+          sending={timeouts.sending.has(profileId)}
+          onTimeout={() => timeouts.timeout(profileId)}
+          onJump={(id) => {
+            setProfileId(null);
+            jumpToChannel(id);
+          }}
+          onClose={() => setProfileId(null)}
+        />
+      )}
       {ticket && <TicketDrawer ticket={ticket} isAdmin={isAdmin} onClose={() => setTicketId(null)} onError={notify} />}
       <AdminDrawer
         open={adminOpen}

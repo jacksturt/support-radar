@@ -38,7 +38,8 @@ test("SR-009 bad actors are ranked by risk and the scammer is flagged", async ({
   await panel(page).getByRole("button", { name: /^Bad actors/ }).click();
   const p = panel(page);
   await expect(p.getByText("Railway Support")).toBeVisible();
-  await expect(p.getByText("FLAGGED")).toHaveCount(1);
+  // The scammer (one confident scam, 33) and the spammer (two floods, 28) are over 25; the troll (21) isn't.
+  await expect(p.getByText("FLAGGED")).toHaveCount(2);
   await expect(p.getByText("xX_grief_Xx")).toBeVisible();
   await expect(p.getByText("Moonbag")).toBeVisible();
   // Without the moderator token, actions are visible but disabled.
@@ -59,4 +60,36 @@ test("SR-011 the incident banner shows when 3 people report deploy problems", as
   await expect(page.getByText("Possible incident: deploy")).toBeVisible();
   await expect(page.getByText(/3 people reported deploy problems/)).toBeVisible();
   await expect(page.getByRole("button", { name: "Mark resolved" })).toBeDisabled();
+});
+
+test("SR-068 clicking a bad actor opens their profile: risk chart, flagged messages first, then history", async ({ page }) => {
+  await openDashboard(page);
+  await panel(page).getByRole("button", { name: /^Bad actors/ }).click();
+  await panel(page).getByRole("button", { name: /Railway Support/ }).click();
+  const profile = page.getByRole("complementary", { name: "Profile: Railway Support" });
+  await expect(profile).toBeVisible();
+  await expect(profile.getByRole("img", { name: /Risk over time/ })).toBeVisible();
+  await expect(profile.getByText("Flagged messages (1)")).toBeVisible();
+  await expect(profile.getByText(/\+33\.3 risk/)).toBeVisible();
+
+  // A new flagged message streams in: the profile refetches without reopening.
+  const [m] = await sql<{ id: string }>(
+    `insert into messages (discord_id, channel_id, author_id, content, created_at, analysis_status)
+     values ('e2e-scam-2', 'demo-general', 'demo-scam', 'free nitro for the first 10 people, claim at disc0rd-gift.ru', now(), 'done') returning id`,
+  );
+  await sql(
+    `insert into analyses (message_id, sentiment, intent, labels, label_confidence, rationale, source, model, latency_ms)
+     values ($1, 0.4, 'abuse', '{scam_phishing}', '{"scam_phishing": 0.9}', 'e2e fixture', 'llm', 'seed', 1)`,
+    [m!.id],
+  );
+  await sql("insert into risk_events (author_id, message_id, delta, labels) values ('demo-scam', $1, 31.5, '{scam_phishing}')", [m!.id]);
+  await sql(`update authors set risk_score = risk_score + 31.5, label_counts = '{"scam_phishing": 2}' where id = 'demo-scam'`);
+  await sql("insert into events (type, ref_id) values ('message.created', $1), ('author.changed', 'demo-scam')", [m!.id]);
+  await expect(profile.getByText("Flagged messages (2)")).toBeVisible();
+  // Flagged section comes before the full history, newest first.
+  await expect(profile.getByText(/free nitro/).first()).toBeVisible();
+  await expect(profile.getByText(/^All messages \(2/)).toBeVisible();
+
+  await profile.getByRole("button", { name: "Close" }).click();
+  await expect(profile).toBeHidden();
 });

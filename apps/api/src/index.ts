@@ -17,6 +17,7 @@ import {
   latestSimRun,
   messagesByIds,
   recentModActions,
+  authorProfile,
   riskyAuthors,
   stats,
   ticketById,
@@ -68,8 +69,11 @@ app.get("/api/stream", (c) => {
     const unsubscribe = await subscribe(since, (msg) => {
       void stream.writeSSE({ id: String(msg.id), event: msg.event, data: JSON.stringify(msg.data) });
     });
-    // Proxies drop idle connections; a comment line every 20s keeps it open.
-    const ping = setInterval(() => void stream.write(": ping\n\n"), 20_000);
+    // Every 20s: keeps proxies from dropping an idle connection, and lets the
+    // browser notice a dead one (it reconnects after 45s of silence). A named
+    // event, not a comment, so page code sees it; no id, so it doesn't move the
+    // client's Last-Event-ID.
+    const ping = setInterval(() => void stream.writeSSE({ event: "ping", data: "" }), 20_000);
     await new Promise<void>((resolve) => stream.onAbort(resolve));
     clearInterval(ping);
     unsubscribe();
@@ -86,6 +90,10 @@ app.get("/api/messages", async (c) => {
 app.get("/api/channels", async (c) => c.json(await channelList()));
 app.get("/api/stats", async (c) => c.json(await stats()));
 app.get("/api/authors/risky", async (c) => c.json(await riskyAuthors()));
+app.get("/api/authors/:id/profile", async (c) => {
+  const profile = await authorProfile(c.req.param("id"));
+  return profile ? c.json(profile) : c.json({ error: "not found" }, 404);
+});
 app.get("/api/unanswered", async (c) => c.json(await unanswered()));
 app.get("/api/incidents", async (c) => c.json(await activeIncidents()));
 app.get("/api/mod-actions", async (c) => c.json(await recentModActions()));
@@ -144,7 +152,7 @@ app.post("/api/tickets/:id/status", admin, async (c) => {
 app.post("/api/authors/:id/timeout", admin, async (c) => {
   const body = z.object({ minutes: z.number().int().min(1).max(10_080).default(10), reason: z.string().max(400).optional() }).parse(await c.req.json().catch(() => ({})));
   return c.json(
-    await requestModAction({ type: "timeout", targetAuthorId: c.req.param("id"), params: { minutes: body.minutes, reason: body.reason ?? "Flagged by Support Radar" } }),
+    await requestModAction({ type: "timeout", targetAuthorId: c.req.param("id"), params: { minutes: body.minutes, reason: body.reason ?? "Flagged by Sturt's Station" } }),
     202,
   );
 });
