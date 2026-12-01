@@ -57,6 +57,13 @@
       "when": 1796153938900,
       "tag": "0007_revisions_and_fixes",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1796164796427,
+      "tag": "0008_drop_issue_fixes",
+      "breakpoints": true
     }
   ]
 }

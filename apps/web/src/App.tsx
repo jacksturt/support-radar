@@ -5,7 +5,7 @@ import { Feed } from "./components/Feed";
 import { AuthorProfile } from "./components/AuthorProfile";
 import { MessageHistory } from "./components/MessageHistory";
 import { Helpers, Trends } from "./components/Insights";
-import { AuditLog, BadActors, TicketDrawer, TicketList, Unanswered, useTimeoutAction } from "./components/Panels";
+import { AuditLog, BadActors, TicketDrawer, TicketList, Unanswered, useAuthorActions } from "./components/Panels";
 import { Button, cx, timeAgo } from "./components/ui";
 import { NOTIFY_KINDS, notificationsSupported, useNotifications, useNotifyPrefs, type NotifyKind } from "./notify";
 import { useRadar } from "./store";
@@ -251,7 +251,7 @@ export function App() {
     setToast(m);
     setTimeout(() => setToast(null), 4000);
   };
-  const timeouts = useTimeoutAction(notify);
+  const memberActions = useAuthorActions(notify);
   const notifyPrefs = useNotifyPrefs();
   useNotifications(state, notifyPrefs.prefs, (n) => {
     if (n.open.ticketId) setTicketId(n.open.ticketId);
@@ -454,9 +454,9 @@ export function App() {
           </div>
           <div className="min-h-0 flex-1 overflow-y-auto">
             {tab === "tickets" && <TicketList tickets={tickets} onOpen={setTicketId} />}
-            {tab === "actors" && <BadActors authors={authors} actions={Object.values(state.modActions)} isAdmin={isAdmin} sending={timeouts.sending} onTimeout={timeouts.timeout} onOpen={setProfileId} />}
+            {tab === "actors" && <BadActors authors={authors} actions={Object.values(state.modActions)} isAdmin={isAdmin} act={memberActions} onOpen={setProfileId} />}
             {tab === "helpers" && <Helpers version={state.version} actions={Object.values(state.modActions)} isAdmin={isAdmin} onOpen={setProfileId} onError={notify} />}
-            {tab === "trends" && <Trends version={state.version} isAdmin={isAdmin} onOpenTicket={setTicketId} onError={notify} />}
+            {tab === "trends" && <Trends version={state.version} onOpenTicket={setTicketId} />}
             {tab === "unanswered" && (
               <Unanswered version={state.version} channels={state.channels} tickets={tickets} onJump={jumpToChannel} onOpenTicket={setTicketId} />
             )}
@@ -496,8 +496,7 @@ export function App() {
           channels={state.channels}
           actions={Object.values(state.modActions)}
           isAdmin={isAdmin}
-          sending={timeouts.sending.has(profileId)}
-          onTimeout={() => timeouts.timeout(profileId)}
+          act={memberActions}
           onJump={(id) => {
             setProfileId(null);
             jumpToChannel(id);

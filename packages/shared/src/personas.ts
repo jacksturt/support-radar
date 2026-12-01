@@ -30,7 +30,7 @@ const STYLE =
 export const PERSONAS: Record<PersonaId, Persona> = {
   founder: {
     id: "founder",
-    name: "fred-a-frustrated-founder",
+    name: "Founder Fred",
     prompt: `${STYLE} You are Fred, a startup founder whose production deploy is failing with 502 errors right before a customer demo. You get more frustrated and terse with each message, sometimes ALL CAPS for a word, but you are never abusive. Mention concrete details like service names, regions, deploy IDs or error text.`,
     fallbackLines: [
       "our prod service is throwing 502s since the last deploy, nothing changed in the code. anyone else?",

@@ -89,7 +89,7 @@ Communities answer most questions before support sees them, and that's great unt
 1. **Every question becomes a ticket**, including how-tos, so the queue shows what's being asked even when the community handles it.
 2. **Answers are linked to tickets** when a message classified as an answer replies to the question, mentions the asker, or lands in the same channel within 15 minutes of an open question.
 3. **Claude Sonnet checks each linked answer** against the question, with a short primer of Railway facts in the prompt. It gives one of four verdicts with a one-line reason. "Can't verify" is an allowed answer, so the model isn't pushed to guess.
-4. **The ticket's answer state follows the latest checked answer**: answered, answered but unverified, or possibly wrong. Possibly wrong tickets move to the top of their priority level, sit at the top of the Unanswered tab, and get their own bullet in the reply-assist talking points ("Alex said to commit the public URL; correct it kindly"). The point is to correct the advice without embarrassing the person who was trying to help.
+4. **The ticket's answer state follows the latest checked answer**: answered, answered but unverified, or possibly wrong. Possibly wrong tickets move to the top of their priority level, sit at the top of the Unanswered tab, and get their own bullet in the reply-assist talking points ("fiona-a-feature-fan said to commit the public URL; correct it kindly"). The point is to correct the advice without embarrassing the person who was trying to help.
 
 ### Why reply assist and not auto-replies
 
@@ -178,10 +178,10 @@ At [discord.com/developers/applications](https://discord.com/developers/applicat
 Open this URL with your Application ID in it, pick your server and authorize:
 
 ```
-https://discord.com/oauth2/authorize?client_id=<APPLICATION_ID>&scope=bot+applications.commands&permissions=1494917139472
+https://discord.com/oauth2/authorize?client_id=<APPLICATION_ID>&scope=bot+applications.commands&permissions=1494917139476
 ```
 
-That number covers View Channels, Send Messages, Read Message History, Embed Links, Manage Channels, Manage Roles, Create Public Threads, Create Private Threads, Send Messages in Threads, Manage Threads and Timeout Members (`/engineer` needs the private-thread, embed and role permissions). `applications.commands` registers `/engineer`. Full walkthrough: [/docs/getting-started](https://web-production-53dfcafc.up.railway.app/docs/getting-started).
+That number covers View Channels, Send Messages, Read Message History, Embed Links, Manage Channels, Manage Roles, Create Public Threads, Create Private Threads, Send Messages in Threads, Manage Threads, Timeout Members and Ban Members (`/engineer` needs the private-thread, embed and role permissions). `applications.commands` registers `/engineer`. Full walkthrough: [/docs/getting-started](https://web-production-53dfcafc.up.railway.app/docs/getting-started).
 
 Your `.env` now needs:
 
@@ -204,7 +204,7 @@ Repeat step 3 once per persona, using the name below so they're easy to tell apa
 
 | Key in `PERSONA_TOKENS` | Suggested application name | Plays |
 |---|---|---|
-| `founder` | fred-a-frustrated-founder | Frustrated founder whose prod deploy is 502ing |
+| `founder` | Founder Fred | Frustrated founder whose prod deploy is 502ing |
 | `newcomer` | newton-a-newcomer | Confused first-time user asking beginner questions |
 | `poweruser` | powder-a-poweruser | Helpful power user who answers questions |
 | `featurefan` | fiona-a-feature-fan | Happy customer suggesting features |

@@ -6,7 +6,7 @@ test("SR-007 tickets: urgent first, a scam aimed at the asker counts as high, a 
   await openDashboard(page);
   const rows = panel(page).getByRole("button").filter({ hasText: /#\d+/ });
   await expect(rows).toHaveCount(5);
-  // Seed: the fake "Railway Support" replied to Sam's question (#1, low) with a scam, which
+  // Seed: scallywag-a-scammer (posing as "Railway Support") replied to newton-a-newcomer's question (#1, low) with a scam, which
   // raises #1 to the high level: below the urgent outage, above the other high tickets.
   await expect(rows.nth(0)).toContainText("Production 502s after deploy");
   await expect(rows.nth(0)).toContainText("URGENT", { ignoreCase: true });
@@ -16,7 +16,7 @@ test("SR-007 tickets: urgent first, a scam aimed at the asker counts as high, a 
   // A scam from outside this ticket's conversation (here, a day before it opened) doesn't count.
   // Then #1 is just a low ticket with a wrong answer: below urgent, high and medium,
   // but above another low ticket that was updated more recently.
-  await sql("update messages set created_at = now() - interval '1 day' where author_id = 'demo-scam'");
+  await sql("update messages set created_at = now() - interval '1 day' where author_id = 'demo-scallywag'");
   await sql("update tickets set priority = 'low' where id = 2");
   await sql("update tickets set updated_at = now() - interval '1 hour' where id = 1");
   await sql("insert into events (type, ref_id) values ('ticket.changed', '1'), ('ticket.changed', '2')");
@@ -39,12 +39,12 @@ test("SR-009 bad actors are ranked by risk and the scammer is flagged", async ({
   await openDashboard(page);
   await panel(page).getByRole("button", { name: /^Bad actors/ }).click();
   const p = panel(page);
-  await expect(p.getByText("Railway Support")).toBeVisible();
+  await expect(p.getByText("scallywag-a-scammer")).toBeVisible();
   // The scammer (one confident scam, 33) and the spammer (two floods plus a scam
   // they edited away, 68) are over 25; the troll (21) isn't.
   await expect(p.getByText("FLAGGED")).toHaveCount(2);
-  await expect(p.getByText("xX_grief_Xx")).toBeVisible();
-  await expect(p.getByText("Moonbag")).toBeVisible();
+  await expect(p.getByText("trinny-a-troll")).toBeVisible();
+  await expect(p.getByText("sparticus-a-spammer")).toBeVisible();
   // Without the moderator token, actions are visible but disabled.
   await expect(p.getByRole("button", { name: "Timeout 10m" }).first()).toBeDisabled();
 });
@@ -68,8 +68,8 @@ test("SR-011 the incident banner shows when 3 people report deploy problems", as
 test("SR-068 clicking a bad actor opens their profile: risk chart, flagged messages first, then history", async ({ page }) => {
   await openDashboard(page);
   await panel(page).getByRole("button", { name: /^Bad actors/ }).click();
-  await panel(page).getByRole("button", { name: /Railway Support/ }).click();
-  const profile = page.getByRole("complementary", { name: "Profile: Railway Support" });
+  await panel(page).getByRole("button", { name: /scallywag-a-scammer/ }).click();
+  const profile = page.getByRole("complementary", { name: "Profile: scallywag-a-scammer" });
   await expect(profile).toBeVisible();
   await expect(profile.getByRole("img", { name: /Risk over time/ })).toBeVisible();
   await expect(profile.getByText("Flagged messages (1)")).toBeVisible();
@@ -78,16 +78,16 @@ test("SR-068 clicking a bad actor opens their profile: risk chart, flagged messa
   // A new flagged message streams in: the profile refetches without reopening.
   const [m] = await sql<{ id: string }>(
     `insert into messages (discord_id, channel_id, author_id, content, created_at, analysis_status)
-     values ('e2e-scam-2', 'demo-general', 'demo-scam', 'free nitro for the first 10 people, claim at disc0rd-gift.ru', now(), 'done') returning id`,
+     values ('e2e-scam-2', 'demo-general', 'demo-scallywag', 'free nitro for the first 10 people, claim at disc0rd-gift.ru', now(), 'done') returning id`,
   );
   await sql(
     `insert into analyses (message_id, sentiment, intent, labels, label_confidence, rationale, source, model, latency_ms)
      values ($1, 0.4, 'abuse', '{scam_phishing}', '{"scam_phishing": 0.9}', 'e2e fixture', 'llm', 'seed', 1)`,
     [m!.id],
   );
-  await sql("insert into risk_events (author_id, message_id, delta, labels) values ('demo-scam', $1, 31.5, '{scam_phishing}')", [m!.id]);
-  await sql(`update authors set risk_score = risk_score + 31.5, label_counts = '{"scam_phishing": 2}' where id = 'demo-scam'`);
-  await sql("insert into events (type, ref_id) values ('message.created', $1), ('author.changed', 'demo-scam')", [m!.id]);
+  await sql("insert into risk_events (author_id, message_id, delta, labels) values ('demo-scallywag', $1, 31.5, '{scam_phishing}')", [m!.id]);
+  await sql(`update authors set risk_score = risk_score + 31.5, label_counts = '{"scam_phishing": 2}' where id = 'demo-scallywag'`);
+  await sql("insert into events (type, ref_id) values ('message.created', $1), ('author.changed', 'demo-scallywag')", [m!.id]);
   await expect(profile.getByText("Flagged messages (2)")).toBeVisible();
   // Flagged section comes before the full history, newest first.
   await expect(profile.getByText(/free nitro/).first()).toBeVisible();
@@ -101,8 +101,8 @@ test("SR-069 a 🚨 ticket shows the scam message itself, and its poster opens t
   await openDashboard(page);
   await panel(page).getByRole("button").filter({ hasText: "Connecting app to Postgres" }).click();
   const drawer = page.locator("aside").filter({ has: page.getByRole("heading", { name: "Connecting app to Postgres" }) });
-  await expect(drawer.getByText(/Someone posted a scam-labeled message aimed at Sam/)).toBeVisible();
+  await expect(drawer.getByText(/Someone posted a scam-labeled message aimed at newton-a-newcomer/)).toBeVisible();
   await expect(drawer.getByText(/Official Railway Support here\. DM me your account email and API token/)).toBeVisible();
-  await drawer.getByRole("button", { name: "Railway Support" }).click();
-  await expect(page.getByRole("complementary", { name: "Profile: Railway Support" })).toBeVisible();
+  await drawer.getByRole("button", { name: "scallywag-a-scammer" }).click();
+  await expect(page.getByRole("complementary", { name: "Profile: scallywag-a-scammer" })).toBeVisible();
 });

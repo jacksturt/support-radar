@@ -92,6 +92,12 @@ export const HELPER_WINDOW_DAYS = 90;
 /** The Discord role a moderator can grant from the Helpers tab. */
 export const HELPER_ROLE = "Helper";
 
+/** Timeout lengths a moderator can pick on a profile, in minutes. Discord allows up to 28 days. */
+export const TIMEOUT_MINUTES = [1, 5, 10, 30, 60, 360, 1440, 10080] as const;
+export const timeoutLabel = (m: number) => (m === 10080 ? "1 week" : m >= 60 ? `${m / 60}h` : `${m}m`);
+/** The optional message to a member (a DM from the bot, and the reason in Discord's audit log). */
+export const MOD_MESSAGE_MAX = 1000;
+
 /**
  * Recurring issues: a category with this many tickets in RECURRING_WINDOW_DAYS
  * needs a permanent fix (docs, automation or product), not more replies.

@@ -73,11 +73,11 @@ test("SR-018 timing out a bad actor is queued for the bot and audited", async ({
   await unlockAdmin(page);
   await page.getByRole("button", { name: "Close", exact: true }).click();
   await panel(page).getByRole("button", { name: /^Bad actors/ }).click();
-  await panel(page).locator("div.border-b").filter({ hasText: "Railway Support" }).getByRole("button", { name: "Timeout 10m" }).click();
+  await panel(page).locator("div.border-b").filter({ hasText: "scallywag-a-scammer" }).getByRole("button", { name: "Timeout 10m" }).click();
   // Queued for the bot: the button says so and can't be pressed twice.
   await expect(panel(page).getByRole("button", { name: "Timing out…" })).toBeDisabled();
   await panel(page).getByRole("button", { name: "Audit" }).click();
-  await expect(panel(page).getByText("Timeout Railway Support")).toBeVisible();
+  await expect(panel(page).getByText("Timeout scallywag-a-scammer")).toBeVisible();
 });
 
 test("SR-018 the timeout button shows the bot's result: time left, or Discord's error and a retry", async ({ page }) => {
@@ -85,7 +85,7 @@ test("SR-018 the timeout button shows the bot's result: time left, or Discord's 
   await unlockAdmin(page);
   await page.getByRole("button", { name: "Close", exact: true }).click();
   await panel(page).getByRole("button", { name: /^Bad actors/ }).click();
-  await panel(page).locator("div.border-b").filter({ hasText: "Railway Support" }).getByRole("button", { name: "Timeout 10m" }).click();
+  await panel(page).locator("div.border-b").filter({ hasText: "scallywag-a-scammer" }).getByRole("button", { name: "Timeout 10m" }).click();
   await expect(panel(page).getByRole("button", { name: "Timing out…" })).toBeVisible();
   const [action] = await sql<{ id: number }>("select id from mod_actions where type = 'timeout' order by id desc limit 1");
 
@@ -97,7 +97,7 @@ test("SR-018 the timeout button shows the bot's result: time left, or Discord's 
   // The retry succeeds: the button becomes a countdown.
   await expect(panel(page).getByRole("button", { name: "Timing out…" })).toBeVisible();
   const [retry] = await sql<{ id: number }>("select id from mod_actions where type = 'timeout' order by id desc limit 1");
-  await finishAction(retry!.id, "done", "timed out Railway Support for 10m");
+  await finishAction(retry!.id, "done", "timed out scallywag-a-scammer for 10m");
   await expect(panel(page).getByText("⏱ Timed out · 10m left")).toBeVisible();
   await expect(panel(page).getByRole("button", { name: "Timing out…" })).toBeHidden();
 });

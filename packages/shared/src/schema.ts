@@ -185,19 +185,6 @@ export const ticketReplies = pgTable(
   (t) => [index("ticket_replies_ticket_idx").on(t.ticketId)],
 );
 
-/**
- * A permanent fix for a repeat issue (better docs, an automation, a product
- * change), recorded from the Trends tab. Trends compares the category's
- * ticket rate before and after `fixed_at` to show whether the fix worked.
- */
-export const issueFixes = pgTable("issue_fixes", {
-  id: serial("id").primaryKey(),
-  category: text("category").notNull(),
-  note: text("note").notNull(),
-  fixedAt: ts("fixed_at").notNull().defaultNow(),
-  createdAt: ts("created_at").notNull().defaultNow(),
-});
-
 export const incidents = pgTable("incidents", {
   id: serial("id").primaryKey(),
   category: text("category").notNull(),
@@ -211,7 +198,7 @@ export const incidents = pgTable("incidents", {
 
 export const modActions = pgTable("mod_actions", {
   id: serial("id").primaryKey(),
-  type: text("type").notNull(), // open_thread | timeout | grant_role
+  type: text("type").notNull(), // open_thread | timeout | ban | grant_role
   targetAuthorId: text("target_author_id"),
   ticketId: integer("ticket_id"),
   params: jsonb("params").$type<Record<string, unknown>>().notNull().default({}),

@@ -7,6 +7,8 @@ export type AuthorDTO = {
   avatarUrl: string | null;
   isBot: boolean;
   risk: number;
+  /** When `risk` was computed: decay it from here (decayedRisk) to know the risk now. */
+  riskAt: string;
   flagged: boolean;
   labelCounts: Record<string, number>;
 };
@@ -63,9 +65,6 @@ export type IopsDTO = {
   answersPerDay: number;
   wrongAnswerShare: number | null;
   resolvedPerDay: number;
-  /** Estimated tickets that didn't happen because of recorded fixes: (rate before − rate since) × weeks since, summed. */
-  ticketsAvoided: number;
-  fixes: number;
 };
 
 /** One category in the Trends tab: is the same problem coming back? */
@@ -81,8 +80,6 @@ export type TrendDTO = {
   terms: { term: string; count: number }[];
   /** Recent tickets, newest first, up to 5. */
   examples: { id: number; title: string; createdAt: string }[];
-  /** The latest recorded fix, and the ticket rate either side of it. */
-  fix: { id: number; note: string; fixedAt: string; perWeekBefore: number; perWeekAfter: number } | null;
 };
 
 export type AnalysisDTO = {

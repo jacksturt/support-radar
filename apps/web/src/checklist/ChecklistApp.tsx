@@ -120,12 +120,20 @@ function Bar({ label, pct, children }: { label: React.ReactNode; pct: number; ch
 
 const selectClass = "rounded-md bg-ink-850 px-2 py-1.5 text-xs text-ink-100 ring-1 ring-ink-700 focus:outline-none focus:ring-brand/60";
 
+/** "untested" means no pass, fail or weird mark yet; the others match that mark. */
+function matchesResult(s: { checked?: boolean; failed?: boolean; weird?: boolean } | undefined, result: string): boolean {
+  if (result === "all") return true;
+  if (result === "untested") return !s?.checked && !s?.failed && !s?.weird;
+  return !!s?.[result as "checked" | "failed" | "weird"];
+}
+
 export function ChecklistApp() {
   const status = useSyncExternalStore(subscribeToChecklist, getChecklistSnapshot, getChecklistSnapshot);
   const [section, setSection] = useState("all");
   const [phase, setPhase] = useState("all");
   const [e2e, setE2e] = useState("all");
   const [search, setSearch] = useState("");
+  const [result, setResult] = useState("all");
 
   const q = search.trim().toLowerCase();
   const sections = useMemo(
@@ -136,10 +144,11 @@ export function ChecklistApp() {
           items: s.items
             .filter((i) => phase === "all" || i.phase === phase)
             .filter((i) => e2e === "all" || i.e2e === e2e)
-            .filter((i) => !q || i.label.toLowerCase().includes(q) || i.id.toLowerCase().includes(q)),
+            .filter((i) => !q || i.label.toLowerCase().includes(q) || i.id.toLowerCase().includes(q))
+            .filter((i) => matchesResult(status[i.id], result)),
         }))
         .filter((s) => s.items.length > 0),
-    [section, phase, e2e, q],
+    [section, phase, e2e, q, result, status],
   );
 
   const all = CHECKLIST.flatMap((s) => s.items);
@@ -216,6 +225,13 @@ export function ChecklistApp() {
             <option value="covered">e2e: covered</option>
             <option value="partial">e2e: partial</option>
             <option value="none">e2e: none</option>
+          </select>
+          <select aria-label="Result" value={result} onChange={(e) => setResult(e.target.value)} className={selectClass}>
+            <option value="all">All results</option>
+            <option value="untested">Untested</option>
+            <option value="checked">Passed</option>
+            <option value="failed">Failed</option>
+            <option value="weird">Weird</option>
           </select>
           <select aria-label="Section" value={section} onChange={(e) => setSection(e.target.value)} className={selectClass}>
             <option value="all">All sections</option>

@@ -35,7 +35,7 @@ Each entry has the same parts:
 | Edit history | Every edit saves the replaced text and its labels | Revisions table in the millions, or a privacy/retention policy | Retention window; encrypt or drop deleted text after N days |
 | Helpers | Score computed on read from checked answers | Thousands of answers a day, or the Helpers tab getting slow | A stored score + ledger, like risk |
 | Repeat issues | Grouped by category, title words as hints | One category hides several different problems | Cluster by embedding similarity, LLM-named clusters |
-| IOPS | Five numbers from tickets, answers and fixes | Staff replies happen in threads the bot doesn't ingest, or there are per-engineer identities | Ingest thread replies; per-engineer metrics with Discord login |
+| IOPS | Four numbers from tickets and answers | Staff replies happen in threads the bot doesn't ingest, or there are per-engineer identities | Ingest thread replies; per-engineer metrics with Discord login |
 | Notifications | Browser notifications while the dashboard is open | On-call people need alerts with the tab closed, or on their phone | Web Push (service worker + server sender), then PagerDuty/Slack routing |
 | Ticket scope | Every question becomes a ticket | The bot can point people to docs and past threads | Links first; a ticket only when they didn't help |
 | Incident rule | 3 people in 10 minutes | Three reports in ten minutes is normal on a busy day | A per-category baseline (alert on a jump above normal) |
@@ -207,25 +207,26 @@ Each entry has the same parts:
 
 ### Repeat issues by category
 
-- **Today:** Trends groups the last 30 days of tickets by category against a per-category threshold ([[packages/shared/src/taxonomy.ts#export const RECURRING_THRESHOLDS|RECURRING_THRESHOLDS]]: 5 for billing and account, 8 otherwise), lists the title words that keep coming up, and compares the ticket rate in the 4 weeks before a recorded fix with the rate since ([[apps/api/src/hydrate.ts#export async function trends|trends()]]).
-- **Why:** categories already exist on every ticket, the result is explainable ("11 database tickets, threshold 8"), and title words are a free hint at the specific problem. The before/after rate answers "did the docs fix work?", which is the point: users should never have to reach out for support.
+- **Today:** Trends groups the last 30 days of tickets by category against a per-category threshold ([[packages/shared/src/taxonomy.ts#export const RECURRING_THRESHOLDS|RECURRING_THRESHOLDS]]: 5 for billing and account, 8 otherwise), and lists the title words that keep coming up ([[apps/api/src/hydrate.ts#export async function trends|trends()]]).
+- **Why:** categories already exist on every ticket, the result is explainable ("11 database tickets, threshold 8"), and title words are a free hint at the specific problem. Spotting the repeat is the point: users should never have to reach out for support.
 - **What it costs:** one category can hide several unrelated problems (Postgres connection strings and backups are both "database"); words miss synonyms; a fixed threshold ignores how busy the server is.
 - **Change when:** a category is over threshold but its tickets don't share a problem; there are enough tickets that per-category thresholds should scale with volume; product and docs teams want this as a weekly report rather than a tab.
+- **Not built:** recording fixes and estimating "tickets avoided". It was built on 2026-12-01 and removed the same day: Railway's post doesn't name it, and the estimate rested on an assumption (the old rate would have continued) nobody could check.
 - **Move to:** cluster ticket summaries by embedding similarity and have Claude name each cluster; thresholds as a share of all tickets; a weekly digest posted to Slack or Linear with links to the example tickets.
 - **Effort:** medium for clustering, small for the rest.
 
 ### IOPS: what "human interactions" means here
 
-- **Today:** [Support Engineering is Engineering](https://blog.railway.com/p/support-engineering-is-engineering) talks about increasing "the IOPS between human interactions" without defining a metric. The Trends tab defines five, over the last 7 days ([[apps/api/src/hydrate.ts#export async function iops|iops()]]): median minutes from a ticket opening to its **first human response** (a linked community answer or a staff thread, whichever is first); the share of tickets answered **within an hour**; checked **answers per day** and the share graded wrong; tickets **resolved per day**; and **tickets avoided** by recorded fixes, (rate before − rate since) × weeks since.
-- **Why:** each is computed from data the system already has, each moves the right way when support gets better, and together they cover both halves of the post: more and faster human contact, and fewer tickets because the cause got fixed ("users should never have to reach out for support").
-- **What it costs:** staff replies inside Discord threads aren't ingested, so a thread counts only when it's opened; there's one shared admin token, so nothing is per engineer; "tickets avoided" assumes the trend before the fix would have continued.
+- **Today:** [Support Engineering is Engineering](https://blog.railway.com/p/support-engineering-is-engineering) talks about increasing "the IOPS between human interactions" without defining a metric. The Trends tab defines four, over the last 7 days ([[apps/api/src/hydrate.ts#export async function iops|iops()]]): median minutes from a ticket opening to its **first human response** (a linked community answer or a staff thread, whichever is first); the share of tickets answered **within an hour** (red under 50%, amber under 80%, green from 80%); checked **answers per day** and the share graded wrong; and tickets **resolved per day**.
+- **Why:** each is computed from data the system already has, and each moves the right way when support gets better: more and faster human contact.
+- **What it costs:** staff replies inside Discord threads aren't ingested, so a thread counts only when it's opened; there's one shared admin token, so nothing is per engineer.
 - **Change when:** support engineers mostly reply in threads (ingest thread messages and count a staff reply as a response); there's Discord login (per-engineer conversations and response times); the numbers are used for decisions (store a daily snapshot so they have a history and a chart).
 - **Move to:** ingest thread replies from members with a staff role; a nightly `iops_daily` row per metric; a weekly digest alongside repeat issues.
 - **Effort:** small for snapshots, medium for thread ingest.
 
 ### Notifications in the browser, not push (yet)
 
-- **Today:** each viewer turns on browser notifications from 🔔 in the header and picks kinds (incidents, urgent tickets, scams aimed at someone, engineer requests, wrong answers, newly flagged members), saved in their browser. The dashboard fires them from state transitions on the stream ([[apps/web/src/notify.ts#export function noticesBetween|noticesBetween()]]); a snapshot load is the baseline, so opening the page never replays old news. Each notification has a tag, so several open tabs replace one notification instead of stacking.
+- **Today:** each viewer turns on browser notifications from 🔔 in the header and picks kinds (incidents, urgent tickets, scams aimed at someone, engineer requests, wrong answers, bad actors), saved in their browser. Bad actors don't need a ticket: it fires when someone new is marked, or when someone's risk goes back over the flag threshold, judged against their previous risk decayed to now. The dashboard fires them from state transitions on the stream ([[apps/web/src/notify.ts#export function noticesBetween|noticesBetween()]]); a snapshot load is the baseline, so opening the page never replays old news. Each notification has a tag, so several open tabs replace one notification instead of stacking.
 - **Why:** it reuses the live stream that already exists, needs no server changes, no keys and no stored subscriptions, and covers the common case: an on-call engineer with the dashboard open in a background tab.
 - **What it costs:** nothing arrives with the tab closed or the laptop asleep; preferences don't follow you to another browser; there's no escalation if nobody looks.
 - **Change when:** on-call people need alerts with the dashboard closed or on their phone; there's more than one person on call (route by rota); an alert must be acknowledged.
@@ -252,9 +253,18 @@ Each entry has the same parts:
 - **Move to:** a per-category baseline. Count tickets per category per hour, and alert when the current hour is well above normal for that hour of the week. Cross-check against Railway's status page.
 - **Effort:** small; a query and a threshold.
 
+### Messages to members: a DM and the audit reason
+
+- **Today:** timeout, ban and Helper role take an optional message from the profile's Moderate box. The bot uses it as the reason in Discord's audit log and DMs it to the member ([[apps/bot/src/mod-actions.ts#async function tell|tell()]]). For a ban the DM goes first, because afterwards the bot and the member share no server.
+- **Why:** Discord's own timeout and ban reasons are only visible to moderators in the audit log, so on their own the member never learns why. A DM is the only way the bot can tell them, and saving it as the reason keeps one record for both.
+- **What it costs:** members can block DMs from server members, so it's best effort ("DM not delivered" in the result); there are no templates, so moderators type each message.
+- **Change when:** moderators keep typing the same few messages (add saved templates); delivery matters (fall back to a post in a private thread when the DM fails); there's an appeals process (link to it in the ban DM).
+- **Move to:** a `mod_templates` table picked from a dropdown; a private-thread fallback using the same code as `/engineer`.
+- **Effort:** small.
+
 ### Moderation stays suggestion-only
 
-- **Today:** the classifier labels; a person times someone out or opens a thread; everything is audited.
+- **Today:** the classifier labels; a person times someone out, bans them, grants the Helper role or opens a thread; everything is audited. Ban takes two clicks ("Confirm ban?") because, unlike a timeout, it doesn't wear off.
 - **Why:** a fooled or wrong classifier can only mislabel, never punish someone.
 - **What it costs:** during a raid, moderators act one click at a time.
 - **Change when:** raids regularly outpace the moderators on shift.

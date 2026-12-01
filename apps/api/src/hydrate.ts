@@ -37,7 +37,7 @@ import type {
 } from "@radar/shared/dto";
 import { and, asc, desc, eq, gt, inArray, lt, sql, type SQL, type SQLWrapper } from "drizzle-orm";
 
-const { messages, authors, analyses, tickets, ticketReplies, incidents, channels, modActions, simRuns, riskEvents, messageRevisions, issueFixes } = schema;
+const { messages, authors, analyses, tickets, ticketReplies, incidents, channels, modActions, simRuns, riskEvents, messageRevisions } = schema;
 
 const iso = (d: Date | null) => (d ? d.toISOString() : null);
 
@@ -50,6 +50,7 @@ export function toAuthor(a: typeof authors.$inferSelect): AuthorDTO {
     avatarUrl: a.avatarUrl,
     isBot: a.isBot,
     risk: Math.round(risk * 10) / 10,
+    riskAt: new Date().toISOString(),
     flagged: risk >= FLAG_THRESHOLD,
     labelCounts: a.labelCounts,
   };
@@ -492,14 +493,11 @@ const WEEK = 7 * DAY;
 
 export async function trends(): Promise<TrendDTO[]> {
   const now = Date.now();
-  const [rows, fixes] = await Promise.all([
-    db
-      .select({ id: tickets.id, title: tickets.title, category: tickets.category, createdAt: tickets.createdAt })
-      .from(tickets)
-      .where(and(gt(tickets.createdAt, new Date(now - 120 * DAY)), sql`${tickets.status} <> 'dismissed'`))
-      .orderBy(desc(tickets.createdAt)),
-    db.select().from(issueFixes).orderBy(desc(issueFixes.fixedAt)),
-  ]);
+  const rows = await db
+    .select({ id: tickets.id, title: tickets.title, category: tickets.category, createdAt: tickets.createdAt })
+    .from(tickets)
+    .where(and(gt(tickets.createdAt, new Date(now - 120 * DAY)), sql`${tickets.status} <> 'dismissed'`))
+    .orderBy(desc(tickets.createdAt));
   const windowStart = now - RECURRING_WINDOW_DAYS * DAY;
   const byCategory = new Map<string, typeof rows>();
   for (const r of rows) byCategory.set(r.category, [...(byCategory.get(r.category) ?? []), r]);
@@ -525,17 +523,6 @@ export async function trends(): Promise<TrendDTO[]> {
       .slice(0, 4)
       .map(([term, count]) => ({ term, count }));
 
-    const f = fixes.find((x) => x.category === category);
-    let fix: TrendDTO["fix"] = null;
-    if (f) {
-      // The 4 weeks before the fix vs. the time since (counted as at least a
-      // week, so one ticket the day after isn't "7 a week").
-      const at = f.fixedAt.getTime();
-      const before = list.filter((t) => time(t) >= at - 4 * WEEK && time(t) < at).length / 4;
-      const after = list.filter((t) => time(t) >= at).length / Math.max(1, (now - at) / WEEK);
-      fix = { id: f.id, note: f.note, fixedAt: f.fixedAt.toISOString(), perWeekBefore: Math.round(before * 10) / 10, perWeekAfter: Math.round(after * 10) / 10 };
-    }
-
     const threshold = recurringThreshold(category);
     out.push({
       category,
@@ -545,7 +532,6 @@ export async function trends(): Promise<TrendDTO[]> {
       weekly,
       terms,
       examples: list.slice(0, 5).map((t) => ({ id: t.id, title: t.title, createdAt: t.createdAt.toISOString() })),
-      fix,
     });
   }
   return out.sort((a, b) => Number(b.recurring) - Number(a.recurring) || b.count - a.count);
@@ -559,7 +545,7 @@ export async function trends(): Promise<TrendDTO[]> {
 
 export const IOPS_WINDOW_DAYS = 7;
 
-export async function iops(trendList?: TrendDTO[]): Promise<IopsDTO> {
+export async function iops(): Promise<IopsDTO> {
   const window = sql.raw(`interval '${IOPS_WINDOW_DAYS} days'`);
   const [row] = (
     await db.execute<{ opened: number; median_min: number | null; within_hour: number; responded: number; answers: number; wrong: number; resolved: number }>(sql`
@@ -582,11 +568,6 @@ export async function iops(trendList?: TrendDTO[]): Promise<IopsDTO> {
         (select count(*)::int from ticket_replies r join messages m on m.id = r.message_id where m.created_at > now() - ${window} and r.verdict = 'incorrect') as wrong,
         (select count(*)::int from tickets where status = 'resolved' and updated_at > now() - ${window}) as resolved`)
   ).rows;
-  const fixed = (trendList ?? (await trends())).flatMap((t) => (t.fix ? [t.fix] : []));
-  const avoided = fixed.reduce((sum, f) => {
-    const weeks = (Date.now() - new Date(f.fixedAt).getTime()) / WEEK;
-    return sum + Math.max(0, (f.perWeekBefore - f.perWeekAfter) * weeks);
-  }, 0);
   const r = row!;
   const round1 = (n: number) => Math.round(n * 10) / 10;
   return {
@@ -597,7 +578,5 @@ export async function iops(trendList?: TrendDTO[]): Promise<IopsDTO> {
     answersPerDay: round1(r.answers / IOPS_WINDOW_DAYS),
     wrongAnswerShare: r.answers ? r.wrong / r.answers : null,
     resolvedPerDay: round1(r.resolved / IOPS_WINDOW_DAYS),
-    ticketsAvoided: Math.round(avoided),
-    fixes: fixed.length,
   };
 }

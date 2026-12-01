@@ -165,7 +165,7 @@ People who asked for help and have had no reply, mention or answer, oldest first
 
 ### Persona simulator
 
-Seven persona bots (fred-a-frustrated-founder, newton-a-newcomer, powder-a-poweruser, fiona-a-feature-fan, scallywag-a-scammer posing as "Railway Support", sparticus-a-spammer and trinny-a-troll) play **Outage morning**, **Normal day** and **Raid** scenarios from the Admin drawer. Haiku writes lines in character from the live history; every step has a scripted fallback. The scammer's lines and the wrong-answer step are fully scripted, because Claude (rightly) won't write them, and refusal-shaped text is treated as a refusal.
+Seven persona bots (Founder Fred, newton-a-newcomer, powder-a-poweruser, fiona-a-feature-fan, scallywag-a-scammer posing as "Railway Support", sparticus-a-spammer and trinny-a-troll) play **Outage morning**, **Normal day** and **Raid** scenarios from the Admin drawer. Haiku writes lines in character from the live history; every step has a scripted fallback. The scammer's lines and the wrong-answer step are fully scripted, because Claude (rightly) won't write them, and refusal-shaped text is treated as a refusal.
 
 ## Data model
 

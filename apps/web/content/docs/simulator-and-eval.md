@@ -14,7 +14,7 @@ Defined in [[packages/shared/src/personas.ts#export const PERSONAS|personas.ts]]
 
 | Key | Plays | Notes |
 |---|---|---|
-| `founder` | fred-a-frustrated-founder: founder with a 502ing prod deploy | Escalates across a scenario |
+| `founder` | Founder Fred: founder with a 502ing prod deploy | Escalates across a scenario |
 | `newcomer` | newton-a-newcomer: first-time user | Beginner questions, thanks people |
 | `poweruser` | powder-a-poweruser: helpful expert | Correct answers, warns about scams |
 | `featurefan` | fiona-a-feature-fan: happy customer | Feature requests; also the scripted wrong answer |

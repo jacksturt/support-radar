@@ -78,10 +78,10 @@ Everything lives in one `.env` at the repo root; every service loads it ([[packa
 5. Invite the bot to your server by opening this URL with your Application ID, picking the server and authorizing:
 
 ```text
-https://discord.com/oauth2/authorize?client_id=<APPLICATION_ID>&scope=bot+applications.commands&permissions=1494917139472
+https://discord.com/oauth2/authorize?client_id=<APPLICATION_ID>&scope=bot+applications.commands&permissions=1494917139476
 ```
 
-That permission number grants View Channels, Send Messages, Read Message History, Embed Links, Manage Channels, Manage Roles, Create Public Threads, Create Private Threads, Send Messages in Threads, Manage Threads and Timeout Members: everything the bot uses (channel setup, ticket threads, `/engineer` private threads and the staff-only channel, embeds, timeouts). The `applications.commands` scope registers `/engineer`. The deployed demo bot runs with Administrator, so treat this least-privilege set as the intended one rather than a long-tested one.
+That permission number grants View Channels, Send Messages, Read Message History, Embed Links, Manage Channels, Manage Roles, Create Public Threads, Create Private Threads, Send Messages in Threads, Manage Threads, Timeout Members and Ban Members: everything the bot uses (channel setup, ticket threads, `/engineer` private threads and the staff-only channel, embeds, timeouts, bans, the Helper role). The `applications.commands` scope registers `/engineer`. The deployed demo bot runs with Administrator, so treat this least-privilege set as the intended one rather than a long-tested one.
 
 6. Server Settings → **Roles**: drag the bot's role above the roles of members it should be able to time out. Discord only lets a bot time out members whose highest role is below its own.
 
@@ -99,7 +99,7 @@ Optional. Server Settings → **Roles** → create a role (e.g. "Railway Team") 
 
 ### Discord: persona bots
 
-Optional, for the simulator. Repeat steps 1–3 of the main bot once per persona, with **no** privileged intents (they only post). The demo server's names: fred-a-frustrated-founder (`founder`), newton-a-newcomer (`newcomer`), powder-a-poweruser (`poweruser`), fiona-a-feature-fan (`featurefan`), scallywag-a-scammer (`scammer`), sparticus-a-spammer (`spammer`), trinny-a-troll (`troll`); who each one is lives in [[packages/shared/src/personas.ts#export const PERSONAS|personas.ts]]. Invite each with View Channels, Send Messages and Read Message History only:
+Optional, for the simulator. Repeat steps 1–3 of the main bot once per persona, with **no** privileged intents (they only post). The demo server's names: Founder Fred (`founder`), newton-a-newcomer (`newcomer`), powder-a-poweruser (`poweruser`), fiona-a-feature-fan (`featurefan`), scallywag-a-scammer (`scammer`), sparticus-a-spammer (`spammer`), trinny-a-troll (`troll`); who each one is lives in [[packages/shared/src/personas.ts#export const PERSONAS|personas.ts]]. Invite each with View Channels, Send Messages and Read Message History only:
 
 ```text
 https://discord.com/oauth2/authorize?client_id=<PERSONA_APPLICATION_ID>&scope=bot&permissions=68608

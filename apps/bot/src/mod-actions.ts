@@ -1,8 +1,8 @@
 // Executes moderator actions requested from the dashboard. The API only writes
 // a pending row; the bot (the only process holding a Discord session) claims
 // and performs it, and records the outcome for the audit log.
-import { ChannelType, type Client } from "discord.js";
-import { db, emit, HELPER_ROLE, requireEnv, schema } from "@radar/shared";
+import { ChannelType, type Client, type Guild, PermissionFlagsBits, type Role, type User } from "discord.js";
+import { db, emit, HELPER_ROLE, requireEnv, schema, timeoutLabel } from "@radar/shared";
 import { and, eq, sql } from "drizzle-orm";
 
 const { modActions, tickets } = schema;
@@ -55,11 +55,60 @@ async function openThread(client: Client, ticketId: number): Promise<string> {
   return `opened thread ${thread.id}`;
 }
 
-async function timeout(client: Client, authorId: string, minutes: number, reason: string): Promise<string> {
+const DEFAULT_REASON = "Flagged by Sturt's Station";
+/** Discord's audit-log reason is capped at 512 characters. */
+const auditReason = (message: string | undefined, fallback: string) => (message || fallback).slice(0, 512);
+
+/**
+ * DM the moderator's message to the member. Best effort: members can close
+ * DMs from server members, so a failure is reported in the result, not thrown.
+ */
+async function tell(user: User, text: string): Promise<string> {
+  try {
+    await user.send(text);
+    return "; DM sent";
+  } catch {
+    return "; DM not delivered (their DMs are closed)";
+  }
+}
+
+/**
+ * Discord answers a refused role change with a bare "Missing Permissions".
+ * Check the two causes first so the Audit tab says which one it is and how to fix it.
+ */
+async function canManage(guild: Guild, role: Role): Promise<void> {
+  const me = await guild.members.fetchMe();
+  if (!me.permissions.has(PermissionFlagsBits.ManageRoles))
+    throw new Error(`the bot's roles don't include Manage Roles (Server Settings → Roles → ${me.roles.highest.name} → Permissions)`);
+  if (role.comparePositionTo(me.roles.highest) >= 0)
+    throw new Error(`"${role.name}" is above the bot's highest role "${me.roles.highest.name}": drag "${me.roles.highest.name}" above it in Server Settings → Roles`);
+}
+
+async function timeout(client: Client, authorId: string, minutes: number, message?: string): Promise<string> {
   const guild = await client.guilds.fetch(requireEnv("GUILD_ID"));
   const member = await guild.members.fetch(authorId);
-  await member.timeout(minutes * 60_000, reason);
-  return `timed out ${member.displayName} for ${minutes}m`;
+  await member.timeout(minutes * 60_000, auditReason(message, DEFAULT_REASON));
+  const dm = message ? await tell(member.user, `You've been timed out in **${guild.name}** for ${timeoutLabel(minutes)}.\n> ${message}`) : "";
+  return `timed out ${member.displayName} for ${timeoutLabel(minutes)}${dm}`;
+}
+
+/**
+ * Ban by id, so it works even if they've already left. The DM goes first:
+ * once banned they share no server with the bot and Discord may refuse it.
+ * Their messages stay in Discord (and in the dashboard) as evidence.
+ */
+async function ban(client: Client, authorId: string, message?: string): Promise<string> {
+  const guild = await client.guilds.fetch(requireEnv("GUILD_ID"));
+  const user = await client.users.fetch(authorId);
+  const me = await guild.members.fetchMe();
+  if (!me.permissions.has(PermissionFlagsBits.BanMembers))
+    throw new Error(`the bot's roles don't include Ban Members (Server Settings → Roles → ${me.roles.highest.name} → Permissions)`);
+  const member = await guild.members.fetch(authorId).catch(() => null); // they may have left already
+  if (member && !member.bannable)
+    throw new Error(`${member.displayName}'s highest role "${member.roles.highest.name}" is above the bot's "${me.roles.highest.name}" (or they own the server)`);
+  const dm = message ? await tell(user, `You've been banned from **${guild.name}**.\n> ${message}`) : "";
+  await guild.members.ban(authorId, { reason: auditReason(message, DEFAULT_REASON) });
+  return `banned ${user.displayName}${dm}`;
 }
 
 /**
@@ -67,30 +116,36 @@ async function timeout(client: Client, authorId: string, minutes: number, reason
  * Roles, and the bot's own role must sit above it (a role the bot creates
  * does). Only ever runs because a moderator pressed the button.
  */
-async function grantRole(client: Client, authorId: string, roleName: string): Promise<string> {
+async function grantRole(client: Client, authorId: string, roleName: string, message?: string): Promise<string> {
   const guild = await client.guilds.fetch(requireEnv("GUILD_ID"));
   const roles = await guild.roles.fetch();
   const role =
     roles.find((r) => r.name === roleName) ??
     (await guild.roles.create({ name: roleName, color: 0x2dd4bf, mentionable: false, reason: "Sturt's Station: recognising members whose answers are reliably right" }));
+  await canManage(guild, role);
   const member = await guild.members.fetch(authorId);
   if (member.roles.cache.has(role.id)) return `${member.displayName} already has ${roleName}`;
-  await member.roles.add(role, "Granted by a moderator from Sturt's Station's Helpers tab");
-  return `gave ${member.displayName} the ${roleName} role`;
+  await member.roles.add(role, auditReason(message, "Granted by a moderator from Sturt's Station"));
+  const dm = message ? await tell(member.user, `You've been given the **${roleName}** role in **${guild.name}**.\n> ${message}`) : "";
+  return `gave ${member.displayName} the ${roleName} role${dm}`;
 }
 
 export async function runModAction(client: Client, id: number): Promise<void> {
   const action = await claim(id);
   if (!action) return; // another process got it, or it's not pending
+  // Older timeouts stored the audit text as `reason`; new actions carry the moderator's `message`.
+  const message = typeof action.params.message === "string" ? action.params.message : undefined;
   try {
     let result: string;
     if (action.type === "open_thread" && action.ticketId) {
       result = await openThread(client, action.ticketId);
     } else if (action.type === "timeout" && action.targetAuthorId) {
       const minutes = Number(action.params.minutes ?? 10);
-      result = await timeout(client, action.targetAuthorId, minutes, String(action.params.reason ?? "Flagged by Sturt's Station"));
+      result = await timeout(client, action.targetAuthorId, minutes, message);
+    } else if (action.type === "ban" && action.targetAuthorId) {
+      result = await ban(client, action.targetAuthorId, message);
     } else if (action.type === "grant_role" && action.targetAuthorId) {
-      result = await grantRole(client, action.targetAuthorId, String(action.params.role ?? HELPER_ROLE));
+      result = await grantRole(client, action.targetAuthorId, String(action.params.role ?? HELPER_ROLE), message);
     } else {
       throw new Error(`unknown action ${action.type}`);
     }

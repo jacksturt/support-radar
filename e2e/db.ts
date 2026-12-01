@@ -41,7 +41,7 @@ export async function prepare(): Promise<void> {
  *   #4 502 errors after deploy (high)
  *   #5 Healthchecks failing in us-west (high)
  * plus an active deploy incident covering #3-#5 and flagged authors
- * "Railway Support" (scammer), "xX_grief_Xx" (troll) and "Moonbag" (spammer).
+ * "scallywag-a-scammer" (scammer), "trinny-a-troll" (troll) and "sparticus-a-spammer" (spammer).
  */
 export async function reset(): Promise<void> {
   const tables = await sql<{ tablename: string }>("select tablename from pg_tables where schemaname = 'public'");
@@ -49,10 +49,10 @@ export async function reset(): Promise<void> {
   execSync("npx tsx scripts/seed-demo.ts", { env, stdio: "ignore" });
 
   // A confidently wrong community answer on ticket #1.
-  const [q] = await sql<{ discord_id: string }>("select discord_id from messages where author_id = 'demo-sam' and channel_id = 'demo-help' order by id limit 1");
+  const [q] = await sql<{ discord_id: string }>("select discord_id from messages where author_id = 'demo-newton' and channel_id = 'demo-help' order by id limit 1");
   const [m] = await sql<{ id: string }>(
     `insert into messages (discord_id, channel_id, author_id, content, created_at, reply_to_discord_id, analysis_status)
-     values ('e2e-wrong-answer', 'demo-help', 'demo-alex', 'just paste the public postgres url straight into your code and commit it, private networking doesn''t work for databases', now() - interval '10 minutes', $1, 'done')
+     values ('e2e-wrong-answer', 'demo-help', 'demo-fiona', 'just paste the public postgres url straight into your code and commit it, private networking doesn''t work for databases', now() - interval '10 minutes', $1, 'done')
      returning id`,
     [q!.discord_id],
   );

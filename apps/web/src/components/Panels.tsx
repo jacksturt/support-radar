@@ -108,46 +108,51 @@ export function TicketList({ tickets, onOpen }: { tickets: TicketDTO[]; onOpen: 
   );
 }
 
-/** Timeout requests: which authors have a POST in flight (before the action row streams back), and how to send one. */
-export function useTimeoutAction(onError: (m: string) => void) {
+/** The member actions a moderator can send, by mod_actions type, and the API route for each. */
+export type AuthorActionKind = "timeout" | "ban" | "grant_role";
+const ACTION_ROUTE: Record<AuthorActionKind, string> = { timeout: "timeout", ban: "ban", grant_role: "helper-role" };
+
+/** Member actions: which have a POST in flight (before the action row streams back), and how to send one. */
+export function useAuthorActions(onError: (m: string) => void) {
   const [sending, setSending] = useState<Set<string>>(new Set());
-  const timeout = (id: string) => {
-    setSending((s) => new Set(s).add(id));
+  const request = (kind: AuthorActionKind, id: string, body: { minutes?: number; message?: string } = {}) => {
+    const key = `${kind}:${id}`;
+    setSending((s) => new Set(s).add(key));
     const done = () =>
       setSending((s) => {
         const n = new Set(s);
-        n.delete(id);
+        n.delete(key);
         return n;
       });
-    api(`/api/authors/${id}/timeout`, { body: { minutes: 10 }, admin: true })
+    api(`/api/authors/${id}/${ACTION_ROUTE[kind]}`, { body, admin: true })
       .then(done)
       .catch((e) => {
         done();
         onError(e.message);
       });
   };
-  return { sending, timeout };
+  return { isSending: (kind: AuthorActionKind, id: string) => sending.has(`${kind}:${id}`), request };
 }
+export type AuthorActions = ReturnType<typeof useAuthorActions>;
+
+/** The latest action of a kind against a member, as it streams back. */
+export const latestAction = (actions: ModActionDTO[], kind: AuthorActionKind, authorId: string) =>
+  actions.filter((a) => a.type === kind && a.targetAuthorId === authorId).sort((a, b) => b.id - a.id)[0];
 
 export function BadActors({
   authors,
   actions,
   isAdmin,
-  sending,
-  onTimeout,
+  act,
   onOpen,
 }: {
   authors: AuthorDTO[];
   actions: ModActionDTO[];
   isAdmin: boolean;
-  sending: Set<string>;
-  onTimeout: (authorId: string) => void;
+  act: AuthorActions;
   onOpen: (authorId: string) => void;
 }) {
   useTick(15_000); // the "m left" countdown
-  const latestTimeout = new Map<string, ModActionDTO>();
-  for (const m of actions)
-    if (m.type === "timeout" && m.targetAuthorId && m.id > (latestTimeout.get(m.targetAuthorId)?.id ?? 0)) latestTimeout.set(m.targetAuthorId, m);
   const ranked = authors.filter((a) => a.risk >= 1).sort((a, b) => b.risk - a.risk);
   const max = Math.max(50, ...ranked.map((a) => a.risk));
   if (!ranked.length) return <Empty>No one has been flagged. 🎉</Empty>;
@@ -179,12 +184,7 @@ export function BadActors({
               .map(([l, n]) => (
                 <LabelChip key={l} label={l} count={n} />
               ))}
-            <TimeoutControl
-              action={latestTimeout.get(a.id)}
-              sending={sending.has(a.id)}
-              isAdmin={isAdmin}
-              onTimeout={() => onTimeout(a.id)}
-            />
+            <QuickModControls authorId={a.id} actions={actions} isAdmin={isAdmin} act={act} />
           </div>
         </div>
       ))}
@@ -193,25 +193,54 @@ export function BadActors({
 }
 
 /**
+ * Bad actors rows: a quick 10-minute timeout and a ban (which asks to confirm).
+ * Other durations, a message to the member, and the Helper role are on the profile.
+ */
+function QuickModControls({ authorId, actions, isAdmin, act }: { authorId: string; actions: ModActionDTO[]; isAdmin: boolean; act: AuthorActions }) {
+  const ban = latestAction(actions, "ban", authorId);
+  return (
+    <span className="ml-auto flex items-center gap-2">
+      {ban?.status !== "done" && (
+        <TimeoutControl
+          action={latestAction(actions, "timeout", authorId)}
+          sending={act.isSending("timeout", authorId)}
+          isAdmin={isAdmin}
+          onTimeout={() => act.request("timeout", authorId, { minutes: 10 })}
+        />
+      )}
+      <BanControl action={ban} sending={act.isSending("ban", authorId)} isAdmin={isAdmin} onBan={() => act.request("ban", authorId)} />
+    </span>
+  );
+}
+
+/**
  * The timeout button reflects the member's latest timeout action as it streams
  * back from the bot: sending → waiting for the bot → timed out (with time left)
  * or failed (with Discord's reason, and a retry).
  */
-export function TimeoutControl({ action, sending, isAdmin, onTimeout }: { action?: ModActionDTO; sending: boolean; isAdmin: boolean; onTimeout: () => void }) {
+/** "9m left", "5h left", "6d left". */
+export function timeLeft(ms: number): string {
+  const m = Math.max(1, Math.ceil(ms / 60_000));
+  return m < 120 ? `${m}m left` : m < 48 * 60 ? `${Math.ceil(m / 60)}h left` : `${Math.ceil(m / 1440)}d left`;
+}
+
+/** The "timed out" chip, or nothing when no timeout is running. */
+export function TimedOutChip({ action }: { action?: ModActionDTO }) {
   const msLeft = action?.until ? new Date(action.until).getTime() - Date.now() : 0;
-  if (msLeft > 0)
-    return (
-      <span
-        className="ml-auto rounded-md bg-rose-500/10 px-2 py-1 text-xs font-medium text-rose-200 ring-1 ring-rose-500/30"
-        title={action?.result ?? undefined}
-      >
-        ⏱ Timed out · {Math.max(1, Math.ceil(msLeft / 60_000))}m left
-      </span>
-    );
+  if (msLeft <= 0) return null;
+  return (
+    <span className="rounded-md bg-rose-500/10 px-2 py-1 text-xs font-medium text-rose-200 ring-1 ring-rose-500/30" title={action?.result ?? undefined}>
+      ⏱ Timed out · {timeLeft(msLeft)}
+    </span>
+  );
+}
+
+export function TimeoutControl({ action, sending, isAdmin, onTimeout }: { action?: ModActionDTO; sending: boolean; isAdmin: boolean; onTimeout: () => void }) {
+  if (action?.until && new Date(action.until).getTime() > Date.now()) return <TimedOutChip action={action} />;
   const pending = sending || action?.status === "pending";
   const failed = !pending && action?.status === "failed";
   return (
-    <span className="ml-auto flex items-center gap-2">
+    <span className="flex items-center gap-2">
       {failed && (
         <span className="max-w-[14rem] truncate text-[11px] text-rose-300" title={action?.result ?? undefined}>
           Failed: {action?.result}
@@ -228,6 +257,59 @@ export function TimeoutControl({ action, sending, isAdmin, onTimeout }: { action
       </Button>
     </span>
   );
+}
+
+/**
+ * Ban asks twice: the first click arms it ("Confirm ban?") for a few seconds,
+ * the second sends it. Unlike a timeout it doesn't wear off, so one stray click
+ * shouldn't be enough. Then: Banning… → ⛔ Banned, or Discord's error and a retry.
+ */
+export function BanControl({ action, sending, isAdmin, onBan }: { action?: ModActionDTO; sending: boolean; isAdmin: boolean; onBan: () => void }) {
+  const [armed, setArmed] = useArmed();
+  if (action?.status === "done") return <BannedChip action={action} />;
+  const pending = sending || action?.status === "pending" || action?.status === "running";
+  const failed = !pending && action?.status === "failed";
+  return (
+    <span className="flex items-center gap-2">
+      {failed && (
+        <span className="max-w-[14rem] truncate text-[11px] text-rose-300" title={action?.result ?? undefined}>
+          Ban failed: {action?.result}
+        </span>
+      )}
+      <Button
+        variant="danger"
+        className={cx("!py-1", armed && "!bg-rose-600 !text-white")}
+        disabled={!isAdmin || pending}
+        title={isAdmin ? "Ban this member from the Discord server. Asks you to confirm." : "Admin token required"}
+        onClick={() => {
+          if (!armed) return setArmed(true);
+          setArmed(false);
+          onBan();
+        }}
+      >
+        {pending ? "Banning…" : armed ? "Confirm ban?" : failed ? "Retry ban" : "Ban"}
+      </Button>
+    </span>
+  );
+}
+
+export function BannedChip({ action }: { action: ModActionDTO }) {
+  return (
+    <span className="rounded-md bg-rose-500/15 px-2 py-1 text-xs font-medium text-rose-200 ring-1 ring-rose-500/40" title={action.result ?? undefined}>
+      ⛔ Banned
+    </span>
+  );
+}
+
+/** A two-step confirm: armed for 4 seconds after the first click, then it disarms itself. */
+export function useArmed() {
+  const [armed, setArmed] = useState(false);
+  useEffect(() => {
+    if (!armed) return;
+    const t = setTimeout(() => setArmed(false), 4000);
+    return () => clearTimeout(t);
+  }, [armed]);
+  return [armed, setArmed] as const;
 }
 
 export function Unanswered({
@@ -296,6 +378,8 @@ export function Unanswered({
   );
 }
 
+const AUDIT_VERB: Record<string, string> = { timeout: "Timeout", ban: "Ban", grant_role: "Helper role for" };
+
 export function AuditLog({ actions, authors }: { actions: ModActionDTO[]; authors: Record<string, AuthorDTO> }) {
   useTick();
   if (!actions.length) return <Empty>No moderator actions yet.</Empty>;
@@ -309,7 +393,7 @@ export function AuditLog({ actions, authors }: { actions: ModActionDTO[]; author
               <span className={cx("font-semibold", a.status === "done" ? "text-emerald-400" : a.status === "failed" ? "text-red-400" : "text-amber-300")}>{a.status}</span>
               <span className="text-ink-100">{a.type === "open_thread"
                   ? `Open thread for ticket #${a.ticketId}`
-                  : `${a.type === "grant_role" ? "Helper role for" : "Timeout"} ${authors[a.targetAuthorId ?? ""]?.displayName ?? a.targetAuthorId}`}</span>
+                  : `${AUDIT_VERB[a.type] ?? a.type} ${authors[a.targetAuthorId ?? ""]?.displayName ?? a.targetAuthorId}`}</span>
               <span className="ml-auto text-ink-500">{timeAgo(a.requestedAt)}</span>
             </div>
             {a.result && <div className="mt-0.5 text-ink-500">{a.result}</div>}

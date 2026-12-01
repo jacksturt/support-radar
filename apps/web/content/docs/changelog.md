@@ -18,11 +18,11 @@ Every community answer already gets checked. Now those verdicts add up. The new 
 
 ### Trends: is the same problem coming back?
 
-Incident detection catches three reports in ten minutes. **Trends** watches weeks. Each category gets its ticket count for the last 30 days against its own threshold, eight weekly bars, the words that keep coming up ("postgres ×10"), and example tickets. Over the threshold, it's marked **🔁 Repeat issue: needs a permanent fix**. Record the fix ("rewrote the Postgres connection docs") and Trends shows the ticket rate before and since, so you can see whether it worked ([[apps/api/src/hydrate.ts#export async function trends|trends()]]).
+Incident detection catches three reports in ten minutes. **Trends** watches weeks. Each category gets its ticket count for the last 30 days against its own threshold, eight weekly bars, the words that keep coming up ("postgres ×10"), and example tickets. Over the threshold, it's marked **🔁 Repeat issue: needs a permanent fix**. ([[apps/api/src/hydrate.ts#export async function trends|trends()]])
 
 ### IOPS, measured
 
-Railway's post talks about increasing "the IOPS between human interactions" but doesn't say how to measure it. Trends now opens with five numbers that do: median time to the first human reply, the share answered within an hour, community answers per day (and how many were wrong), tickets resolved per day, and tickets avoided by fixes ([[apps/api/src/hydrate.ts#export async function iops|iops()]]).
+Railway's post talks about increasing "the IOPS between human interactions" but doesn't say how to measure it. Trends now opens with four numbers that do: median time to the first human reply, the share answered within an hour (red under 50%, amber under 80%), community answers per day (and how many were wrong), and tickets resolved per day ([[apps/api/src/hydrate.ts#export async function iops|iops()]]).
 
 ### Every version of a message
 
@@ -30,10 +30,15 @@ Posting a scam and editing it into "gm everyone" once it's been seen no longer w
 
 ### Notifications
 
-Click 🔕 in the header to get browser notifications for possible incidents, urgent tickets, scams aimed at someone, engineer requests, wrong answers and newly flagged members, and switch off the ones you don't want. They work while the dashboard is open, even in a background tab. Click one to jump straight to the ticket ([[apps/web/src/notify.ts#export function useNotifications|useNotifications()]]).
+Click 🔕 in the header to get browser notifications for possible incidents, urgent tickets, scams aimed at someone, engineer requests, wrong answers and bad actors (someone new marked, or back over the flag threshold, no ticket needed), and switch off the ones you don't want. They work while the dashboard is open, even in a background tab. Click one to jump straight to the ticket ([[apps/web/src/notify.ts#export function useNotifications|useNotifications()]]).
+
+### Ban, timeout lengths, and a message to the member
+
+Bad actors now has a **Ban** button next to Timeout. It asks "Confirm ban?" first, because a ban doesn't wear off. Every profile has a **Moderate** box: pick ⏱ Timeout, ⛔ Ban or ⭐ Helper, choose how long a timeout lasts (1 minute to 1 week), optionally write the member a message, and Send ([[apps/web/src/components/ModPanel.tsx#export function ModPanel|ModPanel]]). The bot DMs the message to them and saves it as the reason in Discord's audit log. When Discord refuses with its usual bare "Missing Permissions", the Audit tab now says why, for example `"Helper" is above the bot's highest role`.
 
 ### Fixes and improvements
 
+- We renamed the demo data to the real persona bots: powder-a-poweruser, Founder Fred, scallywag-a-scammer and friends, instead of made-up names.
 - We fixed a dashboard more than 2,000 events behind silently missing the rest. The API now sends a `resync` and the dashboard reloads its snapshot ([[apps/web/src/store.ts#const resync = async|resync()]]).
 - We stopped re-analyzing a message when Discord sends an "edit" that doesn't change the text, like a link preview loading. That was an LLM call each time.
 - We moved every risk change into one function ([[apps/bot/src/risk.ts#export async function addRisk|addRisk()]]), so the score, its history and the live update can't drift apart.
@@ -115,7 +120,7 @@ Priority comes first, so an urgent outage is never buried. A ticket where someon
 - We fixed the scam flag marking tickets for scams posted hours outside their conversation.
 - We renamed `/api/bootstrap` to `/api/snapshot`.
 - We fixed the Discord invite links: the main bot was missing permissions `/engineer` needs, and the persona link granted Manage Channels.
-- We matched the persona names to the real bots (fred-a-frustrated-founder, scallywag-a-scammer, and friends).
+- We matched the persona names to the real bots (Founder Fred, scallywag-a-scammer, and friends).
 - We rewrote the eval docs to say what's actually being judged, not just the scores.
 - We started `FUTURE.md`, a log of what we'd build with more time.
 

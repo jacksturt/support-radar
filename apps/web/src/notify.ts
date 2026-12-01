@@ -7,6 +7,7 @@
 // the tab closed need Web Push: a service worker, a push subscription stored
 // server side, and a sender listening to the outbox. See docs/decisions.md.
 import type { AuthorDTO, IncidentDTO, TicketDTO } from "@radar/shared/dto";
+import { decayedRisk, FLAG_THRESHOLD, LABEL_INFO, type Label } from "@radar/shared/taxonomy";
 import { useEffect, useRef, useState } from "react";
 import type { State } from "./store";
 
@@ -16,7 +17,7 @@ export const NOTIFY_KINDS = {
   scam: { label: "Scams aimed at someone", hint: "A scam reply or mention aimed at a person asking for help" },
   engineer: { label: "Engineer requests", hint: "Someone used /engineer" },
   wrong: { label: "Possibly wrong answers", hint: "A community answer the checker graded incorrect" },
-  flagged: { label: "Newly flagged members", hint: "Someone's risk crossed the flag threshold" },
+  flagged: { label: "Bad actors", hint: "Someone new gets marked (scam, spam, insults…), or someone's risk goes back over the flag threshold" },
 } as const;
 export type NotifyKind = keyof typeof NOTIFY_KINDS;
 export type NotifyPrefs = { enabled: boolean } & Record<NotifyKind, boolean>;
@@ -59,6 +60,8 @@ export function useNotifyPrefs() {
 
 export type Notice = { kind: NotifyKind; title: string; body: string; tag: string; open: { ticketId?: number; authorId?: string } };
 
+const labelName = (l: string) => LABEL_INFO[l as Label]?.name ?? l;
+
 const active = (t: TicketDTO) => t.status === "suggested" || t.status === "open";
 
 /** What changed between two states that someone on call would want to know about. Pure, for testing. */
@@ -83,8 +86,18 @@ export function noticesBetween(prev: Pick<State, "tickets" | "incidents" | "auth
       out.push({ kind: "wrong", title: `⚠️ Possibly wrong answer`, body: `On “${t.title}” from ${who}`, tag: `ticket-${t.id}-wrong`, open: { ticketId: t.id } });
   }
   for (const a of Object.values(next.authors) as AuthorDTO[]) {
-    if (a.flagged && !prev.authors[a.id]?.flagged)
-      out.push({ kind: "flagged", title: `⚑ ${a.displayName} flagged`, body: `Risk ${a.risk.toFixed(0)}`, tag: `author-${a.id}-flagged`, open: { authorId: a.id } });
+    const was = prev.authors[a.id];
+    // Only a new mark (risk went up) can notify; decay and renames never do. "Before" is
+    // their previous risk decayed to now, so someone flagged last week who cooled off and
+    // offends again counts as crossing the threshold again, even though the store's
+    // `flagged` was never updated as they decayed.
+    const before = was ? decayedRisk(was.risk, was.riskAt, Date.parse(a.riskAt)) : 0;
+    if (a.risk <= before + 0.5) continue;
+    const labels = Object.keys(a.labelCounts).map((l) => labelName(l)).join(", ");
+    if (before < 1)
+      out.push({ kind: "flagged", title: `⚑ ${a.displayName} marked${labels ? `: ${labels}` : ""}`, body: `New bad actor · risk ${a.risk.toFixed(0)}`, tag: `author-${a.id}-flagged`, open: { authorId: a.id } });
+    else if (a.flagged && before < FLAG_THRESHOLD)
+      out.push({ kind: "flagged", title: `⚑ ${a.displayName} over the flag threshold`, body: `Risk ${before.toFixed(0)} → ${a.risk.toFixed(0)}`, tag: `author-${a.id}-flagged`, open: { authorId: a.id } });
   }
   return out;
 }

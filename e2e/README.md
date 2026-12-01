@@ -33,7 +33,7 @@ On failure, a trace and screenshot land in `e2e/.output/`; open the trace with `
 | Discord | Not involved. [`postMessage()`](db.ts) inserts a message, its analysis and the outbox events, like the bot's ingest and analyzer would. |
 | Parallelism | `workers: 1`, `fullyParallel: false`: specs share one database and reset it. |
 
-After `reset()`, ticket ids are fixed because identities restart: **#1** Connecting app to Postgres (low, has the wrong answer), **#2** Duplicate Pro plan charge (medium), **#3** Production 502s after deploy (urgent), **#4** 502 errors after deploy (high), **#5** Healthchecks failing in us-west (high). There's an active deploy incident over #3–#5, and "Railway Support" (the scammer) is the only flagged author. Specs may rely on this; if you change the seed, update the comment on `reset()` and this paragraph.
+After `reset()`, ticket ids are fixed because identities restart: **#1** Connecting app to Postgres (low, has the wrong answer), **#2** Duplicate Pro plan charge (medium), **#3** Production 502s after deploy (urgent), **#4** 502 errors after deploy (high), **#5** Healthchecks failing in us-west (high). There's an active deploy incident over #3–#5, and "scallywag-a-scammer" (the scammer) is the only flagged author. Specs may rely on this; if you change the seed, update the comment on `reset()` and this paragraph.
 
 ## Projects
 
@@ -71,7 +71,7 @@ Prefer role and label locators (`getByRole("button", { name: "Resolve" })`) over
 
 ## Gotcha: message text also appears in reply previews
 
-When someone replies to a message, the reply's card shows "↪ Sam hi all! how do i connect…" above it. A plain `getByText("how do i connect my node app")` in the feed therefore matches the original *and* every reply preview. Feed assertions anchor to the start of the original (`getByText(/^hi all! how do i connect my node app/)`). Inside the ticket drawer, where there are no previews but each message card also contains its relative time, the plain substring is right and the anchored regex is wrong.
+When someone replies to a message, the reply's card shows "↪ newton-a-newcomer hi all! how do i connect…" above it. A plain `getByText("how do i connect my node app")` in the feed therefore matches the original *and* every reply preview. Feed assertions anchor to the start of the original (`getByText(/^hi all! how do i connect my node app/)`). Inside the ticket drawer, where there are no previews but each message card also contains its relative time, the plain substring is right and the anchored regex is wrong.
 
 ## Gotcha: the closed phone drawer is still in the DOM
 

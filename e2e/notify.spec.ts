@@ -52,10 +52,19 @@ test("SR-075 notifications: off until turned on, then fire for what changed, hon
   await sql("insert into events (type, ref_id) values ('ticket.changed', '4'), ('ticket.changed', '5')");
   await expect.poll(() => titles(page)).toEqual(["Urgent: Healthchecks failing in us-west"]);
 
-  // A member crossing the flag threshold notifies.
-  await sql("update authors set risk_score = 40, risk_updated_at = now() where id = 'demo-troll'");
-  await sql("insert into events (type, ref_id) values ('author.changed', 'demo-troll')");
-  await expect.poll(() => titles(page)).toContain("⚑ xX_grief_Xx flagged");
+  // Bad actors need no ticket. A member back over the flag threshold notifies (the troll was at 21)...
+  await sql("update authors set risk_score = 40, risk_updated_at = now() where id = 'demo-trinny'");
+  await sql("insert into events (type, ref_id) values ('author.changed', 'demo-trinny')");
+  await expect.poll(() => titles(page)).toContain("⚑ trinny-a-troll over the flag threshold");
+  // ...and so does someone marked for the first time, even below the threshold.
+  await sql("update authors set risk_score = 12, risk_updated_at = now(), label_counts = '{\"spam\": 1}' where id = 'demo-powder'");
+  await sql("insert into events (type, ref_id) values ('author.changed', 'demo-powder')");
+  await expect.poll(() => titles(page)).toContain("⚑ powder-a-poweruser marked: Spammer");
+  // Risk going up again while already flagged doesn't repeat it.
+  await sql("update authors set risk_score = 60, risk_updated_at = now() where id = 'demo-trinny'");
+  await sql("insert into events (type, ref_id) values ('author.changed', 'demo-trinny')");
+  await page.waitForTimeout(1000);
+  expect((await titles(page)).filter((t) => t.startsWith("⚑ trinny"))).toHaveLength(1);
 
   // Clicking the urgent notification opens its ticket.
   await page.evaluate(() => window.__notes[0]!.click());

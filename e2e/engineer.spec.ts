@@ -13,10 +13,10 @@ test("SR-066 a /engineer request shows as a 🛠 ticket, merges into an open one
   const { upsertEngineerTicket } = await import("../apps/bot/src/tickets.js");
   await openDashboard(page);
 
-  // Priya has no ticket yet: a new high-priority database ticket.
+  // powder-a-poweruser has no ticket yet: a new high-priority database ticket.
   const fresh = await db.transaction((tx) =>
     upsertEngineerTicket(tx, {
-      authorId: "demo-priya",
+      authorId: "demo-powder",
       channelId: "demo-help",
       title: "Postgres connections dropping every hour",
       category: "database",
@@ -29,10 +29,10 @@ test("SR-066 a /engineer request shows as a 🛠 ticket, merges into an open one
   );
   expect(fresh.created).toBe(true);
 
-  // Dana already has an open urgent deploy ticket (#3): the request merges into it.
+  // Founder Fred already has an open urgent deploy ticket (#3): the request merges into it.
   const merged = await db.transaction((tx) =>
     upsertEngineerTicket(tx, {
-      authorId: "demo-dana",
+      authorId: "demo-fred",
       channelId: "demo-deployments",
       title: "Still 502ing",
       category: "deploy",

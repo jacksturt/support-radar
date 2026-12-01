@@ -62,6 +62,16 @@ test("SR-064 QA checklist: marks persist, filters work, Clear all resets", async
   await expect(row("SR-001")).toHaveCount(0);
   await page.getByPlaceholder("Filter items…").fill("");
 
+  // Result: Untested hides anything marked; Failed shows only failures.
+  await page.getByLabel("Result").selectOption("untested");
+  await expect(row("SR-001")).toHaveCount(0);
+  await expect(row("SR-002")).toHaveCount(0);
+  await expect(row("SR-003")).toBeVisible();
+  await page.getByLabel("Result").selectOption("failed");
+  await expect(row("SR-002")).toBeVisible();
+  await expect(row("SR-001")).toHaveCount(0);
+  await page.getByLabel("Result").selectOption("all");
+
   page.once("dialog", (d) => void d.accept());
   await page.getByRole("button", { name: "Clear all" }).click();
   await expect(page.getByText(/^0 \/ \d+ passed/)).toBeVisible();

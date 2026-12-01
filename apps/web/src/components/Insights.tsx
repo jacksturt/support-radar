@@ -128,9 +128,9 @@ function HelperRoleControl({ action, suggested, sending, isAdmin, onGrant }: { a
 
 // ---------------------------------------------------------------------------
 
-export function Trends({ version, isAdmin, onOpenTicket, onError }: { version: number; isAdmin: boolean; onOpenTicket: (id: number) => void; onError: (m: string) => void }) {
+export function Trends({ version, onOpenTicket }: { version: number; onOpenTicket: (id: number) => void }) {
   useTick(60_000);
-  const [trends, reload] = useLive<TrendDTO[]>("/api/trends", version);
+  const [trends] = useLive<TrendDTO[]>("/api/trends", version);
   const [iops] = useLive<IopsDTO>("/api/iops", version);
   if (!trends) return <Empty>Loading…</Empty>;
   return (
@@ -142,7 +142,7 @@ export function Trends({ version, isAdmin, onOpenTicket, onError }: { version: n
         last {RECURRING_WINDOW_DAYS} days, against a threshold per category.
       </p>
       {trends.map((t) => (
-        <TrendCard key={t.category} t={t} isAdmin={isAdmin} onOpenTicket={onOpenTicket} onSaved={reload} onError={onError} />
+        <TrendCard key={t.category} t={t} onOpenTicket={onOpenTicket} />
       ))}
     </div>
   );
@@ -152,18 +152,29 @@ const pct = (n: number | null) => (n == null ? "–" : `${Math.round(n * 100)}%`
 const minutes = (n: number | null) => (n == null ? "–" : n < 90 ? `${n}m` : n < 60 * 36 ? `${Math.round(n / 60)}h` : `${Math.round(n / 1440)}d`);
 
 /**
- * "IOPS between human interactions" as five numbers: how fast and how often
- * people get a human answer, and how much support work fixes removed.
+ * "IOPS between human interactions" as four numbers: how fast and how often
+ * people get a human answer, and how much support work gets done.
  */
+/** Answered within an hour: red under 50%, amber under 80%, green from 80%. */
+export function withinHourTone(share: number | null): "good" | "warn" | "bad" | undefined {
+  if (share == null) return undefined;
+  return share < 0.5 ? "bad" : share < 0.8 ? "warn" : "good";
+}
+
 function IopsCard({ m }: { m: IopsDTO }) {
-  const tiles: { label: string; value: string; hint: string; tone?: "good" | "warn" }[] = [
+  const tiles: { label: string; value: string; hint: string; tone?: "good" | "warn" | "bad" }[] = [
     {
       label: "first human reply",
       value: minutes(m.medianFirstReplyMinutes),
       hint: "Median time from a ticket opening to a linked community answer or a staff thread",
       tone: m.medianFirstReplyMinutes != null && m.medianFirstReplyMinutes > 60 ? "warn" : undefined,
     },
-    { label: "answered within 1h", value: pct(m.repliedWithinHour), hint: `Of ${m.ticketsOpened} tickets opened in the last ${m.windowDays} days` },
+    {
+      label: "answered within 1h",
+      value: pct(m.repliedWithinHour),
+      hint: `Of ${m.ticketsOpened} tickets opened in the last ${m.windowDays} days. Red under 50%, amber under 80%`,
+      tone: withinHourTone(m.repliedWithinHour),
+    },
     {
       label: "answers / day",
       value: m.answersPerDay.toFixed(1),
@@ -171,44 +182,25 @@ function IopsCard({ m }: { m: IopsDTO }) {
       tone: m.wrongAnswerShare != null && m.wrongAnswerShare > 0.25 ? "warn" : undefined,
     },
     { label: "resolved / day", value: m.resolvedPerDay.toFixed(1), hint: "Tickets marked resolved" },
-    {
-      label: "tickets avoided",
-      value: `~${m.ticketsAvoided}`,
-      hint: `By ${m.fixes} recorded fix${m.fixes === 1 ? "" : "es"}: (rate before − rate since) × weeks since`,
-      tone: m.ticketsAvoided > 0 ? "good" : undefined,
-    },
   ];
   return (
     <section aria-label="Human contact" className="border-b border-ink-800/70 px-3 py-3">
       <h3 className="text-xs font-semibold uppercase tracking-wide text-ink-500">Human contact · last {m.windowDays} days</h3>
-      <div className="mt-2 grid grid-cols-3 gap-1.5 xl:grid-cols-5">
+      <div className="mt-2 grid grid-cols-2 gap-1.5 sm:grid-cols-4">
         {tiles.map((t) => (
           <div key={t.label} className="rounded-md bg-ink-800/60 px-2 py-1.5" title={t.hint}>
-            <div className={cx("text-sm font-semibold tabular-nums", t.tone === "good" ? "text-teal-300" : t.tone === "warn" ? "text-amber-300" : "text-ink-100")}>{t.value}</div>
+            <div className={cx("text-sm font-semibold tabular-nums", t.tone === "good" ? "text-teal-300" : t.tone === "warn" ? "text-amber-300" : t.tone === "bad" ? "text-rose-400" : "text-ink-100")}>{t.value}</div>
             <div className="text-[10px] leading-tight text-ink-500">{t.label}</div>
           </div>
         ))}
       </div>
-      <p className="mt-1.5 text-[10px] text-ink-500">More, faster human answers, and fewer tickets because the cause got fixed. Hover a number for how it&apos;s counted.</p>
+      <p className="mt-1.5 text-[10px] text-ink-500">More and faster human answers. Hover a number for how it&apos;s counted.</p>
     </section>
   );
 }
 
-function TrendCard({ t, isAdmin, onOpenTicket, onSaved, onError }: { t: TrendDTO; isAdmin: boolean; onOpenTicket: (id: number) => void; onSaved: () => void; onError: (m: string) => void }) {
-  const [adding, setAdding] = useState(false);
-  const [note, setNote] = useState("");
+function TrendCard({ t, onOpenTicket }: { t: TrendDTO; onOpenTicket: (id: number) => void }) {
   const name = t.category.replace("_", " ");
-  const save = () =>
-    api("/api/trends/fixes", { body: { category: t.category, note }, admin: true })
-      .then(() => {
-        setAdding(false);
-        setNote("");
-        onSaved();
-      })
-      .catch((e) => onError(e.message));
-
-  const f = t.fix;
-  const change = f && f.perWeekBefore > 0 ? Math.round(((f.perWeekAfter - f.perWeekBefore) / f.perWeekBefore) * 100) : null;
   return (
     <section data-category={t.category} className={cx("border-b border-ink-800/70 px-3 py-3", t.recurring && "bg-amber-500/5")}>
       <div className="flex items-baseline gap-2">
@@ -238,41 +230,6 @@ function TrendCard({ t, isAdmin, onOpenTicket, onSaved, onError }: { t: TrendDTO
           </li>
         ))}
       </ul>
-      {f && (
-        <div className={cx("mt-2 rounded-md px-2.5 py-1.5 text-xs ring-1", f.perWeekAfter < f.perWeekBefore ? "bg-emerald-500/5 text-emerald-200 ring-emerald-500/30" : "bg-ink-850 text-ink-300 ring-ink-700")}>
-          <div>
-            🛠 Fix shipped {timeAgo(f.fixedAt)}: {f.note}
-          </div>
-          <div className="mt-0.5 tabular-nums">
-            {f.perWeekBefore}/week before → {f.perWeekAfter}/week since
-            {change != null && (change < 0 ? ` (${change}%, it's working)` : change > 0 ? ` (+${change}%, not working yet)` : " (no change yet)")}
-          </div>
-        </div>
-      )}
-      {adding ? (
-        <div className="mt-2 flex gap-2">
-          <input
-            autoFocus
-            value={note}
-            onChange={(e) => setNote(e.target.value)}
-            onKeyDown={(e) => e.key === "Enter" && note.trim().length >= 3 && save()}
-            placeholder="What changed? e.g. rewrote the Postgres connection docs"
-            className="min-w-0 flex-1 rounded-md bg-ink-850 px-2 py-1 text-xs ring-1 ring-ink-700 focus:outline-none focus:ring-brand/60"
-          />
-          <Button variant="primary" className="!py-1" disabled={note.trim().length < 3} onClick={save}>
-            Save
-          </Button>
-          <Button variant="ghost" className="!py-1" onClick={() => setAdding(false)}>
-            Cancel
-          </Button>
-        </div>
-      ) : (
-        (t.recurring || f) && (
-          <Button variant="ghost" className="mt-1.5 !px-0 !py-0.5" disabled={!isAdmin} title={isAdmin ? "Record a permanent fix, then watch whether tickets drop" : "Admin token required"} onClick={() => setAdding(true)}>
-            + Record a fix
-          </Button>
-        )
-      )}
     </section>
   );
 }

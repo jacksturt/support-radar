@@ -5,7 +5,8 @@ import { BEHAVIOR_SIGNALS, FLAG_THRESHOLD, HELPER_THRESHOLD, HELPER_WINDOW_DAYS,
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api";
 import { HistoryLink } from "./MessageHistory";
-import { TimeoutControl } from "./Panels";
+import { ModPanel } from "./ModPanel";
+import type { AuthorActions } from "./Panels";
 import { Avatar, cx, Empty, IntentTag, LabelChip, timeAgo, useTick } from "./ui";
 
 export function AuthorProfile({
@@ -14,8 +15,7 @@ export function AuthorProfile({
   channels,
   actions,
   isAdmin,
-  sending,
-  onTimeout,
+  act,
   onJump,
   onOpenHistory,
   onClose,
@@ -31,8 +31,7 @@ export function AuthorProfile({
   /** Live moderator actions from the store. */
   actions: ModActionDTO[];
   isAdmin: boolean;
-  sending: boolean;
-  onTimeout: () => void;
+  act: AuthorActions;
   onJump: (channelId: string) => void;
   onOpenHistory: (messageId: number) => void;
   onClose: () => void;
@@ -75,7 +74,6 @@ export function AuthorProfile({
   }, [profile]);
   // Flagged now, or flagged once and then edited away: the risk ledger remembers.
   const flagged = (profile?.messages ?? []).filter((m) => m.analysis?.labels.length || riskFor.has(m.id));
-  const latestTimeout = actions.filter((a) => a.type === "timeout" && a.targetAuthorId === authorId).sort((a, b) => b.id - a.id)[0];
   const help = profile?.helpfulness;
 
   const showMessage = (messageId: number | null) => {
@@ -135,8 +133,10 @@ export function AuthorProfile({
               .map(([l, n]) => (
                 <LabelChip key={l} label={l} count={n} />
               ))}
-            <TimeoutControl action={latestTimeout} sending={sending} isAdmin={isAdmin} onTimeout={onTimeout} />
           </div>
+
+          {/* Live actions from the store, plus this member's older ones (a ban from last month isn't in the store). */}
+          <ModPanel author={author} actions={[...actions, ...(profile?.actions ?? []).filter((p) => !actions.some((a) => a.id === p.id))]} isAdmin={isAdmin} act={act} />
 
           <section>
             <h3 className="mb-1 text-xs font-semibold uppercase tracking-wide text-ink-500">Risk over time</h3>
@@ -240,7 +240,7 @@ export function AuthorProfile({
 }
 
 const VERDICT_LABEL: Record<string, string> = { correct: "✅ correct", partial: "◐ partly right", incorrect: "⚠️ wrong", unsure: "❔ unsure", failed: "check failed" };
-const ACTION_LABEL: Record<string, string> = { timeout: "Timeout", open_thread: "Open thread", grant_role: "Helper role" };
+const ACTION_LABEL: Record<string, string> = { timeout: "Timeout", ban: "Ban", open_thread: "Open thread", grant_role: "Helper role" };
 
 function Stat({ label, value, tone }: { label: string; value: string; tone?: "bad" | "warn" | "good" }) {
   return (

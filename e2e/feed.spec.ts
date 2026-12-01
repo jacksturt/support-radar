@@ -50,7 +50,7 @@ test("SR-005 switching channels shows that channel's messages", async ({ page })
 test("SR-006 a new message streams in live without a reload", async ({ page }) => {
   await openDashboard(page);
   const text = `live e2e message ${Date.now()}`;
-  await postMessage({ channel: "demo-help", author: "demo-priya", content: text, intent: "chitchat" });
+  await postMessage({ channel: "demo-help", author: "demo-powder", content: text, intent: "chitchat" });
   await expect(page.getByText(text)).toBeVisible();
 });
 
@@ -71,7 +71,7 @@ test("SR-031 the browser keeps retrying after a failed reconnect and catches up 
 
   // Something happens while the stream is down, and a retry or two fails.
   const text = `missed while disconnected ${Date.now()}`;
-  await postMessage({ channel: "demo-help", author: "demo-priya", content: text, intent: "chitchat" });
+  await postMessage({ channel: "demo-help", author: "demo-powder", content: text, intent: "chitchat" });
   await page.waitForTimeout(3000);
   expect(calls).toBeGreaterThan(1);
 
@@ -90,7 +90,7 @@ test("SR-070 a tab too far behind to replay resyncs instead of missing events", 
   // behavior) would stop before reaching it.
   await sql("insert into events (type, ref_id) select 'noop', g::text from generate_series(1, 400) g");
   const text = `posted while far behind ${Date.now()}`;
-  await postMessage({ channel: "demo-help", author: "demo-priya", content: text, intent: "chitchat" });
+  await postMessage({ channel: "demo-help", author: "demo-powder", content: text, intent: "chitchat" });
   await expect(page.getByText(text)).toHaveCount(0);
 
   await page.unroute("**/api/stream*");
@@ -98,7 +98,7 @@ test("SR-070 a tab too far behind to replay resyncs instead of missing events", 
   await expect(page.getByText(text)).toHaveCount(1);
   // And it's live again afterwards.
   const after = `live after resync ${Date.now()}`;
-  await postMessage({ channel: "demo-help", author: "demo-priya", content: after, intent: "chitchat" });
+  await postMessage({ channel: "demo-help", author: "demo-powder", content: after, intent: "chitchat" });
   await expect(page.getByText(after)).toBeVisible();
 });
 

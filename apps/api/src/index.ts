@@ -1,5 +1,5 @@
 import { serve } from "@hono/node-server";
-import { BudgetExceededError, CATEGORIES, db, emit, HELPER_ROLE, optionalEnv, pool, requireEnv, schema, SCENARIOS } from "@radar/shared";
+import { BudgetExceededError, db, emit, HELPER_ROLE, MOD_MESSAGE_MAX, optionalEnv, pool, requireEnv, schema, SCENARIOS } from "@radar/shared";
 import type { SnapshotDTO } from "@radar/shared/dto";
 import { desc, eq, inArray, sql } from "drizzle-orm";
 import { Hono, type MiddlewareHandler } from "hono";
@@ -32,7 +32,7 @@ import {
 } from "./hydrate.js";
 import { clientCount, startHub, subscribe } from "./stream.js";
 
-const { tickets, incidents, modActions, simRuns, events, issueFixes } = schema;
+const { tickets, incidents, modActions, simRuns, events } = schema;
 
 const app = new Hono();
 const origins = optionalEnv("CORS_ORIGINS", "http://localhost:5173").split(",").map((s) => s.trim());
@@ -164,23 +164,24 @@ app.post("/api/tickets/:id/status", admin, async (c) => {
   return c.json(await ticketById(id));
 });
 
+// Member actions take an optional message: the bot DMs it to them and uses it as the reason in Discord's audit log.
+const memberMessage = z.string().trim().max(MOD_MESSAGE_MAX).optional().transform((m) => m || undefined);
+
 app.post("/api/authors/:id/timeout", admin, async (c) => {
-  const body = z.object({ minutes: z.number().int().min(1).max(10_080).default(10), reason: z.string().max(400).optional() }).parse(await c.req.json().catch(() => ({})));
-  return c.json(
-    await requestModAction({ type: "timeout", targetAuthorId: c.req.param("id"), params: { minutes: body.minutes, reason: body.reason ?? "Flagged by Sturt's Station" } }),
-    202,
-  );
+  // Discord allows timeouts up to 28 days.
+  const body = z.object({ minutes: z.number().int().min(1).max(40_320).default(10), message: memberMessage }).parse(await c.req.json().catch(() => ({})));
+  return c.json(await requestModAction({ type: "timeout", targetAuthorId: c.req.param("id"), params: body }), 202);
+});
+
+app.post("/api/authors/:id/ban", admin, async (c) => {
+  const body = z.object({ message: memberMessage }).parse(await c.req.json().catch(() => ({})));
+  return c.json(await requestModAction({ type: "ban", targetAuthorId: c.req.param("id"), params: body }), 202);
 });
 
 // Suggest-only: the dashboard flags likely Helpers, a moderator decides.
-app.post("/api/authors/:id/helper-role", admin, async (c) =>
-  c.json(await requestModAction({ type: "grant_role", targetAuthorId: c.req.param("id"), params: { role: HELPER_ROLE } }), 202),
-);
-
-app.post("/api/trends/fixes", admin, async (c) => {
-  const body = z.object({ category: z.enum(CATEGORIES), note: z.string().trim().min(3).max(300) }).parse(await c.req.json());
-  const [row] = await db.insert(issueFixes).values(body).returning();
-  return c.json(row, 201);
+app.post("/api/authors/:id/helper-role", admin, async (c) => {
+  const body = z.object({ message: memberMessage }).parse(await c.req.json().catch(() => ({})));
+  return c.json(await requestModAction({ type: "grant_role", targetAuthorId: c.req.param("id"), params: { role: HELPER_ROLE, ...body } }), 202);
 });
 
 app.post("/api/incidents/:id/resolve", admin, async (c) => {
