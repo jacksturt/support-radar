@@ -1,0 +1,148 @@
+---
+title: Changelog
+summary: What shipped, one entry per day it was built, in the spirit of Railway's weekly changelog.
+order: 2
+---
+
+In the spirit of [Railway's changelog](https://railway.com/changelog), but daily: one entry for each day something shipped, newest first. Each entry lists its commits at the bottom.
+
+## #0004: Bad actor profiles, a stream that always comes back, Sturt's Station
+
+**2026-11-30**
+
+Support Radar has a new name: **Sturt's Station**. Today was about trust: trusting that the dashboard is live, that a button press did something, and that a "bad actor" label comes with evidence. Let's get into it! 🚉
+
+### Bad actor profiles
+
+Click anyone in **Bad actors** and a profile slides in. At the top: their risk right now, how many messages were flagged, how many they've sent, and a Timeout button. Below that is a **risk over time** chart. It jumps at every flagged message and decays between them on the same 24-hour half-life the analyzer uses, with a dashed line at the flag threshold. Hover for the score at any moment; click a dot to jump to the message behind it.
+
+Then the evidence: **flagged messages first**, each showing how much risk it added and the AI's reason, followed by everything they've said across every channel, and any moderator actions taken against them. If they get flagged again while you're looking, the profile updates in place.
+
+Risk used to be a single number per person. It's now backed by a [[packages/shared/src/schema.ts#export const riskEvents|risk_events]] ledger written in the same transaction as the score, and drawn by [[apps/web/src/components/AuthorProfile.tsx#function RiskChart|RiskChart]]. The migration rebuilt history for everyone from past analyses.
+
+### See the scam, not just the 🚨
+
+A ticket marked 🚨 SCAM now shows the scam message itself under the banner: who posted it, when, and why it was flagged. Click the poster's name to open their profile. The badge and the list come from one shared SQL condition ([[apps/api/src/hydrate.ts#function scamAimedAt|scamAimedAt]]), so they can't disagree.
+
+### A live stream that always comes back
+
+Chrome's `EventSource` quietly gives up for good when a reconnect gets an error response, like a 502 while the API redeploys. Every open dashboard would sit on a grey dot until someone reloaded. The dashboard now runs its own reconnect loop ([[apps/web/src/store.ts#function connect()|connect()]]): it backs off from 1 s to 15 s, retries the moment the browser comes back online, and treats 45 s without a keep-alive ping as a dead connection. It always resumes from the last event it saw, so nothing is missed or repeated.
+
+### Buttons that tell you what happened
+
+**Timeout 10m** now reads "Timing out…" while the bot works, then becomes a "⏱ Timed out · 9m left" countdown. If Discord refuses, the button shows the reason with a Retry ([[apps/web/src/components/Panels.tsx#export function TimeoutControl|TimeoutControl]]). Before, the button never changed, and the result only appeared in the Audit tab.
+
+### Decisions, and when to change them
+
+A new docs page covers every major choice: why it was made, what it costs, the **measurable signal** that means it should change, what to move to, and how big that move is. When SSE should become WebSockets (not for scale), when Redis earns a place behind the outbox (keep the outbox, add a relay), when the analyzer needs its own service. Every system page now ends with a "When to change this" section.
+
+### Fixes and improvements
+
+- We fixed `/#triage` doing nothing when the dashboard was already open; switching panes on a phone now updates the URL too.
+- We fixed the demo seed using an out-of-date spam weight, so the demo's spammer is now flagged like the real analyzer would flag them.
+- We changed the Linear label on new issues to `sturts-station`.
+- We added a `FUTURE.md` entry for edit and delete history on messages.
+
+_Commits: `4cf1741`, `257338b`_
+
+## #0003: Talk to an Engineer, Linear sync, a dashboard for your phone, docs in the app
+
+**2026-11-28**
+
+The biggest day yet. The dashboard went mobile, members got a way to ask for a human, urgent tickets started showing up in Linear, and the whole system got documentation you can click straight into the code. Let's get into it! 🚉
+
+### Talk to an Engineer
+
+`/engineer` in Discord opens a form for a category, an urgency and project details. Submitting it opens a **private thread** with the member, posts the request and their recent tickets to a staff-only `#talk-to-engineer` channel, and puts it on the dashboard as a 🛠 ticket ([[apps/bot/src/engineer.ts#export async function handleEngineerModal|handleEngineerModal]]). When it's urgent or high, it goes to Linear too.
+
+### Linear, synced both ways
+
+Urgent and high tickets become Linear issues automatically, with the conversation, priority and labels attached. Follow-ups are added as comments. Resolve the ticket in the dashboard or close the issue in Linear, and the other side follows. Exactly-once creation across API replicas uses conditional updates in Postgres ([[apps/api/src/linear.ts#export function startLinearSync|startLinearSync]]), and a signed webhook keeps the two from echoing each other forever.
+
+### Built for your phone
+
+On a phone the dashboard shows one pane at a time with a bottom Feed/Triage bar. Channels live in a Discord-style drawer you open with ☰ or a swipe from the left edge. The layout leaves room for the notch and the home bar.
+
+### Engineering docs, in the app
+
+`/docs` has reference pages with sequence diagrams and code references that resolve when the site is built. Every reference opens the exact line, on GitHub in production or in VS Code locally. A **Getting started** page lists every environment variable and where to get it, and a searchable **glossary** maps about 100 "how does X work?" questions to code. If a referenced function moves, the build warns and the tests fail.
+
+### Tests, and a checklist for everything else
+
+A Playwright suite runs the real API, Postgres and browser on desktop and phone sizes. Whatever it can't automate is in an interactive QA checklist at `/dev/checklist`, and a test keeps the two in sync.
+
+### A queue that knows what matters
+
+Priority comes first, so an urgent outage is never buried. A ticket where someone posted a scam aimed at the asker counts as at least high. Within a priority: scams, then engineer requests, then possibly wrong answers, then recency.
+
+### Fixes and improvements
+
+- We fixed live updates going missing on reconnect when two writes committed in the opposite order to their ids. Replay now overlaps the last 100 events, and a test proves the overlap is needed.
+- We fixed the scam flag marking tickets for scams posted hours outside their conversation.
+- We renamed `/api/bootstrap` to `/api/snapshot`.
+- We fixed the Discord invite links: the main bot was missing permissions `/engineer` needs, and the persona link granted Manage Channels.
+- We matched the persona names to the real bots (fred-a-frustrated-founder, scallywag-a-scammer, and friends).
+- We rewrote the eval docs to say what's actually being judged, not just the scores.
+- We started `FUTURE.md`, a log of what we'd build with more time.
+
+_Commits: `7091add`, `4cec385`, `3601833`, `7b938f6`, `a4671cd`, `3c60da5`, `76733aa`, `7982cab`, `34e6438`, `610360b`, `aa6da40`, `cac468a`, `350ff16`, `e060f52`, `569ace2`, `5d65f56`, `7cbca69`, `8d06a02`, `8d40273`, `738acd8`, `6ce05b8`_
+
+## #0002: Every question gets a ticket, community answers get checked
+
+**2026-11-25**
+
+The first full run of the persona bots against the real pipeline taught us a lot, mostly about what Claude will and won't pretend to be. Let's get into it! 🚉
+
+### Every question gets a ticket
+
+Until the bot can point people to existing docs, a question without a ticket could go unanswered unnoticed. So every question now gets one, with how-tos at low priority. The queue stays a safety net, not a filter.
+
+### Community answers, checked
+
+When someone answers a question, by replying, mentioning the asker or answering right after, the answer is linked to that question's ticket and graded by Claude Sonnet: correct, partial, incorrect or unsure. A confidently wrong answer moves the ticket up its priority level, appears at the top of Unanswered, and adds a gentle correction to reply assist's talking points. The eval gained answer pairs, and every wrong answer must be caught.
+
+### Fixes and improvements
+
+- We fixed the scammer persona posting Claude's refusal into #help. Claude (rightly) won't write phishing lures, so the scammer is fully scripted, and any refusal-shaped reply from any persona falls back to its scripted line.
+- We fixed the same for the deliberately wrong answer, which Claude kept correcting instead of getting wrong.
+- We fixed Discord join messages being stored as empty messages.
+- We improved incident detection: deploy, build and networking tickets now count together, because one outage gets described three ways.
+- We raised the spam weight from 8 to 12, so a three-message flood flags the author.
+- We fixed the outage scenario's feature fan turning her outage report into a feature request.
+
+_Commits: `d219724`, `fd51ea4`, `354d597`, `0651c5c`_
+
+## #0001: Support Radar ships
+
+**2026-11-24**
+
+Day one. A Discord bot that streams a support community into a live dashboard, with Claude triaging every message, deployed on Railway the same evening. Let's get into it! 🚉
+
+### A live feed in about a second
+
+Every message in the watched channels reaches the browser in about a second, through a Postgres outbox, `LISTEN/NOTIFY` ([[packages/shared/src/events.ts#export function listen|listen()]]) and Server-Sent Events ([[apps/api/src/stream.ts#export async function subscribe|subscribe()]]). Edits and deletes update in place, replies show what they're replying to, and a reconnecting browser replays exactly what it missed. When the bot restarts it backfills recent history, so a deploy doesn't leave a hole.
+
+### AI triage that never blocks the feed
+
+A regex pre-filter catches floods and known scam patterns for free; Claude Haiku handles the rest. Each message gets an intent, a sentiment and eight bad-actor labels, and people who need help get a suggested ticket. Analysis arrives a moment after the message, so if Claude is slow, rate-limited, over budget or down, the feed doesn't wait.
+
+### Bad actors, risk and incidents
+
+Each person has a risk score that halves every 24 hours. One confident scam flags someone immediately; a spammer cools off overnight; a single rude remark never flags anyone. When three people report the same kind of problem within ten minutes, a possible-incident banner appears.
+
+### Reply assist, not auto-reply
+
+Talking points for the support engineer, and a "freshen up" pass on *their own* draft. There's no send button: a person writes the reply, so a person owns it.
+
+### A simulated Railway community
+
+Seven persona bots act out an outage, a normal day and a raid, so the tool has realistic traffic to work on.
+
+### Fixes and improvements
+
+- We moved the Railway config to Infrastructure as Code, ahead of `railway.json` config-as-code being retired.
+- We made the bot back off its own login retries after a crash loop used up Discord's daily login limit.
+- We tuned the classifier prompt with an eval: label F1 went from 83% to 95%.
+- We made security reports always get a ticket, and stopped labeling scam victims as scammers.
+
+_Commits: `32d5805`, `db87c78`, `cd506f6`, `d98e1c0`, `aa2838b`, `e1f1ed7`_

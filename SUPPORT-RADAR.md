@@ -258,43 +258,13 @@ See [FUTURE.md](FUTURE.md): helper badges, docs and thread suggestions, customer
 
 ## Changelog
 
-In the spirit of Railway's weekly changelog.
+In the spirit of Railway's weekly changelog, but daily. The full entries live in the app at [/docs/changelog](https://web-production-53dfcafc.up.railway.app/docs/changelog) ([source](apps/web/content/docs/changelog.md)).
 
-### #0001: Week of Nov 23, 2026
+| # | Date | Headline |
+|---|---|---|
+| #0004 | 2026-11-30 | Bad actor profiles, a stream that always comes back, Sturt's Station |
+| #0003 | 2026-11-28 | Talk to an Engineer, Linear sync, a dashboard for your phone, docs in the app |
+| #0002 | 2026-11-25 | Every question gets a ticket, community answers get checked |
+| #0001 | 2026-11-24 | Support Radar ships |
 
-**Sturt's Station ships.** A Discord bot streams a support community into a live dashboard, Claude triages every message, and a support engineer on call can work it from a phone.
-
-**Live pipeline.** Messages reach the browser in about a second through a Postgres outbox, LISTEN/NOTIFY and SSE, with gap-free replay and a backfill when the bot boots. Analysis arrives afterwards, so the feed never waits for the AI.
-
-**AI triage.** Haiku classifies intent, sentiment and eight bad-actor labels after a regex pre-filter. Each author has a decaying risk score, follow-ups merge into existing tickets, and 3 deploy reports in 10 minutes raise an incident banner.
-
-**Every question gets a ticket, and community answers get checked.** Sonnet grades each community answer. A confidently wrong answer moves the ticket to the top of its priority and adds a gentle correction to reply assist; a scam aimed at the asker raises it to high priority.
-
-**Reply assist, not auto-reply.** Talking points and a "freshen up" pass on your own draft. Copy-only by design.
-
-**Linear, synced both ways.** Urgent and high tickets become Linear issues on their own, with the Discord conversation, priority and labels attached. Resolve in the dashboard or close in Linear, and the other side follows.
-
-**Talk to an Engineer.** `/engineer` collects a category, urgency and project context, opens a private thread with the member, posts the request with their recent tickets to a staff-only channel, and puts it on the dashboard as a 🛠 ticket (and in Linear when it's urgent or high).
-
-**Engineering docs, in the app.** `/docs` has 13 pages with sequence diagrams and over 300 code references that resolve at build time and open the exact line on GitHub. It includes Getting started, a searchable glossary, and a decisions page that says when each choice should change and what replaces it. If a referenced function moves or is renamed, the build warns and the tests fail.
-
-**Built for your phone.** The dashboard has a bottom Feed/Triage bar and a Discord-style channel drawer you open with ☰ or a swipe, and leaves room for the notch and home bar.
-
-**A simulated Railway community.** Seven persona bots play outage, normal-day and raid scenarios, with scripted fallbacks so a demo works offline.
-
-**Fixes and improvements**
-- The classifier prompt went through three versions guided by an eval (label F1 83% → up to 95%). Security reports always get a ticket, and people reporting a scam are never labeled scammers.
-- The bot backs off logins in-process after a crash loop used up Discord's daily session-start limit.
-- The persona simulator treats refusal-shaped text as a refusal, after the scammer persona posted Claude's refusal into #help.
-- The outage scenario's feature fan now reports the outage without also asking for a feature.
-- Railway config moved to Infrastructure as Code.
-- Added a Playwright e2e suite (31 specs, desktop and mobile) and an interactive QA checklist at `/dev/checklist`, kept in sync with the specs by a test.
-- Ticket meta rows wrap cleanly on narrow screens.
-- **Support Radar is now Sturt's Station.** The dashboard, docs, Discord bot messages and Linear issues use the new name; new Linear issues get the `sturts-station` label. The repo, the Railway services and their URLs keep `support-radar` for now.
-- A 🚨 SCAM ticket now shows the scam message itself under the banner, and the poster's name opens their profile.
-- Click anyone in Bad actors for a profile: risk over time, their flagged messages first (with how much each added and why), then everything they've said. Risk history comes from a new ledger table, backfilled from past analyses.
-- `/#triage` now works when the dashboard is already open, and switching panes on a phone updates the URL.
-- The Timeout button now shows what happened: "Timing out…" while the bot works, then a "⏱ Timed out · 10m left" countdown, or Discord's error with a retry. Before, nothing on the button changed.
-- The dashboard now reconnects the live stream itself. Before, a reconnect that got a 502 (for example while the API redeployed) made the browser stop retrying, and the dashboard stayed grey until reloaded. It also notices a connection that died silently, after 45 seconds without a ping.
-
-**Coming up:** see [FUTURE.md](FUTURE.md). Next on the list are helper badges and recurring-issue alerts.
+**Coming up:** see [FUTURE.md](FUTURE.md).
