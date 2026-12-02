@@ -22,10 +22,24 @@ The repo root is every service's build context because npm workspaces need the r
 
 ## 2. Deploying
 
+- **CI first.** Railway waits for the commit's GitHub checks before building, so a deploy starts about 4 minutes after the push. See [CI](#ci).
 - **Push to `main`.** Railway builds whichever services match their [[.railway/railway.ts#const watch = |watch patterns]]: the service's own folder plus `packages/shared/**`, `package.json` and `package-lock.json`. A CSS change rebuilds only `web`; a schema change rebuilds everything; a lockfile change rebuilds everything (and restarts the bot, spending one Discord session start).
 - **Migrations gate the release.** If `npm run migrate` fails, the new API version never starts and the old one keeps serving. Migrations are additive by convention so the old bot keeps working while the API rolls.
 - **Config changes.** Edit `railway.ts`, then `railway config plan` (preview the diff) and `railway config apply --yes`. On Windows the IaC SDK checks the CLI version by running `$_`, which the npm shim breaks ("requires Railway CLI 5.42.1 or newer" even on a newer CLI). Point it at the real binary first, in PowerShell: `$env:_ = (Get-ChildItem "$env:APPDATA\npm\node_modules\@railway\cli" -Recurse -Filter railway.exe)[0].FullName`.
 - **Pull requests get a PR environment.** Enabled in the Railway dashboard: Project Settings → Environments → PR Environments. Opening a PR creates an environment copied from production (its own Postgres, services and generated domains); merging or closing deletes it. The bot and simulator log "[idle] … stays offline" there, Linear logs "off in the … environment", and the API seeds the demo data. Sign in with the admin token. Railway comments the preview URLs on the PR.
+
+### CI
+
+Every pull request into `main`, and every push to it, runs [[.github/workflows/ci.yml|.github/workflows/ci.yml]] on GitHub Actions: `typecheck`, and `e2e`, which is the whole Playwright suite. The suite runs exactly as it does locally, except that a Postgres 17 service container replaces `npm run db`. It uses the same port (5433) and the same credentials, so the test code has no CI-only paths. A failed run uploads the HTML report and traces as the `playwright-report` artifact.
+
+| Gate | Where | What it stops |
+|---|---|---|
+| **Wait for CI** | Railway, on every service ([[.railway/railway.ts#checkSuites|checkSuites]]) | Deploying a `main` commit before its checks pass. If they fail, the deploy is skipped and production keeps the last good version |
+| PR checks | GitHub, on the pull request | Nothing by itself: `typecheck` and `e2e` show red or green, and you merge on green |
+
+GitHub can make those checks required, which greys out the merge button, but only on public repos or with GitHub Pro. This repo is private on the free plan, so the hard gate sits in front of production instead of in front of `main`. A red merge leaves `main` red until the next fix, but nothing broken deploys.
+
+Railway doesn't run test jobs. It builds and runs services, and its GitHub integration reads commit check results, which is how Wait for CI works. That's why the tests themselves run on GitHub Actions. A test job built as a Railway service could fail its own deploy, but GitHub would have no check to block a merge with.
 
 ## 3. Configuration
 

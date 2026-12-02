@@ -8,7 +8,10 @@
 import { defineRailway, github, postgres, preserve, project, service } from "railway/iac";
 
 const REPO = "jacksturt/support-radar";
-const source = () => github(REPO, { branch: "main" });
+// checkSuites = Railway's "Wait for CI": a push to main deploys only after the
+// commit's GitHub checks (.github/workflows/ci.yml: typecheck + e2e) pass, and
+// is skipped if they fail. See docs/operations.md#ci.
+const source = () => github(REPO, { branch: "main", checkSuites: true });
 
 /** Rebuild a service only when its own code, the shared package or the lockfile changes. */
 const watch = (...paths: string[]) => [...paths, "packages/shared/**", "package.json", "package-lock.json"];
@@ -102,7 +105,7 @@ export default defineRailway(() => {
       buildCommand: "npm run build -w @radar/web",
       // The in-app docs resolve code references across the whole repo at build
       // time, so any code change rebuilds web (static and cheap) to keep line numbers exact.
-      watchPatterns: ["apps/**", "packages/**", "e2e/**", ".railway/**", "playwright.config.ts", "package-lock.json"],
+      watchPatterns: ["apps/**", "packages/**", "e2e/**", ".railway/**", ".github/**", "playwright.config.ts", "package-lock.json"],
     },
     deploy: {
       startCommand: "npm run start -w @radar/web",

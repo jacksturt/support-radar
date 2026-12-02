@@ -6,7 +6,7 @@ The **QA checklist** at `/dev/checklist` (data: [`apps/web/src/checklist/checkli
 
 ## One-time setup
 
-Nothing beyond the normal repo setup (`npm install`, a `.env`). The suite drives your locally installed **Chrome** (`channel: "chrome"`), so there's no Playwright browser download. In CI, run `npx playwright install chrome` first.
+Nothing beyond the normal repo setup (`npm install`, a `.env`). The suite drives your locally installed **Chrome** (`channel: "chrome"`), so there's no Playwright browser download. CI uses the Google Chrome already installed on GitHub's Ubuntu runners: see [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) and [Operations → CI](/docs/operations#ci).
 
 ## Running the suite
 
@@ -84,6 +84,8 @@ Playwright launches `webServer` entries before running `globalSetup`, so prepari
 ## Gotcha: shell env beats `.env`, even when empty
 
 Every service loads the repo `.env` with `process.loadEnvFile`, which never overwrites a variable that's already set, and an empty string counts as set. That's how the test API turns Linear off (`LINEAR_API_KEY: ""` in `playwright.config.ts`) while your `.env` still holds a real key. Don't "fix" an empty override by deleting it: the real key would come back and the suite would create real Linear issues from seeded urgent tickets.
+
+The other direction matters too: anything a spec relies on must be set in `playwright.config.ts`, not just your `.env`, because CI has no `.env`. CI caught this once: Discord thread links need `GUILD_ID`, and the engineer spec passed locally only because the real id was in `.env`. The config now sets a fake one.
 
 ## Gotcha: the Unanswered tab is debounced
 
