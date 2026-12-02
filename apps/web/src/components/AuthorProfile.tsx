@@ -243,7 +243,7 @@ export function AuthorProfile({
 }
 
 const VERDICT_LABEL: Record<string, string> = { correct: "✅ correct", partial: "◐ partly right", incorrect: "⚠️ wrong", unsure: "❔ unsure", failed: "check failed" };
-const ACTION_LABEL: Record<string, string> = { timeout: "Timeout", ban: "Ban", open_thread: "Open thread", grant_role: "Helper role" };
+const ACTION_LABEL: Record<string, string> = { timeout: "Timeout", ban: "Ban", unban: "Unbanned", rejoin: "Rejoined after a ban", open_thread: "Open thread", grant_role: "Helper role" };
 
 function Stat({ label, value, tone }: { label: string; value: string; tone?: "bad" | "warn" | "good" }) {
   return (

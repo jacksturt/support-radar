@@ -15,6 +15,7 @@ import { db, emit, idleForever, listen, liveIntegrations, optionalEnv, railwayEn
 import { notInArray } from "drizzle-orm";
 import { startAnalyzer } from "./analyzer.js";
 import { ENGINEER_CHANNEL, engineerCommand, handleEngineerCommand, handleEngineerModal } from "./engineer.js";
+import { reconcileBans, recordRejoin, recordUnban } from "./bans.js";
 import { eTicketCommand, handleETicketCommand } from "./e-ticket.js";
 import { handleTicketCommand, handleTicketModal, ticketCommand } from "./requests.js";
 import { handleHelpButton, offerHelp } from "./self-serve.js";
@@ -35,6 +36,8 @@ const client = new Client({
     GatewayIntentBits.GuildMessages,
     GatewayIntentBits.MessageContent,
     GatewayIntentBits.GuildMembers,
+    // Unbans (GuildBanRemove), so "⛔ Banned" on the dashboard clears when someone is unbanned in Discord.
+    GatewayIntentBits.GuildModeration,
   ],
   // Lets us receive edits/deletes for messages sent before this process started.
   partials: [Partials.Message, Partials.Channel],
@@ -107,6 +110,7 @@ client.once(Events.ClientReady, async (c) => {
   await syncChannels(guild);
   await backfill(guild);
   await runPendingModActions(c);
+  await reconcileBans(guild).catch((err) => console.error("[bans] reconcile failed:", (err as Error).message));
   analyzer.wake();
 });
 
@@ -160,6 +164,22 @@ client.on(
       if (i.isRepliable()) await (i.deferred || i.replied ? i.editReply(content) : i.reply({ content, flags: MessageFlags.Ephemeral })).catch(() => {});
       throw err;
     }
+  }),
+);
+
+// A dashboard ban stops holding when Discord lifts it, or when the member rejoins (only possible once unbanned).
+client.on(
+  Events.GuildBanRemove,
+  safe("guildBanRemove", async (ban) => {
+    if (ban.guild.id !== GUILD_ID) return;
+    if (await recordUnban(ban.user.id, "Unbanned in Discord")) console.log(`[bans] ${ban.user.tag} unbanned in Discord`);
+  }),
+);
+client.on(
+  Events.GuildMemberAdd,
+  safe("guildMemberAdd", async (member) => {
+    if (member.guild.id !== GUILD_ID) return;
+    if (await recordRejoin(member.id)) console.log(`[bans] ${member.user.tag} rejoined after a ban`);
   }),
 );
 

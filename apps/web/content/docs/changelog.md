@@ -34,7 +34,7 @@ Click 🔕 in the header to get browser notifications for possible incidents, ur
 
 ### Ban, timeout lengths, and a message to the member
 
-Bad actors now has a **Ban** button next to Timeout. It asks "Confirm ban?" first, because a ban doesn't wear off. Every profile has a **Moderate** box: pick ⏱ Timeout, ⛔ Ban or ⭐ Helper, choose how long a timeout lasts (1 minute to 1 week), optionally write the member a message, and Send ([[apps/web/src/components/ModPanel.tsx#export function ModPanel|ModPanel]]). The bot DMs the message to them and saves it as the reason in Discord's audit log. When Discord refuses with its usual bare "Missing Permissions", the Audit tab now says why, for example `"Helper" is above the bot's highest role`.
+Bad actors now has a **Ban** button next to Timeout. It asks "Confirm ban?" first, because a ban doesn't wear off. Every profile has a **Moderate** box: pick ⏱ Timeout, ⛔ Ban or ⭐ Helper, choose how long a timeout lasts (1 minute to 1 week), optionally write the member a message, and Send ([[apps/web/src/components/ModPanel.tsx#export function ModPanel|ModPanel]]). The bot DMs the message to them and saves it as the reason in Discord's audit log. When Discord refuses with its usual bare "Missing Permissions", the Audit tab now says why, for example `"Helper" is above the bot's highest role`. Bans now follow Discord: unban someone there (or they rejoin) and "⛔ Banned" clears, with an Audit entry, and a banned member rejoining sends a notification.
 
 ### Docs before a human, /ticket, and organisations
 

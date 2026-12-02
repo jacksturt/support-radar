@@ -140,8 +140,16 @@ export function useAuthorActions(onError: (m: string) => void) {
 export type AuthorActions = ReturnType<typeof useAuthorActions>;
 
 /** The latest action of a kind against a member, as it streams back. */
-export const latestAction = (actions: ModActionDTO[], kind: AuthorActionKind, authorId: string) =>
-  actions.filter((a) => a.type === kind && a.targetAuthorId === authorId).sort((a, b) => b.id - a.id)[0];
+/**
+ * The member's newest action of this kind. For bans, a later `unban` or
+ * `rejoin` (recorded by the bot when Discord lifts the ban or they come back)
+ * means there's no ban in force, so none is returned.
+ */
+export function latestAction(actions: ModActionDTO[], kind: AuthorActionKind, authorId: string): ModActionDTO | undefined {
+  const types: readonly string[] = kind === "ban" ? ["ban", "unban", "rejoin"] : [kind];
+  const newest = actions.filter((a) => types.includes(a.type) && a.targetAuthorId === authorId).sort((a, b) => b.id - a.id)[0];
+  return newest?.type === kind ? newest : undefined;
+}
 
 export function BadActors({
   authors,
@@ -444,7 +452,7 @@ export function Unanswered({
   );
 }
 
-const AUDIT_VERB: Record<string, string> = { timeout: "Timeout", ban: "Ban", grant_role: "Helper role for" };
+const AUDIT_VERB: Record<string, string> = { timeout: "Timeout", ban: "Ban", unban: "Unbanned:", rejoin: "Rejoined after a ban:", grant_role: "Helper role for" };
 
 export function AuditLog({ actions, authors }: { actions: ModActionDTO[]; authors: Record<string, AuthorDTO> }) {
   useTick();

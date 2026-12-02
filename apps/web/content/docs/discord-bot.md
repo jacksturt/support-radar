@@ -10,7 +10,7 @@ order: 40
 
 ## 1. Connecting
 
-The client asks for four intents ([[apps/bot/src/index.ts#GatewayIntentBits.Guilds,|intents]]): Guilds, GuildMessages, **MessageContent** and **GuildMembers**. The last two are privileged: they must be switched on for the *main bot's* application in the developer portal. Without Message Content, messages arrive with empty text. Partials for messages and channels let the bot receive edits and deletes for messages sent before it started.
+The client asks for five intents ([[apps/bot/src/index.ts#GatewayIntentBits.Guilds,|intents]]): Guilds, GuildMessages, GuildModeration (unbans), **MessageContent** and **GuildMembers**. The last two are privileged: they must be switched on for the *main bot's* application in the developer portal. Without Message Content, messages arrive with empty text. Partials for messages and channels let the bot receive edits and deletes for messages sent before it started.
 
 ### The session-start budget
 
@@ -50,6 +50,14 @@ api --> ui: SSE: Audit row turns done or failed with the result; ticket shows "T
 
 | Ban | Bad actors → "Ban" then "Confirm ban?", or the profile's Moderate box ([[apps/api/src/index.ts#app.post("/api/authors/:id/ban"|route]]) | [[apps/bot/src/mod-actions.ts#async function ban(client: Client|ban()]]: DMs the message first (once banned they share no server with the bot), then bans by id with the message as the reason. Messages are kept as evidence | "banned <name>"; the timeout button is replaced by "⛔ Banned" | Needs **Ban Members**, and the same role order rule as timeouts. The bot checks both first and says which one failed. |
 | Grant Helper role | Helpers → "⭐ Grant Helper role", or the profile's Moderate box ([[apps/api/src/index.ts#app.post("/api/authors/:id/helper-role"|route]]) | [[apps/bot/src/mod-actions.ts#async function grantRole|grantRole()]]: finds the "Helper" role or creates it (teal, not mentionable), checks the bot may assign it ([[apps/bot/src/mod-actions.ts#async function canManage|canManage()]]), adds it, then DMs the message if there is one | "gave <name> the Helper role" | Needs **Manage Roles**, and the role must sit *below* the bot's highest role (one the bot creates does; one you made yourself may not). Discord only says "Missing Permissions", so the bot names the cause: missing Manage Roles, or `"Helper" is above the bot's highest role "…"`. |
+
+**Bans follow Discord** ([[apps/bot/src/bans.ts#export async function recordUnban|bans.ts]]). "⛔ Banned" comes from the member's newest ban-related row, so the bot records when a dashboard ban stops holding:
+
+- **Unbanned in Discord** (`GuildBanRemove`, via the GuildModeration intent): an `unban` row, "by Discord".
+- **Rejoined** (`GuildMemberAdd`) after ever being banned from the dashboard: a `rejoin` row, which also notifies moderators ("⛔ <name> rejoined after a ban", under Bad actors). Rejoining is only possible once unbanned, so it clears the chip too.
+- **On startup** ([[apps/bot/src/bans.ts#export async function reconcileBans|reconcileBans()]]) every member the dashboard shows as banned is checked against Discord's ban list, catching unbans made while the bot was offline.
+
+Both rows are written as `done`, so the bot never tries to run them; the dashboard reads a newer `unban` or `rejoin` as "no ban in force" ([[apps/web/src/components/Panels.tsx#export function latestAction|latestAction()]]). Bans made in Discord itself aren't tracked.
 
 Shared mechanics:
 
