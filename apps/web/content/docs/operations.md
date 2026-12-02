@@ -35,9 +35,11 @@ Every pull request into `main`, and every push to it, runs [[.github/workflows/c
 | Gate | Where | What it stops |
 |---|---|---|
 | **Wait for CI** | Railway, on every service ([[.railway/railway.ts#checkSuites|checkSuites]]) | Deploying a `main` commit before its checks pass. If they fail, the deploy is skipped and production keeps the last good version |
-| PR checks | GitHub, on the pull request | Nothing by itself: `typecheck` and `e2e` show red or green, and you merge on green |
+| **Required checks** | GitHub branch protection on `main` | Merging a PR until `typecheck` and `e2e` pass. Changes to `main` go through a PR; force pushes and deleting `main` are blocked |
 
-GitHub can make those checks required, which greys out the merge button, but only on public repos or with GitHub Pro. This repo is private on the free plan, so the hard gate sits in front of production instead of in front of `main`. A red merge leaves `main` red until the next fix, but nothing broken deploys.
+Repo admins can bypass branch protection and push to `main` directly, so an emergency fix doesn't wait on a PR. Railway's gate still applies to those pushes, so the fix deploys only once CI is green on that commit. No approving review is required: there's one contributor, and GitHub doesn't let you approve your own PR.
+
+Branch protection matches checks by job name. Renaming `typecheck` or `e2e` in the workflow leaves the protection waiting for a check that never arrives, and every PR is stuck. Update it in the same change: Settings → Branches → `main`, or `gh api repos/jacksturt/support-radar/branches/main/protection`.
 
 Railway doesn't run test jobs. It builds and runs services, and its GitHub integration reads commit check results, which is how Wait for CI works. That's why the tests themselves run on GitHub Actions. A test job built as a Railway service could fail its own deploy, but GitHub would have no check to block a merge with.
 

@@ -132,7 +132,7 @@ function Page({ slug, navigate }: { slug: string; navigate: (to: string) => void
                 {d.title}
               </Link>
               {d.slug === slug && (
-                <div className="mb-2 mt-1 flex flex-col gap-1 border-l border-ink-800 pl-3">
+                <div className="mb-2 mt-1 flex flex-col gap-1.5 border-l border-ink-800 pl-3">
                   {doc.headings.map((h) => (
                     <a key={h.id} href={`#${h.id}`} className={cx("text-xs text-ink-500 hover:text-ink-100", h.depth === 3 && "pl-3")}>
                       {h.text}
