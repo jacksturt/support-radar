@@ -51,6 +51,9 @@ export default defineConfig({
         DISCORD_CLIENT_ID: "",
         DISCORD_CLIENT_SECRET: "",
         CORS_ORIGINS: `http://localhost:${WEB_PORT}`,
+        // Discord links (thread, message) are built from GUILD_ID. A fixed fake id,
+        // so specs don't depend on whatever the local .env holds (CI has no .env).
+        GUILD_ID: "100000000000000001",
         // Belt and braces: nothing in these tests should call Claude.
         DAILY_LLM_BUDGET_USD: "0",
         // Never create real Linear issues from tests; only the webhook side is exercised.
