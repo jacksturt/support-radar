@@ -6,7 +6,7 @@
 // These need the dashboard open (a background tab is fine). Notifications with
 // the tab closed need Web Push: a service worker, a push subscription stored
 // server side, and a sender listening to the outbox. See docs/decisions.md.
-import type { AuthorDTO, IncidentDTO, TicketDTO } from "@radar/shared/dto";
+import type { AuthorDTO, IncidentDTO, ModActionDTO, TicketDTO } from "@radar/shared/dto";
 import { decayedRisk, FLAG_THRESHOLD, LABEL_INFO, type Label } from "@radar/shared/taxonomy";
 import { useEffect, useRef, useState } from "react";
 import type { State } from "./store";
@@ -18,7 +18,7 @@ export const NOTIFY_KINDS = {
   engineer: { label: "Engineer requests", hint: "Someone used /engineer" },
   escalated: { label: "Docs didn't help", hint: "Someone clicked \"I still need help\" on the docs the bot sent" },
   wrong: { label: "Possibly wrong answers", hint: "A community answer the checker graded incorrect" },
-  flagged: { label: "Bad actors", hint: "Someone new gets marked (scam, spam, insults…), or someone's risk goes back over the flag threshold" },
+  flagged: { label: "Bad actors", hint: "Someone new gets marked (scam, spam, insults…), someone's risk goes back over the flag threshold, or a banned member rejoins" },
 } as const;
 export type NotifyKind = keyof typeof NOTIFY_KINDS;
 export type NotifyPrefs = { enabled: boolean } & Record<NotifyKind, boolean>;
@@ -66,7 +66,9 @@ const labelName = (l: string) => LABEL_INFO[l as Label]?.name ?? l;
 const active = (t: TicketDTO) => t.status === "suggested" || t.status === "open";
 
 /** What changed between two states that someone on call would want to know about. Pure, for testing. */
-export function noticesBetween(prev: Pick<State, "tickets" | "incidents" | "authors">, next: Pick<State, "tickets" | "incidents" | "authors">): Notice[] {
+type Watched = Pick<State, "tickets" | "incidents" | "authors"> & { modActions?: Record<number, ModActionDTO> };
+
+export function noticesBetween(prev: Watched, next: Watched): Notice[] {
   const out: Notice[] = [];
   for (const i of Object.values(next.incidents) as IncidentDTO[]) {
     const was = prev.incidents[i.id];
@@ -102,6 +104,12 @@ export function noticesBetween(prev: Pick<State, "tickets" | "incidents" | "auth
     else if (a.flagged && before < FLAG_THRESHOLD)
       out.push({ kind: "flagged", title: `⚑ ${a.displayName} over the flag threshold`, body: `Risk ${before.toFixed(0)} → ${a.risk.toFixed(0)}`, tag: `author-${a.id}-flagged`, open: { authorId: a.id } });
   }
+  // A member banned from the dashboard came back (the bot records it on join).
+  for (const m of Object.values(next.modActions ?? {}) as ModActionDTO[]) {
+    if (m.type !== "rejoin" || prev.modActions?.[m.id] || !m.targetAuthorId) continue;
+    const name = next.authors[m.targetAuthorId]?.displayName ?? m.targetAuthorId;
+    out.push({ kind: "flagged", title: `⛔ ${name} rejoined after a ban`, body: m.result ?? "They were banned from the dashboard before", tag: `author-${m.targetAuthorId}-rejoin-${m.id}`, open: { authorId: m.targetAuthorId } });
+  }
   return out;
 }
 
@@ -111,14 +119,14 @@ export function noticesBetween(prev: Pick<State, "tickets" | "incidents" | "auth
  * never replays old news.
  */
 export function useNotifications(state: State, prefs: NotifyPrefs, onOpen: (n: Notice) => void) {
-  const prev = useRef<Pick<State, "tickets" | "incidents" | "authors"> | null>(null);
+  const prev = useRef<Watched | null>(null);
   const epoch = useRef(-1);
   const openRef = useRef(onOpen);
   openRef.current = onOpen;
 
   useEffect(() => {
     if (!state.ready) return;
-    const next = { tickets: state.tickets, incidents: state.incidents, authors: state.authors };
+    const next = { tickets: state.tickets, incidents: state.incidents, authors: state.authors, modActions: state.modActions };
     const baseline = epoch.current !== state.epoch || !prev.current;
     const before = prev.current;
     prev.current = next;
@@ -134,5 +142,5 @@ export function useNotifications(state: State, prefs: NotifyPrefs, onOpen: (n: N
         note.close();
       };
     }
-  }, [state.ready, state.epoch, state.tickets, state.incidents, state.authors, prefs]);
+  }, [state.ready, state.epoch, state.tickets, state.incidents, state.authors, state.modActions, prefs]);
 }

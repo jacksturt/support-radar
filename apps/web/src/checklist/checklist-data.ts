@@ -361,6 +361,14 @@ export const CHECKLIST: ChecklistSection[] = [
         ],
       },
       {
+        id: "SR-088",
+        label: "Bans follow Discord: an unban or rejoin clears ⛔ Banned, is audited, and a rejoin notifies",
+        phase: "dashboard",
+        e2e: "covered",
+        e2eNote: "e2e/bans.spec.ts (the bot's recordUnban and recordRejoin against the e2e database; the Discord events are SR-089)",
+        steps: ["Covered by the e2e test; check it against Discord with SR-089."],
+      },
+      {
         id: "SR-086",
         label: "Previews keep Discord and Linear off unless LIVE_INTEGRATIONS overrides",
         phase: "dashboard",
@@ -690,6 +698,17 @@ export const CHECKLIST: ChecklistSection[] = [
           'Press "🙋 I still need help": the buttons go, the footer says it was passed to the team, and the dashboard shows "🙋 needs a human" with priority medium.',
           'Submit an urgent /ticket: confirm the reply has no docs offer.',
           'Ask a plain question in #help (e.g. "how do I set up a custom domain?"): confirm the bot replies to it with the Domains page and that another account pressing a button gets "Only @you can answer this one". Small talk gets no reply.',
+        ],
+      },
+      {
+        id: "SR-089",
+        label: "Unbanning someone in Discord, or them rejoining, clears ⛔ Banned; a rejoin notifies",
+        phase: "live",
+        detail: "Re-deploy the bot first (it needs the GuildModeration intent; nothing to switch on in the portal).",
+        steps: [
+          "After the deploy, check the bot logs for \"[bans] checked N dashboard bans against Discord; M lifted\": anyone already unbanned in Discord (e.g. sparticus-a-spammer) loses \"⛔ Banned\" on the dashboard.",
+          'Ban a persona from the dashboard, then unban it in Discord (Server Settings → Bans). Confirm "⛔ Banned" clears within seconds and the Audit tab shows "Unbanned: <name>" by Discord.',
+          'Ban it again, unban it in Discord, and re-invite the persona bot. With notifications on, confirm "⛔ <name> rejoined after a ban", and "Rejoined after a ban: <name>" in Audit.',
         ],
       },
       {
