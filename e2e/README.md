@@ -6,7 +6,7 @@ The **QA checklist** at `/dev/checklist` (data: [`apps/web/src/checklist/checkli
 
 ## One-time setup
 
-Nothing beyond the normal repo setup (`npm install`, a `.env`). The suite drives your locally installed **Chrome** (`channel: "chrome"`), so there's no Playwright browser download. In CI, run `npx playwright install chrome` first.
+Nothing beyond the normal repo setup (`npm install`, a `.env`). The suite drives your locally installed **Chrome** (`channel: "chrome"`), so there's no Playwright browser download. CI uses the Google Chrome already installed on GitHub's Ubuntu runners: see [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) and [Operations → CI](/docs/operations#ci).
 
 ## Running the suite
 

@@ -47,7 +47,7 @@ Each entry has the same parts:
 | Moderator auth | Sign in with Discord; moderator = Discord permissions; signed 12 h session | A demotion must take effect immediately | Server-side sessions, or re-check roles on each request |
 | Environments | Production on `main`; a PR environment per pull request, with the bot and Linear off | Previews need real Discord traffic | A second Discord app and test server for previews |
 | Linear | Automatic for urgent/high; a moderator can create any ticket's issue, assigned to them via Connect Linear | More teams, or a different triage workflow | Route by category; ticket edits synced |
-| Environments | `main` is production | A second contributor or real users | Railway PR environments and a staging environment |
+| CI | GitHub Actions runs typecheck + the e2e suite on every PR; a ruleset requires both; Railway waits for them before deploying | The suite passes ~10 minutes, or flaky retries become routine | Shard the suite across runners; smoke-test each PR environment's live URL |
 
 ## Transport and events
 
@@ -336,3 +336,12 @@ Each entry has the same parts:
 - **Change when:** bot changes regularly break production after passing review (then previews need a test Discord server), or real users depend on uptime (then staging).
 - **Move to:** a second Discord application and test server whose tokens are set on PR environments with `LIVE_INTEGRATIONS=on`; a `staging` environment deployed from a `staging` branch, promoted to production.
 - **Effort:** small (Railway configuration plus the Discord app).
+
+### CI and merge gates
+
+- **Today:** [[.github/workflows/ci.yml|ci.yml]] runs `typecheck` and the full Playwright suite (`e2e`) on GitHub Actions for every pull request and every push to `main`. Postgres is a service container on the same port and credentials as `npm run db`. A GitHub ruleset on `main` requires both checks before a PR merges. Every Railway service has **Wait for CI** on ([[.railway/railway.ts#checkSuites|checkSuites]]), so a `main` commit deploys only after its checks pass.
+- **Why:** the suite takes a few minutes, and running it on a laptop before every merge slowed the work down and was easy to skip. Two gates because they protect different things: the ruleset keeps `main` green, and Wait for CI keeps production on a green commit even if something lands on `main` another way. The tests run on GitHub Actions, not Railway, because Railway runs services, not jobs. GitHub can only block a merge on a check, and Railway's part is consuming those checks.
+- **What it costs:** about 4 minutes before a merge and before each production deploy. Actions minutes come out of the free private-repo allowance (2,000 a month, about 250 runs at two jobs each). One automatic retry in CI (`retries: 1`) hides a test that's flaky only occasionally; the GitHub reporter still marks it flaky.
+- **Change when:** the suite passes ~10 minutes (then it slows every merge), retries become routine (then fix the flaky specs rather than adding retries), or bugs reach production that only show on a real deployment (then test the deployment too).
+- **Move to:** shard Playwright across 2–4 runners (`--shard`), drop specs to a single database per worker for parallelism, and a smoke job triggered by Railway's GitHub deployment status that runs a few specs against the PR environment's URL.
+- **Effort:** small for sharding; medium for parallel databases.
