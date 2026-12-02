@@ -38,12 +38,14 @@ Each entry has the same parts:
 | IOPS | Four numbers from tickets and answers | Staff replies happen in threads the bot doesn't ingest, or there are per-engineer identities | Ingest thread replies; per-engineer metrics with Discord login |
 | Notifications | Browser notifications while the dashboard is open | On-call people need alerts with the tab closed, or on their phone | Web Push (service worker + server sender), then PagerDuty/Slack routing |
 | Ticket scope | Every question becomes a ticket; the bot offers docs first | Most questions get solved by the links | Hide self-served tickets from the queue by default |
+| Discord commands | `/engineer` talks, `/ticket` files, `/e-ticket` turns a talk into a ticket | Engineers forget `/e-ticket` | Offer a draft automatically when a thread goes quiet |
 | Self-serve help | Keyword match on a hand-picked docs index + earlier correct answers | Questions often get no match or the wrong page | Search Railway's docs (or embeddings) with Claude picking the best links |
 | Organisations | A moderator tags members with an org | Railway accounts can be linked | Org from the linked Railway team |
 | Incident rule | 3 people in 10 minutes | Three reports in ten minutes is normal on a busy day | A per-category baseline (alert on a jump above normal) |
 | Moderation | Suggest only; a person acts | Raids outpace moderators | Automatic timeouts only for conclusive floods, reversible and audited |
 | Replies | Reply assist, copy-only | Never for AI-written text | Relay human-written replies from the dashboard |
-| Moderator auth | One shared admin token | More than one moderator, or any real use | Discord login with role checks |
+| Moderator auth | Sign in with Discord; moderator = Discord permissions; signed 12 h session | A demotion must take effect immediately | Server-side sessions, or re-check roles on each request |
+| Environments | Production on `main`; a PR environment per pull request, with the bot and Linear off | Previews need real Discord traffic | A second Discord app and test server for previews |
 | Linear | Automatic for urgent/high; one team | More teams, or a different triage workflow | Route by category; ticket edits synced |
 | Environments | `main` is production | A second contributor or real users | Railway PR environments and a staging environment |
 
@@ -246,6 +248,15 @@ Each entry has the same parts:
 - **Move to:** a grace period before a ticket counts, and auto-escalation when an offer goes unanswered.
 - **Effort:** small.
 
+### Discord commands: talk, file, or both
+
+- **Today:** `/engineer` opens a private thread with the member and the engineer role and creates no ticket. `/ticket` creates a ticket with a private reply and no thread. `/e-ticket`, run inside an `/engineer` thread, has Claude write (or rewrite) a ticket from the conversation and the member's messages from the day before ([[apps/bot/src/e-ticket.ts#export async function handleETicketCommand|handleETicketCommand()]]).
+- **Why:** until 2026-12-01 both commands made a form, a thread and a ticket, so members couldn't tell them apart. Splitting them gives each one job: a person now, or a request in the queue. A conversation becomes a ticket only when someone in it decides it needs tracking, and the ticket is written from what was actually said rather than the first form. Claude writes it because the engineer is mid-conversation and the thread is the source; the result is posted in the thread so the member sees it.
+- **What it costs:** a conversation nobody runs `/e-ticket` on never reaches the dashboard, so IOPS and Trends don't count it. Each `/e-ticket` is one Sonnet call (about a cent; budget-guarded, with a no-LLM fallback). `/ticket` requests have no Discord thread until staff open one.
+- **Change when:** `/engineer` threads regularly end with no ticket while the problem needed one (check `engineer_threads` where `ticket_id` is null), or members ask where their `/ticket` went.
+- **Move to:** the bot offering an `/e-ticket` draft when a thread goes quiet for an hour; a `/ticket` status command.
+- **Effort:** small.
+
 ### Self-serve help before a human
 
 - **Today:** on a new ticket the bot replies with up to three Railway docs pages and two earlier correct answers ([[apps/bot/src/self-serve.ts#export async function findHelp|findHelp()]]). Docs come from a hand-picked index of 23 pages, each link checked against docs.railway.com, matched by whole-word keywords plus a bonus for the ticket's category ([[packages/shared/src/railway-docs.ts#export function matchDocs|matchDocs()]]). Earlier answers are past tickets in the same category sharing two title words, whose community answer was graded correct. Skipped for urgent tickets, `/engineer` requests and questions over 30 minutes old.
@@ -300,12 +311,12 @@ Each entry has the same parts:
 
 ### Moderator auth
 
-- **Today:** one shared admin token unlocks moderator actions.
-- **Why:** enough to keep a public demo safe from passers-by.
-- **What it costs:** the audit log can't say *which* moderator acted, and a leaked token can't be revoked for one person.
-- **Change when:** a second moderator, or any real use.
-- **Move to:** Discord login, checked against the server's staff roles; the audit log records the person.
-- **Effort:** medium.
+- **Today:** "Sign in with Discord" (OAuth2, scopes `identify guilds`). You're a moderator if you own the server or your roles give Administrator, Manage Server or Timeout Members ([[apps/api/src/auth.ts#export function canModerate|canModerate()]]). The API issues a session signed with `SESSION_SECRET`, valid 12 hours, and every action records who asked. The old shared `ADMIN_TOKEN` remains as a break-glass for scripts, tests and previews.
+- **Why:** a shared token can't say who acted and can't be taken from one person. Discord already knows who the moderators are, so the dashboard reuses that: no user table, no passwords, no list to keep in sync. Permissions rather than a named role, so it works on any server without configuration. A signed token rather than a session table keeps it stateless across API replicas. The token comes back in the URL fragment because the API and dashboard are on different domains and cross-site cookies are increasingly blocked.
+- **What it costs:** permissions are checked at sign-in, so a demoted moderator keeps access for up to 12 hours; signing one person out early means rotating `SESSION_SECRET` (everyone). The session lives in `localStorage`, readable by any script on the dashboard's origin (the same exposure the admin token had). Discord sign-in needs the redirect URL registered, so PR environments fall back to the admin token.
+- **Change when:** a demotion has to take effect immediately, or moderators need different levels (some can time out, only some can ban).
+- **Move to:** a `sessions` table (revocable per person) or re-checking the member's roles through the bot on each action; per-action permission checks using the same Discord bits.
+- **Effort:** small for revocation; medium for per-action permissions.
 
 ### Linear
 
@@ -319,8 +330,9 @@ Each entry has the same parts:
 
 ### Environments
 
-- **Today:** pushing to `main` deploys to production.
-- **Why:** one developer, and the e2e suite runs before every push.
-- **Change when:** a second contributor joins, or real users depend on it.
-- **Move to:** Railway PR environments (a full copy of the stack per pull request), and a staging environment that `main` deploys to first.
-- **Effort:** small; it's Railway configuration ([[.railway/railway.ts#export default defineRailway|railway.ts]]).
+- **Today:** pushing to `main` deploys production. Each pull request gets a Railway **PR environment**: a temporary copy of the project (its own Postgres, API and dashboard on generated domains), created when the PR opens and deleted when it merges or closes. The API's pre-deploy step migrates the empty database and loads the demo data ([[scripts/seed-preview.ts#const env = railwayEnvironment()|seed-preview.ts]]). The bot and simulator stay offline there and Linear sync is off ([[packages/shared/src/env.ts#export function liveIntegrations|liveIntegrations()]]).
+- **Why:** a PR can be clicked through on a real Railway deployment before it reaches production, and reviewers don't need a local setup. The integrations are off because a PR environment copies production's variables: a second bot on the same `DISCORD_TOKEN` would take over production's gateway session (Discord allows one), the simulator would post into the real server, and Linear would get duplicate issues. Guarding in code works whatever Railway copies, and `LIVE_INTEGRATIONS=on` re-enables it for an environment with its own Discord app.
+- **What it costs:** previews show seeded data, not live Discord traffic, so bot changes still need testing against the real server after merge. Discord sign-in doesn't work there (the redirect URL isn't registered), so previews use the admin token. Each open PR runs a full copy of the stack, billed by usage while it exists. No staging step: `main` still deploys straight to production.
+- **Change when:** bot changes regularly break production after passing review (then previews need a test Discord server), or real users depend on uptime (then staging).
+- **Move to:** a second Discord application and test server whose tokens are set on PR environments with `LIVE_INTEGRATIONS=on`; a `staging` environment deployed from a `staging` branch, promoted to production.
+- **Effort:** small (Railway configuration plus the Discord app).

@@ -12,7 +12,7 @@
 //
 // Disabled unless LINEAR_API_KEY and LINEAR_TEAM_KEY are set.
 import { createHmac, timingSafeEqual } from "node:crypto";
-import { db, emit, listen, optionalEnv, schema } from "@radar/shared";
+import { db, emit, listen, liveIntegrations, optionalEnv, railwayEnvironment, schema } from "@radar/shared";
 import { and, eq, gt, inArray, isNull, lt, or, sql } from "drizzle-orm";
 
 const { tickets, messages, authors } = schema;
@@ -243,6 +243,10 @@ async function sweep(): Promise<void> {
 export function startLinearSync(): void {
   if (!linearEnabled) {
     console.log("[linear] disabled (LINEAR_API_KEY / LINEAR_TEAM_KEY not set)");
+    return;
+  }
+  if (!liveIntegrations()) {
+    console.log(`[linear] off in the ${railwayEnvironment()} environment (previews don't file issues; LIVE_INTEGRATIONS=on overrides)`);
     return;
   }
   // One at a time per replica keeps Linear's rate limit and ordering simple.

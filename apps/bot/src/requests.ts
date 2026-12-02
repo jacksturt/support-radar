@@ -1,4 +1,4 @@
-// Shared pieces of the request modals (/ticket and /engineer). Both commands
+// Shared pieces of the request modals, and /ticket. Commands
 // take no options: typing the command and pressing Enter opens a form, and the
 // category and urgency are dropdowns inside it, so nothing is typed in chat.
 import {
@@ -10,13 +10,13 @@ import {
   StringSelectMenuBuilder,
   TextInputBuilder,
   TextInputStyle,
-  ThreadAutoArchiveDuration,
   type ChatInputCommandInteraction,
   type ModalSubmitInteraction,
 } from "discord.js";
 import { db } from "@radar/shared";
 import { upsertAuthor } from "./ingest.js";
-import { attachTicketThread, createRequestTicket } from "./tickets.js";
+import { findHelp, helpButtons, helpEmbed, recordOffer, wantsHelp } from "./self-serve.js";
+import { createRequestTicket } from "./tickets.js";
 
 export const CATEGORIES = ["deploy", "build", "networking", "database", "billing", "account", "other"] as const;
 export const URGENCY = [
@@ -65,11 +65,13 @@ export function pickedCategoryAndUrgency(i: ModalSubmitInteraction): { category:
 }
 
 // ---------------------------------------------------------------------------
-// /ticket: ask for help in a public thread. Unlike /engineer it isn't private
-// or staff-only: the community can answer too, and the bot offers matching
-// docs and earlier answers in the thread straight away.
+// /ticket: put a request straight onto the Sturt's Station dashboard. No
+// thread, no public post: the member gets a private confirmation with any
+// matching docs and earlier answers (and the self-serve buttons), and the
+// ticket waits in the triage queue. Staff open a thread from the dashboard if
+// it needs a conversation. Talking to a person now is /engineer instead.
 
-export const ticketCommand = new SlashCommandBuilder().setName("ticket").setDescription("Open a support ticket: a thread where the team and community can help");
+export const ticketCommand = new SlashCommandBuilder().setName("ticket").setDescription("Open a support ticket for the Railway team (opens a private form)");
 
 export async function handleTicketCommand(i: ChatInputCommandInteraction): Promise<void> {
   await i.showModal(
@@ -85,31 +87,32 @@ export async function handleTicketCommand(i: ChatInputCommandInteraction): Promi
   );
 }
 
-/** Returns the new ticket's id so the caller can offer self-serve help in its thread. */
-export async function handleTicketModal(i: ModalSubmitInteraction): Promise<number | null> {
+export async function handleTicketModal(i: ModalSubmitInteraction): Promise<void> {
   const { category, urgency } = pickedCategoryAndUrgency(i);
   const summary = i.fields.getTextInputValue("summary").trim();
   const details = i.fields.getTextInputValue("details").trim();
   await i.deferReply({ flags: MessageFlags.Ephemeral });
 
-  if (i.channel?.type !== ChannelType.GuildText) {
+  // A thread's channel is its parent; staff open the ticket's thread there later.
+  const channel = i.channel?.isThread() ? i.channel.parent : i.channel;
+  if (!channel || channel.type !== ChannelType.GuildText) {
     await i.editReply("Tickets can only be opened from a text channel. Try #help.");
-    return null;
+    return;
   }
   await upsertAuthor(i.user, i.member && "displayName" in i.member ? i.member : null);
   const ticketId = await db.transaction((tx) =>
-    createRequestTicket(tx, { authorId: i.user.id, channelId: i.channelId!, title: summary, category, priority: urgency.value, summary: details }),
+    createRequestTicket(tx, { authorId: i.user.id, channelId: channel.id, title: summary, category, priority: urgency.value, summary: details }),
   );
-  const thread = await i.channel.threads.create({
-    name: `🎫 #${ticketId} ${summary}`.slice(0, 100),
-    type: ChannelType.PublicThread,
-    autoArchiveDuration: ThreadAutoArchiveDuration.ThreeDays,
-    reason: `Ticket #${ticketId} from ${i.user.tag}`,
-  });
-  await thread.members.add(i.user.id);
-  await thread.send(`🎫 **Ticket #${ticketId}** from <@${i.user.id}> · ${urgency.emoji} ${urgency.value} · ${category}\n**${summary}**\n> ${details.replace(/\n/g, "\n> ")}`);
-  await db.transaction((tx) => attachTicketThread(tx, ticketId, thread.id));
-  await i.editReply(`Ticket #${ticketId} is open. Continue in <#${thread.id}>.`);
-  console.log(`[ticket] ${i.user.tag}: ${urgency.value} ${category} "${summary}" → #${ticketId}`);
-  return ticketId;
+  const confirmation = `🎫 **Ticket #${ticketId}** is with the Railway team (${urgency.emoji} ${urgency.value} · ${category}). Someone will open a thread with you here when they pick it up.`;
+
+  // Self-serve help in the same private reply, so nothing is posted publicly.
+  const ticket = await db.query.tickets.findFirst({ where: (t, { eq }) => eq(t.id, ticketId) });
+  const help = ticket && wantsHelp(ticket) ? await findHelp(ticket) : null;
+  if (help && (help.docs.length || help.answers.length)) {
+    await i.editReply({ content: confirmation, embeds: [helpEmbed(i.user.id, help)], components: [helpButtons(ticketId)] });
+    await recordOffer(ticketId, help, null);
+  } else {
+    await i.editReply(confirmation);
+  }
+  console.log(`[ticket] ${i.user.tag}: ${urgency.value} ${category} "${summary}" → #${ticketId}${help ? `, offered ${help.docs.length} docs` : ""}`);
 }

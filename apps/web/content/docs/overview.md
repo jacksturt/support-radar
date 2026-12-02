@@ -14,7 +14,7 @@ Sturt's Station is four services sharing one Postgres database: a **Discord bot*
 
 | Service | Code | Stack | Replicas | Owns |
 |---|---|---|---|---|
-| `bot` | `apps/bot` | discord.js 14 on tsx | exactly 1 | The gateway session, message ingest, the analysis worker, moderator actions, `/engineer` |
+| `bot` | `apps/bot` | discord.js 14 on tsx | exactly 1 | The gateway session, message ingest, the analysis worker, moderator actions, `/engineer`, `/ticket`, `/e-ticket` |
 | `api` | `apps/api` | Hono on tsx | N | REST snapshot, SSE stream, admin actions, reply assist, Linear sync and webhook |
 | `web` | `apps/web` | React 19, Vite, Tailwind 4 | N | The dashboard and these docs (static files) |
 | `simulator` | `apps/simulator` | discord.js 14 | 1 | Seven persona bot logins and the scenario player |

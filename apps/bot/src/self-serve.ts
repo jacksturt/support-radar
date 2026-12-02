@@ -1,5 +1,5 @@
 // Self-serve help: when a new ticket appears (a question in a channel, or
-// /ticket), the bot replies with the Railway docs pages and earlier correct
+// /ticket, where the offer is in the private reply), the bot replies with the Railway docs pages and earlier correct
 // community answers that match it, and two buttons for the asker:
 //   ✅ That solved it      → the ticket is resolved, nobody needs to step in
 //   🙋 I still need help   → the ticket is escalated: priority goes up a level
@@ -77,15 +77,22 @@ export function helpEmbed(authorId: string, help: Omit<HelpOffered, "messageUrl"
     .setDescription(`Hi <@${authorId}>! While the team takes a look, these might answer it:\n\n${lines.join("\n")}\n\nDid one of them solve it?`);
 }
 
-/**
- * Offer help on a new ticket, once. Skips urgent tickets (production is down:
- * a docs link would be tone-deaf), /engineer requests (they asked for a person)
- * and tickets with nothing that matches.
- */
+/** Whether a ticket should get the offer: not urgent (production is down: a docs link would be tone-deaf), not an /engineer conversation (they asked for a person), not already offered. */
+export const wantsHelp = (ticket: Pick<TicketRow, "selfServe" | "priority" | "engineerRequestedAt">) =>
+  optionalEnv("SELF_SERVE") !== "off" && !ticket.selfServe && ticket.priority !== "urgent" && !ticket.engineerRequestedAt;
+
+/** Mark the offer as made. messageUrl is null when it was in a private (ephemeral) reply, which has no link. */
+export async function recordOffer(ticketId: number, help: Omit<HelpOffered, "messageUrl">, messageUrl: string | null): Promise<void> {
+  await db.transaction(async (tx) => {
+    await tx.update(tickets).set({ selfServe: "offered", helpOffered: { ...help, messageUrl } }).where(eq(tickets.id, ticketId));
+    await emit("ticket.changed", ticketId, tx);
+  });
+}
+
+/** Offer help on a new ticket from a message, once, as a reply to the question. Skips tickets with nothing that matches. */
 export async function offerHelp(client: Client, ticketId: number): Promise<void> {
-  if (optionalEnv("SELF_SERVE") === "off") return;
   const ticket = await db.query.tickets.findFirst({ where: (t, { eq }) => eq(t.id, ticketId) });
-  if (!ticket || ticket.selfServe || ticket.priority === "urgent" || ticket.engineerRequestedAt) return;
+  if (!ticket || !wantsHelp(ticket)) return;
   const help = await findHelp(ticket);
   if (!help.docs.length && !help.answers.length) return;
 
@@ -104,10 +111,7 @@ export async function offerHelp(client: Client, ticketId: number): Promise<void>
     sent = await (await channel.messages.fetch(first.discordId)).reply(payload);
   }
 
-  await db.transaction(async (tx) => {
-    await tx.update(tickets).set({ selfServe: "offered", helpOffered: { ...help, messageUrl: sent.url } }).where(eq(tickets.id, ticket.id));
-    await emit("ticket.changed", ticket.id, tx);
-  });
+  await recordOffer(ticket.id, help, sent.url);
   console.log(`[self-serve] ticket #${ticket.id}: offered ${help.docs.length} docs, ${help.answers.length} answers`);
 }
 
@@ -142,7 +146,7 @@ export async function handleHelpButton(i: ButtonInteraction): Promise<void> {
   if (!updated) return void (await i.reply({ content: "Already answered, thanks!", flags: MessageFlags.Ephemeral }));
 
   const embed = EmbedBuilder.from(i.message.embeds[0]!).setFooter({
-    text: answer === "solved" ? "✅ Solved. Glad that helped!" : "🙋 Passed to the team. Someone will reply here.",
+    text: answer === "solved" ? "✅ Solved. Glad that helped!" : `🙋 Passed to the team.${ticket.discordThreadId || ticket.messageIds.length ? " Someone will reply here." : " Someone will open a thread with you."}`,
   });
   await i.update({ embeds: [embed], components: [] });
   console.log(`[self-serve] ticket #${ticketId}: ${answer === "solved" ? "solved by docs" : "escalated"}`);

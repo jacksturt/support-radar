@@ -17,6 +17,26 @@ export function setToken(token: string) {
   }
 }
 
+/** Where "Sign in with Discord" starts; the API sends the browser back here with #session=… */
+export const discordSignInUrl = () => `${API_URL}/api/auth/discord?return=${encodeURIComponent(window.location.origin)}`;
+
+/**
+ * After Discord sign-in the API redirects to `/#session=<token>` (or
+ * `#signin_error=<reason>`). Store the session and clear the fragment so it
+ * isn't bookmarked or shared. Returns the error, if any.
+ */
+export function takeSignInFromUrl(): string | null {
+  const params = new URLSearchParams(window.location.hash.slice(1));
+  const session = params.get("session");
+  const error = params.get("signin_error");
+  if (!session && !error) return null;
+  if (session) setToken(session);
+  history.replaceState(null, "", window.location.pathname + window.location.search);
+  return error;
+}
+
+export type Moderator = { id: string; name: string; avatar: string | null; via: "discord" | "token" };
+
 export class ApiError extends Error {
   constructor(public status: number, message: string) {
     super(message);
@@ -39,7 +59,7 @@ export async function api<T>(path: string, init: { method?: string; body?: unkno
     } catch {
       // non-JSON error body
     }
-    if (res.status === 401) message = "Admin token missing or wrong. Set it in the Admin panel.";
+    if (res.status === 401) message = "Not signed in as a moderator (or the sign-in expired). Sign in from the Admin panel.";
     throw new ApiError(res.status, message);
   }
   return res.json() as Promise<T>;

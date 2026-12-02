@@ -28,7 +28,7 @@ test("SR-071 an edited message keeps its earlier versions; moderators see them w
   await dialog.getByRole("button", { name: "Close" }).click();
 
   await unlockAdmin(page);
-  await expect(page.getByText("✓ Moderator actions unlocked.")).toBeVisible();
+  await expect(page.getByText("Signed in as Admin token")).toBeVisible();
   await page.getByRole("button", { name: "Close", exact: true }).click();
   await edited.click();
   await expect(dialog.locator('[data-version="1"]')).toContainText("dlscord-gift.com/railway");
@@ -42,7 +42,7 @@ test("SR-071 editing or deleting a flagged message saves the old text and adds r
   const { ingestEdit, ingestDelete } = await import("../apps/bot/src/ingest.js");
   await openDashboard(page);
   await unlockAdmin(page);
-  await expect(page.getByText("✓ Moderator actions unlocked.")).toBeVisible();
+  await expect(page.getByText("Signed in as Admin token")).toBeVisible();
   await page.getByRole("button", { name: "Close", exact: true }).click();
   const [troll] = await sql<{ discord_id: string; id: string }>("select discord_id, id from messages where author_id = 'demo-trinny'");
   const riskEvents = async () => (await sql("select labels from risk_events where message_id = $1", [troll!.id])).map((r) => r.labels.join());

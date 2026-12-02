@@ -22,7 +22,8 @@ export default defineRailway(() => {
     deploy: {
       startCommand: "npm run start -w @radar/api",
       // Migrations gate the deploy: if they fail, the old version keeps serving.
-      preDeployCommand: ["npm run migrate"],
+      // In a PR environment (empty database) the demo data is loaded next; a no-op in production.
+      preDeployCommand: ["npm run migrate && npm run seed:preview"],
       healthcheckPath: "/healthz",
       healthcheckTimeout: 60,
       restartPolicyType: "ON_FAILURE",
@@ -32,7 +33,14 @@ export default defineRailway(() => {
       PORT: "8080",
       DATABASE_URL: db.env.DATABASE_URL,
       ANTHROPIC_API_KEY: preserve(),
+      // Break-glass and scripts; moderators normally use Sign in with Discord (apps/api/src/auth.ts).
       ADMIN_TOKEN: preserve(),
+      // Sign in with Discord: the bot's application (OAuth2 page) and the key that signs sessions.
+      DISCORD_CLIENT_ID: preserve(),
+      DISCORD_CLIENT_SECRET: preserve(),
+      SESSION_SECRET: preserve(),
+      // The OAuth callback, registered as a redirect in the Discord developer portal.
+      PUBLIC_API_URL: "https://${{api.RAILWAY_PUBLIC_DOMAIN}}",
       DAILY_LLM_BUDGET_USD: "1.00",
       CORS_ORIGINS: "https://${{web.RAILWAY_PUBLIC_DOMAIN}}",
       // Linear sync (apps/api/src/linear.ts) and Discord links in issue bodies.
@@ -44,6 +52,8 @@ export default defineRailway(() => {
   });
 
   // Exactly one replica: Discord allows one gateway session per bot token.
+  // In PR environments the bot idles instead of logging in (liveIntegrations in
+  // packages/shared/src/env.ts), since they copy production's DISCORD_TOKEN.
   const bot = service("bot", {
     source: source(),
     build: { builder: "RAILPACK", watchPatterns: watch("apps/bot/**") },

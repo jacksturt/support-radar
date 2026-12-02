@@ -28,20 +28,23 @@ async function openThread(client: Client, ticketId: number): Promise<string> {
   if (!ticket) throw new Error(`ticket ${ticketId} not found`);
   if (ticket.discordThreadId) return `thread already exists (${ticket.discordThreadId})`;
 
-  const first = await db.query.messages.findFirst({ where: (m, { eq }) => eq(m.id, ticket.messageIds[0]!) });
-  if (!first) throw new Error("source message not found");
-
   const channel = await client.channels.fetch(ticket.channelId);
   if (!channel || channel.type !== ChannelType.GuildText) throw new Error("source channel is not a text channel");
-  const source = await channel.messages.fetch(first.discordId);
+  const name = `🎫 #${ticket.id} ${ticket.title}`.slice(0, 100);
 
-  const thread =
-    source.thread ??
-    (await source.startThread({
-      name: `🎫 #${ticket.id} ${ticket.title}`.slice(0, 100),
-      autoArchiveDuration: 1440,
-      reason: `Support ticket #${ticket.id}`,
-    }));
+  // A ticket from a message gets a public thread on that message. A /ticket
+  // request has no message (the member filled in a private form), so it gets
+  // a private thread with them, like /engineer.
+  let thread;
+  if (ticket.messageIds[0]) {
+    const first = await db.query.messages.findFirst({ where: (m, { eq }) => eq(m.id, ticket.messageIds[0]!) });
+    if (!first) throw new Error("source message not found");
+    const source = await channel.messages.fetch(first.discordId);
+    thread = source.thread ?? (await source.startThread({ name, autoArchiveDuration: 1440, reason: `Support ticket #${ticket.id}` }));
+  } else {
+    thread = await channel.threads.create({ name, type: ChannelType.PrivateThread, invitable: false, autoArchiveDuration: 1440, reason: `Support ticket #${ticket.id}` });
+    await thread.members.add(ticket.authorId);
+  }
   await thread.send(
     `Hey <@${ticket.authorId}>, a member of the support team has picked this up as ticket **#${ticket.id}**.\n` +
       `> ${ticket.summary}\n` +

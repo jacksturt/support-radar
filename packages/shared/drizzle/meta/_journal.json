@@ -71,6 +71,13 @@
       "when": 1796168922772,
       "tag": "0009_self_serve_and_orgs",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1796185209905,
+      "tag": "0010_engineer_threads_and_moderators",
+      "breakpoints": true
     }
   ]
 }

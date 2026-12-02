@@ -24,7 +24,7 @@ These came first; the features follow from them.
 
 | Service | Code | Stack | Replicas | Role |
 |---|---|---|---|---|
-| `bot` | `apps/bot` | discord.js 14, tsx | **exactly 1** | The only Discord gateway session. Stores messages, runs the analysis worker, carries out moderator actions, handles `/engineer`. |
+| `bot` | `apps/bot` | discord.js 14, tsx | **exactly 1** | The only Discord gateway session. Stores messages, runs the analysis worker, carries out moderator actions, handles `/engineer`, `/ticket` and `/e-ticket`. |
 | `api` | `apps/api` | Hono, tsx | N (stateless) | REST snapshot, SSE stream, admin actions, reply assist. Runs migrations before each deploy. |
 | `web` | `apps/web` | React 19, Vite, Tailwind 4 | N | Static dashboard (desktop and mobile). |
 | `simulator` | `apps/simulator` | discord.js 14 | 1 | Logs in 7 persona bots and plays scenarios. |
@@ -121,16 +121,16 @@ People who asked for help and have had no reply, mention or answer, oldest first
 | Audit | Requests are logged in `reply_assists`; the final message isn't. |
 | Code | `apps/api/src/assist.ts`, `apps/web/src/components/ReplyAssist.tsx` |
 
-### Talk to an Engineer (`/engineer`, MVP)
+### Discord commands: `/engineer`, `/ticket`, `/e-ticket`
 
 | Aspect | Detail |
 |---|---|
-| Inspiration | Railway's [Talk to an Engineer](https://railway.com/changelog/2023-02-10-talk-to-an-engineer) and its [June 2023 upgrade](https://railway.com/changelog/2023-06-09-talk-to-an-engineer-upgrades), which added categories, urgency and project context. |
-| User flow | Type `/engineer` and press Enter → a form with **category** and **urgency** dropdowns (Low → "Urgent: production is down"), a summary, details and an optional project ID/URL → an ephemeral confirmation. `/ticket` is the public version: same form minus project, opens a public thread. |
-| What happens | **One private thread** with the member in the channel they asked from, so project details stay out of public. The bot posts the request (category, urgency, project, ticket number) and mentions `ENGINEER_ROLE_ID`, which adds engineers to the thread. Internal context (their other tickets, risk) is on the dashboard, not in front of the member. |
-| On the dashboard | Each request becomes a ticket marked **🛠 ENGINEER** (priority = urgency), or merges into the member's open ticket in the same category. It leads its priority level; the drawer shows the details, project and a link to the thread. Urgent and high requests also become Linear issues. |
-| Engineers | `ENGINEER_ROLE_ID`: mentioned in each thread, which adds its members (they need to see the channel). Until 2026-12-02 a second thread went to a staff-only #talk-to-engineer channel; one thread is simpler for everyone. |
-| Code | `apps/bot/src/engineer.ts` |
+| Inspiration | Railway's [Talk to an Engineer](https://railway.com/changelog/2023-02-10-talk-to-an-engineer) and its [June 2023 upgrade](https://railway.com/changelog/2023-06-09-talk-to-an-engineer-upgrades). |
+| `/engineer` | A **conversation**. Form: topic, optional details, optional project. Opens **one private thread** with the member in the channel they asked from and mentions `ENGINEER_ROLE_ID`, which adds engineers. No ticket; the thread is recorded in `engineer_threads`. |
+| `/ticket` | A **ticket**. Form: category ▾, urgency ▾ (worded by impact), summary, details. Creates a `suggested` ticket with no thread and posts nothing publicly; the member's private reply confirms it and offers matching docs with ✅/🙋 buttons. Staff "Open ticket thread" makes a private thread with the member. |
+| `/e-ticket` | **Conversation → ticket.** Run inside an `/engineer` thread. Claude Sonnet reads the thread plus the member's messages from the 24 h before it and writes title, category, priority, summary and a write-up (zod schema, budget guard). Creates an open 🛠 ticket linked to the thread, or updates the one it made. Without Claude it uses the topic. |
+| On the dashboard | 🛠 tickets lead their priority level; the drawer shows "From an /engineer conversation", the write-up, project and a link to the thread. Urgent/high go to Linear. |
+| Code | `apps/bot/src/engineer.ts`, `apps/bot/src/requests.ts`, `apps/bot/src/e-ticket.ts` |
 
 ### Linear sync
 
@@ -223,7 +223,7 @@ The in-app page [Decisions and when to change them](https://web-production-53dfc
 | D10 | Moderation | Suggest + human action + audit | Auto-timeout / auto-ban | A fooled classifier can only mislabel, never punish | Raids outpace moderators. Then automatic, reversible timeouts for conclusive floods only |
 | D11 | Deploy config | Railway IaC (`railway.ts`) | `railway.json` | Config-as-code JSON is deprecated | – |
 | D12 | Mobile | One pane + bottom bar + left drawer | A stacked responsive column | On a phone the triage panel was squeezed; Discord users already know the drawer | – |
-| D13 | Talk to an Engineer | One private thread, engineer role mentioned | DMs, a public thread, a separate staff thread | Account details stay private; one conversation in one place | Staff need to discuss privately (then a staff channel, linked from the ticket) |
+| D13 | Talk to an Engineer | `/engineer` = private thread only; `/ticket` = ticket only; `/e-ticket` joins them | One command doing both; a staff thread; DMs | Each command does one job; a conversation only becomes a ticket when someone decides it needs tracking | Engineers forget `/e-ticket` and conversations go untracked (then auto-draft when a thread goes quiet) |
 | D14 | E2E tests | Real browser + API + Postgres; tests write rows and events directly | Mocked API, a Discord sandbox | Exercises the real NOTIFY → SSE path with no Discord or Claude cost | – |
 | D15 | Linear integration | Automatic issues for urgent and high tickets, status synced both ways | A button; every ticket | Every question is a ticket, so creating issues for all of them would flood Linear | Volume or the team's workflow changes |
 | D17 | Queue order | Priority first, with a scam aimed at the asker counting as at least high (P1); within a priority 🚨 scam → 🛠 engineer → wrong answer → recency | Wrong answers or scams above every priority | A low how-to with a bad reply shouldn't bury a production outage or a billing problem. A scam targeting one person is urgent for them, so it's raised to high, but an urgent outage (P0) affects everyone and still comes first | Real queue data shows wrong answers waiting too long at low priority |

@@ -243,7 +243,6 @@ async function selectTickets(where: SQL | undefined, limit = 200): Promise<Ticke
           details: t.engineerDetails,
           project: t.engineerProject,
           threadUrl: discordUrl(t.discordThreadId),
-          staffThreadUrl: discordUrl(t.engineerStaffThreadId),
         }
       : null,
     selfServe: t.selfServe ? { state: t.selfServe as "offered" | "solved" | "escalated", help: t.helpOffered ?? null } : null,
@@ -315,6 +314,7 @@ export function toModAction(m: typeof modActions.$inferSelect): ModActionDTO {
       m.type === "timeout" && m.status === "done" && m.completedAt
         ? new Date(m.completedAt.getTime() + Number(m.params.minutes ?? 10) * 60_000).toISOString()
         : null,
+    requestedBy: m.requestedByName,
   };
 }
 

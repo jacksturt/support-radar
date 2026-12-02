@@ -56,7 +56,28 @@ The e2e `mobile` project (iPhone 13 viewport with touch) checks for sideways ove
 
 ## 4. Moderator auth
 
-Anyone with the URL can watch. Acting requires `ADMIN_TOKEN`, entered in the Admin drawer, checked against `POST /api/admin/check`, and kept in `localStorage` ([[apps/web/src/api.ts#export function setToken|setToken]]). Admin requests send it as a bearer token ([[apps/web/src/api.ts#export async function api|api()]]). Without it, buttons render disabled with a tooltip instead of disappearing, so watchers can see what moderators can do.
+Anyone with the URL can watch. Acting requires signing in as a moderator, from the Admin drawer.
+
+```sequence
+participants: ui=Dashboard | api=API | dc=Discord
+ui -> api: GET /api/auth/discord?return=<dashboard origin>
+note api: return must be in CORS_ORIGINS; state + return in a signed, HttpOnly cookie (10 min)
+api --> ui: 302 to discord.com/oauth2/authorize (scopes identify guilds)
+ui -> dc: moderator approves
+dc --> api: GET /api/auth/discord/callback?code&state
+api -> dc: exchange code; GET /users/@me and /users/@me/guilds
+note api: moderator = owner, or Administrator / Manage Server / Timeout Members in GUILD_ID
+api --> ui: 302 to <dashboard>/#session=<signed token, 12 h>
+note ui: stored in localStorage, fragment removed; sent as Authorization: Bearer
+```
+
+- **Who counts** ([[apps/api/src/auth.ts#export function canModerate|canModerate()]]): whoever can already moderate in Discord: the server owner, or roles with Administrator, Manage Server or Timeout Members. No separate list to keep in sync, and removing someone's Discord role removes their dashboard access at their next sign-in.
+- **The session** ([[apps/api/src/auth.ts#export function issueSession|issueSession()]]) is a token signed with `SESSION_SECRET` (HMAC-SHA256) carrying the moderator's Discord id, name and avatar, valid 12 hours. There's no session table: the API verifies the signature on each request ([[apps/api/src/auth.ts#export const requireModerator|requireModerator]]). Rotating `SESSION_SECRET` signs everyone out.
+- **Why the URL fragment:** the API and dashboard are on different domains, and browsers increasingly block cookies across sites. A fragment is never sent to a server or written to access logs, and the dashboard removes it immediately ([[apps/web/src/api.ts#export function takeSignInFromUrl|takeSignInFromUrl()]]).
+- **The audit log names the moderator.** Every action stores `requested_by` (the Discord id) and their name, shown as "by …" in the Audit tab.
+- **`ADMIN_TOKEN` still works** under "Use the admin token instead": for scripts, the e2e tests, and environments where Discord sign-in isn't set up (PR environments, since Discord only redirects to registered URLs). Actions taken with it are logged as "by Admin token".
+
+Without signing in, buttons render disabled with a tooltip instead of disappearing, so watchers can see what moderators can do.
 
 ## 5. These docs
 
@@ -71,11 +92,12 @@ In dev the plugin watches the docs and every referenced file and reloads the pag
 ## When to change this
 
 - **Notifications:** Web Push when people need alerts with the dashboard closed. [More](/docs/decisions#notifications-in-the-browser-not-push-yet)
-- **Moderator auth:** Discord login with role checks as soon as there's a second moderator or any real use. [More](/docs/decisions#moderator-auth)
+- **Moderator auth:** server-side sessions (revocable one at a time) if a 12-hour window after a demotion is too long. [More](/docs/decisions#moderator-auth)
 - **Transport:** WebSocket only for two-way features; see [Live streaming](/docs/streaming#when-to-change-this). [More](/docs/decisions#sse-to-the-browser)
 
 ## Known limits
 
-- **One shared admin token.** No per-moderator identity in the audit log; real use needs Discord OAuth and role checks.
+- **Sessions can't be revoked one at a time.** A demoted moderator keeps access until their 12-hour session ends; rotating `SESSION_SECRET` signs everyone out.
+- **The admin token is still a shared secret.** Keep it for scripts and previews; actions with it aren't tied to a person.
 - **Feeds are capped** in memory per channel; older history isn't paginated in the UI yet.
 - **Swipe gestures** are covered by manual check SR-036, not automated.

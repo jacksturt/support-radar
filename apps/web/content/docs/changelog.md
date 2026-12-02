@@ -38,9 +38,13 @@ Bad actors now has a **Ban** button next to Timeout. It asks "Confirm ban?" firs
 
 ### Docs before a human, /ticket, and organisations
 
-Ask a question and the bot now answers first with what might already solve it: matching Railway docs pages and earlier community answers that were checked correct ([[apps/bot/src/self-serve.ts#export async function offerHelp|offerHelp()]]). Two buttons follow. **✅ That solved it** closes the ticket, and nobody had to step in. **🙋 I still need help** raises its priority and marks it "needs a human" on the dashboard, with a notification if you want one.
+Ask a question and the bot now answers first with what might already solve it: matching Railway docs pages and earlier community answers that were checked correct ([[apps/bot/src/self-serve.ts#export async function findHelp|findHelp()]]). Two buttons follow. **✅ That solved it** closes the ticket, and nobody had to step in. **🙋 I still need help** raises its priority and marks it "needs a human" on the dashboard, with a notification if you want one.
 
-New **/ticket**: type it, press Enter, and a form opens (category, urgency, summary, details). You get a public thread where the team and community can help, and the docs offer lands there first. **/engineer** works the same way now: no options to type, everything is in the form. And it's one thread: the private one with you, where the engineer role is mentioned so engineers join. The separate staff thread is gone.
+Three Discord commands, each with one job. **/engineer** is for talking to a person: a short form, then a private thread with you where the engineer role is mentioned so engineers join. No ticket, and no separate staff thread any more. **/ticket** is for filing a request: a form (category, urgency, summary, details), and it goes straight onto the dashboard. Only you see the confirmation, along with any docs that might solve it. **/e-ticket**, run inside an /engineer thread, has Claude write a ticket from the conversation and what you said before it, marked 🛠. Run it again later and it updates the same ticket.
+
+**Sign in with Discord.** Moderators now sign in with their Discord account instead of pasting a shared token. If you can moderate the server in Discord (owner, Administrator, Manage Server or Timeout Members), you can moderate here. The Audit tab says who did what, "by Mia". The admin token still works for scripts and previews.
+
+**Pull requests get their own copy of Sturt's Station.** Every PR opens a Railway PR environment with its own database, API and dashboard, loaded with the demo data, so a change can be clicked through before it ships. The bot stays offline in previews, so they never touch the real Discord server or Linear.
 
 Members can be tagged with their **organisation** from their profile. Tickets show "🏢 Acme Rockets", and opening one lists that organisation's other open tickets, so two people reporting the same outage for one customer are seen together.
 

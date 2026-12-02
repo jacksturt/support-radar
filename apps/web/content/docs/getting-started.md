@@ -48,7 +48,11 @@ Everything lives in one `.env` at the repo root; every service loads it ([[packa
 | Variable | Used by | Required? | What it is | Where to get it |
 |---|---|---|---|---|
 | `DATABASE_URL` | all | **yes** | Postgres connection string | Locally: keep the `.env.example` value (the embedded Postgres from `npm run db`). On Railway: a reference to the Postgres service. |
-| `ADMIN_TOKEN` | api | **yes** | Shared secret that unlocks moderator actions in the dashboard | Make one up: `node -e "console.log(require('crypto').randomBytes(24).toString('hex'))"`. Paste the same value into the dashboard's Admin drawer. |
+| `ADMIN_TOKEN` | api | **yes** | Shared secret that unlocks moderator actions: for local dev, scripts and previews | Make one up: `node -e "console.log(require('crypto').randomBytes(24).toString('hex'))"`. Paste it under "Use the admin token instead" in the Admin drawer. |
+| `DISCORD_CLIENT_ID`, `DISCORD_CLIENT_SECRET` | api | for Sign in with Discord | The bot application's OAuth2 credentials | [Discord: sign-in](#discord-sign-in) |
+| `SESSION_SECRET` | api | for Sign in with Discord | Signs moderator sessions; changing it signs everyone out | Make one up like `ADMIN_TOKEN`. |
+| `PUBLIC_API_URL` | api | no (the request's origin) | The API's public URL, for the OAuth callback | Railway sets it from the API's domain. |
+| `LIVE_INTEGRATIONS` | bot, simulator, api | no | `on`/`off`: whether to log in to Discord and sync Linear. Default: on locally and in production, off in PR environments | Leave unset. |
 | `PORT` | api | no (8787) | API port | Leave as is locally. Railway sets it. |
 | `CORS_ORIGINS` | api | no (`http://localhost:5173`) | Comma-separated web origins allowed to call the API | The dashboard's URL. |
 | `VITE_API_URL` | web (build time) | no (`http://localhost:8787`) | Where the dashboard finds the API | The API's URL. Baked in when the web app is built. |
@@ -96,6 +100,16 @@ Then run `npm run setup-server` once: it creates the Info, Support and Community
 ### Discord: engineer role
 
 Optional. Server Settings → **Roles** → create a role (e.g. "Railway Team") → with Developer Mode on, right-click the role → **Copy Role ID** → `ENGINEER_ROLE_ID`. Its members are added to each `/engineer` private thread when the bot mentions the role, as long as they can see the channel it was run from.
+
+### Discord: sign-in
+
+Optional; without it the dashboard offers only the admin token. In the [developer portal](https://discord.com/developers/applications), open the main bot's application → **OAuth2**:
+
+1. **Client ID** → `DISCORD_CLIENT_ID`. **Reset Secret** → copy it → `DISCORD_CLIENT_SECRET` (it's shown once).
+2. **Redirects** → **Add Redirect**: `<PUBLIC_API_URL>/api/auth/discord/callback`, e.g. `https://api-production-ea6c4345.up.railway.app/api/auth/discord/callback`, and `http://localhost:8787/api/auth/discord/callback` for local dev. Save.
+3. Make up a `SESSION_SECRET`.
+
+Anyone who owns the server or has Administrator, Manage Server or Timeout Members there can then sign in. Set the three secrets on Railway through stdin like the others ([Operations](/docs/operations#3-configuration)).
 
 ### Discord: persona bots
 

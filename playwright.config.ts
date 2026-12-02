@@ -12,7 +12,7 @@ import { defineConfig, devices } from "@playwright/test";
 
 const API_PORT = 8788;
 const WEB_PORT = 5174;
-import { ADMIN_TOKEN, LINEAR_WEBHOOK_SECRET } from "./e2e/constants";
+import { ADMIN_TOKEN, LINEAR_WEBHOOK_SECRET, SESSION_SECRET } from "./e2e/constants";
 
 export default defineConfig({
   testDir: "./e2e",
@@ -46,6 +46,10 @@ export default defineConfig({
         DATABASE_URL: "postgres://postgres:postgres@localhost:5433/radar_e2e",
         PORT: String(API_PORT),
         ADMIN_TOKEN,
+        // Sessions verify, but Discord sign-in itself stays off (no client id), so the token box is shown.
+        SESSION_SECRET,
+        DISCORD_CLIENT_ID: "",
+        DISCORD_CLIENT_SECRET: "",
         CORS_ORIGINS: `http://localhost:${WEB_PORT}`,
         // Belt and braces: nothing in these tests should call Claude.
         DAILY_LLM_BUDGET_USD: "0",

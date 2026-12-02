@@ -7,14 +7,14 @@ import { expect, openDashboard, panel, test, unlockAdmin } from "./helpers.js";
 test("SR-012 a wrong moderator token is rejected", async ({ page }) => {
   await openDashboard(page);
   await unlockAdmin(page, "not-the-token");
-  await expect(page.getByText(/Unlocks ticket threads/)).toBeVisible();
-  await expect(page.getByText("✓ Moderator actions unlocked.")).toBeHidden();
+  await expect(page.getByText(/Discord sign-in isn't set up in this environment/)).toBeVisible();
+  await expect(page.getByText("Signed in as Admin token")).toBeHidden();
 });
 
 test("SR-013 the right token unlocks moderator actions and is remembered", async ({ page }) => {
   await openDashboard(page);
   await unlockAdmin(page);
-  await expect(page.getByText("✓ Moderator actions unlocked.")).toBeVisible();
+  await expect(page.getByText("Signed in as Admin token")).toBeVisible();
   await page.reload();
   await expect(page.getByRole("button", { name: "⚙ Admin" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Mark resolved" })).toBeEnabled();

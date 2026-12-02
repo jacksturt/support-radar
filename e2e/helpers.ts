@@ -25,6 +25,7 @@ export async function openDashboard(page: Page, path = "/"): Promise<void> {
 /** Enter the moderator token through the Admin drawer, as a person would. */
 export async function unlockAdmin(page: Page, token = ADMIN_TOKEN): Promise<void> {
   await page.getByRole("button", { name: /Admin/ }).click();
+  // Discord sign-in is off in e2e, so the token box opens by itself once the panel knows.
   await page.getByPlaceholder("ADMIN_TOKEN").fill(token);
   await page.getByRole("button", { name: "Save" }).click();
 }

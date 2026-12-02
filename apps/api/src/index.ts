@@ -1,15 +1,15 @@
 import { serve } from "@hono/node-server";
-import { BudgetExceededError, db, emit, HELPER_ROLE, MOD_MESSAGE_MAX, optionalEnv, pool, requireEnv, schema, SCENARIOS } from "@radar/shared";
+import { BudgetExceededError, db, emit, HELPER_ROLE, MOD_MESSAGE_MAX, optionalEnv, pool, schema, SCENARIOS } from "@radar/shared";
 import type { SnapshotDTO } from "@radar/shared/dto";
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
-import { Hono, type MiddlewareHandler } from "hono";
+import { Hono, type Context } from "hono";
 import { HTTPException } from "hono/http-exception";
-import { bearerAuth } from "hono/bearer-auth";
 import { cors } from "hono/cors";
 import { logger } from "hono/logger";
 import { streamSSE } from "hono/streaming";
 import { z } from "zod";
 import { freshen, suggestPoints } from "./assist.js";
+import { mountAuth, requireModerator, type AuthEnv } from "./auth.js";
 import { handleWebhook, startLinearSync, verifyWebhook } from "./linear.js";
 import {
   activeIncidents,
@@ -35,7 +35,7 @@ import { clientCount, startHub, subscribe } from "./stream.js";
 
 const { tickets, incidents, modActions, simRuns, events } = schema;
 
-const app = new Hono();
+const app = new Hono<AuthEnv>();
 const origins = optionalEnv("CORS_ORIGINS", "http://localhost:5173").split(",").map((s) => s.trim());
 
 app.use("*", logger((line) => (line.includes("/api/stream") ? undefined : console.log(line))));
@@ -130,11 +130,12 @@ app.post("/webhooks/linear", async (c) => {
   return c.json({ ok: true });
 });
 
-// ---------- moderator actions (ADMIN_TOKEN) ----------
+// ---------- moderator actions (Sign in with Discord, or ADMIN_TOKEN: auth.ts) ----------
 
-const admin: MiddlewareHandler = bearerAuth({ token: requireEnv("ADMIN_TOKEN") });
+mountAuth(app);
+const admin = requireModerator;
 
-app.post("/api/admin/check", admin, (c) => c.json({ ok: true }));
+app.post("/api/admin/check", admin, (c) => c.json({ ok: true, moderator: c.get("moderator") }));
 
 // Edit history reveals deleted text, so it's behind the moderator token.
 app.get("/api/messages/:id/history", admin, async (c) => {
@@ -142,9 +143,11 @@ app.get("/api/messages/:id/history", admin, async (c) => {
   return history ? c.json(history) : c.json({ error: "not found" }, 404);
 });
 
-async function requestModAction(values: typeof modActions.$inferInsert) {
+/** Queue an action for the bot, recording which moderator asked. */
+async function requestModAction(c: Context<AuthEnv>, values: typeof modActions.$inferInsert) {
+  const mod = c.get("moderator");
   return db.transaction(async (tx) => {
-    const [row] = await tx.insert(modActions).values(values).returning();
+    const [row] = await tx.insert(modActions).values({ ...values, requestedBy: mod.id, requestedByName: mod.name }).returning();
     await emit("mod_action.requested", row!.id, tx);
     return row!;
   });
@@ -152,7 +155,7 @@ async function requestModAction(values: typeof modActions.$inferInsert) {
 
 app.post("/api/tickets/:id/open-thread", admin, async (c) => {
   const id = Number(c.req.param("id"));
-  return c.json(await requestModAction({ type: "open_thread", ticketId: id }), 202);
+  return c.json(await requestModAction(c, { type: "open_thread", ticketId: id }), 202);
 });
 
 app.post("/api/tickets/:id/status", admin, async (c) => {
@@ -171,12 +174,12 @@ const memberMessage = z.string().trim().max(MOD_MESSAGE_MAX).optional().transfor
 app.post("/api/authors/:id/timeout", admin, async (c) => {
   // Discord allows timeouts up to 28 days.
   const body = z.object({ minutes: z.number().int().min(1).max(40_320).default(10), message: memberMessage }).parse(await c.req.json().catch(() => ({})));
-  return c.json(await requestModAction({ type: "timeout", targetAuthorId: c.req.param("id"), params: body }), 202);
+  return c.json(await requestModAction(c, { type: "timeout", targetAuthorId: c.req.param("id"), params: body }), 202);
 });
 
 app.post("/api/authors/:id/ban", admin, async (c) => {
   const body = z.object({ message: memberMessage }).parse(await c.req.json().catch(() => ({})));
-  return c.json(await requestModAction({ type: "ban", targetAuthorId: c.req.param("id"), params: body }), 202);
+  return c.json(await requestModAction(c, { type: "ban", targetAuthorId: c.req.param("id"), params: body }), 202);
 });
 
 // Tag a member with their customer organisation (a stand-in for linking Discord
@@ -198,7 +201,7 @@ app.post("/api/authors/:id/org", admin, async (c) => {
 // Suggest-only: the dashboard flags likely Helpers, a moderator decides.
 app.post("/api/authors/:id/helper-role", admin, async (c) => {
   const body = z.object({ message: memberMessage }).parse(await c.req.json().catch(() => ({})));
-  return c.json(await requestModAction({ type: "grant_role", targetAuthorId: c.req.param("id"), params: { role: HELPER_ROLE, ...body } }), 202);
+  return c.json(await requestModAction(c, { type: "grant_role", targetAuthorId: c.req.param("id"), params: { role: HELPER_ROLE, ...body } }), 202);
 });
 
 app.post("/api/incidents/:id/resolve", admin, async (c) => {

@@ -50,7 +50,7 @@ export interface ChecklistSection {
 }
 
 const OPEN = "Open the dashboard: https://web-production-53dfcafc.up.railway.app (or http://localhost:5173 when running `npm run dev`).";
-const UNLOCK = 'Unlock moderator actions: click "🔑 Admin" (top right), paste the ADMIN_TOKEN into the "ADMIN_TOKEN" box, click "Save", confirm "✓ Moderator actions unlocked." appears, then close the drawer with ×.';
+const UNLOCK = 'Sign in as a moderator: click "🔑 Admin" (top right), then "Sign in with Discord" (or, where that is not set up, open "Use the admin token instead", paste the ADMIN_TOKEN and click "Save"). Confirm "Signed in as …" appears, then close the drawer with ×.';
 const SEED = "Locally, `npm run seed` fills the dashboard with demo data (an outage, a scam, a troll, a spammer, a billing problem) if you have no Discord traffic.";
 
 export const CHECKLIST: ChecklistSection[] = [
@@ -282,11 +282,14 @@ export const CHECKLIST: ChecklistSection[] = [
       },
       {
         id: "SR-080",
-        label: "A /ticket request shows as an open ticket with its thread",
+        label: "A /ticket request shows as a ticket with no thread, and staff can open one",
         phase: "dashboard",
         e2e: "partial",
-        e2eNote: "e2e/selfserve.spec.ts (the bot's createRequestTicket and attachTicketThread; the Discord side is SR-082)",
-        steps: ['After SR-082, confirm the new ticket with your summary, "● thread open", and your details in the drawer with "✓ Thread open in Discord".'],
+        e2eNote: "e2e/selfserve.spec.ts (the bot's createRequestTicket, findHelp and recordOffer; the Discord side is SR-082)",
+        steps: [
+          'After SR-082, confirm the new ticket with your summary in the queue, "📚 docs sent" if docs were offered, and no "● thread open".',
+          'With the Admin token, open it and click "Open ticket thread in Discord": confirm a private thread "🎫 #N …" in that channel with you added and the bot\'s pick-up message.',
+        ],
       },
       {
         id: "SR-081",
@@ -344,6 +347,26 @@ export const CHECKLIST: ChecklistSection[] = [
         e2e: "covered",
         e2eNote: "e2e/admin.spec.ts",
         steps: [UNLOCK, 'Reload the page. Confirm the header button now reads "⚙ Admin" and "Mark resolved" / "Timeout 10m" are clickable.'],
+      },
+      {
+        id: "SR-084",
+        label: "Moderator sessions: only Discord moderators qualify, signed sessions are checked, and the Audit tab names who acted",
+        phase: "dashboard",
+        e2e: "covered",
+        e2eNote: "e2e/auth.spec.ts (sessions minted with the e2e SESSION_SECRET; the Discord round trip is SR-085)",
+        steps: [
+          `Without Discord sign-in configured (local dev), click "🔑 Admin": confirm "Discord sign-in isn't set up in this environment" and the admin token box open.`,
+          "Sign in with the token, time out a bad actor, and confirm the Audit tab shows \"by Admin token\".",
+          "With Discord sign-in configured, see SR-085.",
+        ],
+      },
+      {
+        id: "SR-086",
+        label: "Previews keep Discord and Linear off unless LIVE_INTEGRATIONS overrides",
+        phase: "dashboard",
+        e2e: "covered",
+        e2eNote: "e2e/preview.spec.ts (liveIntegrations across environment names; the real PR environment is SR-087)",
+        steps: ["Covered by the e2e test; check a real PR environment with SR-087."],
       },
       {
         id: "SR-014",
@@ -632,43 +655,81 @@ export const CHECKLIST: ChecklistSection[] = [
       },
       {
         id: "SR-044",
-        label: "/engineer opens one private thread with the member, the request and the engineer role",
+        label: "/engineer opens one private thread with the member and the engineer role, and no ticket",
         phase: "live",
         steps: [
-          'In #help, type "/engineer" and press Enter. Confirm nothing else is asked in chat and a form opens.',
-          'In the form, pick a category and an urgency from the dropdowns, fill in "One-line summary" and "What\'s going on?", and submit.',
-          'Confirm the ephemeral reply "Thanks! An engineer has been notified. Continue in #…".',
-          "Confirm one private thread with you: the bot's greeting, the request embed (category, urgency, project, ticket number), and the engineer role mentioned if ENGINEER_ROLE_ID is set (its members are added).",
-          "Confirm no second thread appears anywhere, and the thread doesn't show your other tickets or risk score.",
-          "Run /engineer from inside a thread (e.g. a /ticket thread): confirm the private thread opens in that thread's channel.",
+          'In #help, type "/engineer" and press Enter. Confirm nothing else is asked in chat and a form opens with a topic, optional details and optional project (no category or urgency).',
+          'Fill in the topic and submit. Confirm the ephemeral reply "Thanks! An engineer has been notified. Continue in #…".',
+          "Confirm one private thread with you: the bot's greeting, an embed with your topic and project, the footer \"Engineers: run /e-ticket here…\", and the engineer role mentioned if ENGINEER_ROLE_ID is set (its members are added).",
+          "Confirm no ticket appears on the dashboard for it, and the thread doesn't show your other tickets or risk score.",
+          "Run /engineer from inside a thread: confirm the private thread opens in that thread's channel.",
+        ],
+      },
+      {
+        id: "SR-083",
+        label: "/e-ticket in an /engineer thread: Claude writes a 🛠 ticket from the conversation; running it again updates it",
+        phase: "live",
+        detail: "Re-deploy the bot first so /e-ticket registers. Uses one Sonnet call per run (about a cent).",
+        steps: [
+          'Before opening the thread, post your question in #help (e.g. "my app keeps losing its Postgres connection every hour"). Then run /engineer and exchange a few messages in the thread as the member and as an engineer (another account).',
+          "In the thread, run /e-ticket. Confirm a public \"🎫 Ticket #N: …\" embed with a sensible title, summary, category and priority, and the footer \"created by Claude from this conversation\".",
+          'On the dashboard, confirm the ticket marked "🛠 ENGINEER", status open. Open it: "🛠 From an /engineer conversation", the summary, a write-up that mentions what was said in the thread and in #help, the project, and "Open the conversation ↗".',
+          "Add a message saying it's fixed, run /e-ticket again: confirm \"Ticket updated\" with the same number, and the dashboard ticket's summary changes (no second ticket).",
+          'Run /e-ticket in #help or a normal thread: confirm the ephemeral "Run /e-ticket inside a thread opened with /engineer."',
         ],
       },
       {
         id: "SR-082",
-        label: "/ticket opens a form, then a public thread and a ticket; the bot offers docs there; the buttons work",
+        label: "/ticket opens a form, then a ticket with a private reply offering docs; the buttons work",
         phase: "live",
-        detail: "Re-deploy the bot first so the new /ticket command registers (it's guild-scoped, so it appears immediately).",
+        detail: "Re-deploy the bot first so the changed commands register (they're guild-scoped, so they appear immediately).",
         steps: [
           'In #help, type "/ticket" and press Enter. Confirm a form opens with category and urgency dropdowns, a summary and details.',
           'Pick database, low, summary "Can\'t connect my app to Postgres", details mentioning DATABASE_URL. Submit.',
-          'Confirm the ephemeral "Ticket #N is open. Continue in #…" and a public thread "🎫 #N …" with your request.',
-          'In the thread, confirm "📚 These might help" with PostgreSQL and variables docs links (and an earlier answer if one matches), and two buttons.',
-          'From another account, press a button: confirm "Only @you can answer this one". Press "🙋 I still need help" yourself: the buttons go, the footer says it was passed to the team, and the dashboard shows "🙋 needs a human" with priority medium.',
-          'Ask a plain question in #help (e.g. "how do I set up a custom domain?"): confirm the bot replies to it with the Domains page. Small talk gets no reply.',
+          'Confirm an ephemeral reply only you can see: "🎫 Ticket #N is with the Railway team…", "📚 These might help" with PostgreSQL and variables docs, and two buttons. Confirm no thread was created and nothing was posted in the channel.',
+          'Press "🙋 I still need help": the buttons go, the footer says it was passed to the team, and the dashboard shows "🙋 needs a human" with priority medium.',
+          'Submit an urgent /ticket: confirm the reply has no docs offer.',
+          'Ask a plain question in #help (e.g. "how do I set up a custom domain?"): confirm the bot replies to it with the Domains page and that another account pressing a button gets "Only @you can answer this one". Small talk gets no reply.',
+        ],
+      },
+      {
+        id: "SR-085",
+        label: "Sign in with Discord: moderators get in, everyone else is refused, and actions are logged under their name",
+        phase: "live",
+        detail: "Needs DISCORD_CLIENT_ID, DISCORD_CLIENT_SECRET and SESSION_SECRET on the api service, and the redirect URL registered (Getting started → Discord: sign-in).",
+        steps: [
+          'Open the dashboard, click "🔑 Admin": confirm a "Sign in with Discord" button. Click it, approve on Discord, and confirm you land back on the dashboard with "⚙ Admin", no "#session=" left in the address bar, and "Signed in as <your name> via Discord" in the drawer.',
+          'Time out a bad actor. In the Audit tab, confirm the action shows "by <your name>".',
+          "Reload: confirm you're still signed in. Click Sign out: confirm \"🔑 Admin\" and disabled moderator buttons.",
+          'Sign in with a Discord account that has no moderator permissions (e.g. a persona\'s human owner account without roles): confirm you return to the dashboard with "<name> isn\'t a moderator in the server…".',
+          'Under "Use the admin token instead", confirm the admin token still works and actions show "by Admin token".',
+        ],
+      },
+      {
+        id: "SR-087",
+        label: "A pull request gets a PR environment with demo data, and the bot stays offline there",
+        phase: "live",
+        detail: "Enable once: Railway → project → Settings → Environments → PR Environments.",
+        steps: [
+          "Open a pull request (any small change). Confirm Railway creates an environment for it and comments the preview URLs on the PR.",
+          "Open the preview dashboard: confirm it loads with the demo tickets (Connecting app to Postgres, Production 502s after deploy…).",
+          'In the preview\'s bot logs, confirm "[idle] bot stays offline in the … environment", and that the production bot in Discord stayed online the whole time. Simulator logs say the same; API logs say Linear is off.',
+          'Sign in with the admin token on the preview (Discord sign-in isn\'t registered for preview URLs) and resolve a ticket: confirm production is unaffected and no Linear issue appears.',
+          "Merge or close the PR: confirm the environment is deleted.",
         ],
       },
       {
         id: "SR-066",
-        label: "A /engineer request shows on the dashboard as a 🛠 ticket",
+        label: "/e-ticket shows on the dashboard as one 🛠 ticket linked to the thread, updated on rerun",
         phase: "dashboard",
         e2e: "covered",
-        e2eNote: "e2e/engineer.spec.ts (calls the bot's upsertEngineerTicket against the e2e database; the Discord side is SR-044)",
+        e2eNote: "e2e/engineer.spec.ts (calls the bot's saveThreadTicket and fallbackDraft against the e2e database; the Discord side is SR-083)",
         steps: [
-          "Run /engineer in Discord (see SR-044).",
-          'On the dashboard, confirm a ticket marked "🛠 ENGINEER" with your summary as its title and the urgency as its priority, at the top of its priority level.',
-          'Open it: confirm the "🛠 Asked for an engineer with /engineer" box with your details and project, and the link "Reply in their private thread ↗".',
-          "If you already had an open ticket in the same category, confirm the request merged into it (one ticket, now marked 🛠) instead of creating a second one.",
-          "If the urgency was Urgent or High, confirm a Linear issue was created for it.",
+          "Run /e-ticket in an /engineer thread (see SR-083).",
+          'On the dashboard, confirm a ticket marked "🛠 ENGINEER" at the top of its priority level, already open, with "✓ Thread open in Discord".',
+          'Open it: confirm the "🛠 From an /engineer conversation" box with the summary, write-up and project, and the link "Open the conversation ↗".',
+          "Run /e-ticket again: confirm the same ticket is updated, not a second one.",
+          "If the priority is Urgent or High, confirm a Linear issue was created for it.",
         ],
       },
       {

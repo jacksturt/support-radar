@@ -7,10 +7,13 @@ import {
   assertBudget,
   db,
   emit,
+  idleForever,
   listen,
+  liveIntegrations,
   llmConfigured,
   MODELS,
   PERSONAS,
+  railwayEnvironment,
   recordUsage,
   requireEnv,
   SCENARIOS,
@@ -19,6 +22,10 @@ import {
   type ScenarioStep,
 } from "@radar/shared";
 import { and, desc, eq } from "drizzle-orm";
+
+// Previews (PR environments) copy production's variables, including the
+// persona tokens: posting from there would put preview traffic in the real server.
+if (!liveIntegrations()) await idleForever(`simulator stays offline in the ${railwayEnvironment()} environment (LIVE_INTEGRATIONS=on overrides)`);
 
 const { messages, authors, simRuns } = schema;
 const GUILD_ID = requireEnv("GUILD_ID");

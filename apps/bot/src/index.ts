@@ -11,14 +11,19 @@ import {
   type Message,
   type TextChannel,
 } from "discord.js";
-import { db, emit, listen, optionalEnv, requireEnv, schema } from "@radar/shared";
+import { db, emit, idleForever, listen, liveIntegrations, optionalEnv, railwayEnvironment, requireEnv, schema } from "@radar/shared";
 import { notInArray } from "drizzle-orm";
 import { startAnalyzer } from "./analyzer.js";
 import { ENGINEER_CHANNEL, engineerCommand, handleEngineerCommand, handleEngineerModal } from "./engineer.js";
+import { eTicketCommand, handleETicketCommand } from "./e-ticket.js";
 import { handleTicketCommand, handleTicketModal, ticketCommand } from "./requests.js";
 import { handleHelpButton, offerHelp } from "./self-serve.js";
 import { ingestDelete, ingestEdit, ingestMessage } from "./ingest.js";
 import { runModAction, runPendingModActions } from "./mod-actions.js";
+
+// Previews (PR environments) copy production's variables, including the
+// Discord token: logging in there would take over production's session.
+if (!liveIntegrations()) await idleForever(`bot stays offline in the ${railwayEnvironment()} environment (LIVE_INTEGRATIONS=on overrides)`);
 
 const GUILD_ID = requireEnv("GUILD_ID");
 const BACKFILL_LIMIT = 50;
@@ -94,10 +99,10 @@ client.once(Events.ClientReady, async (c) => {
   console.log(`[bot] logged in as ${c.user.tag}`);
   const guild = await c.guilds.fetch(GUILD_ID);
   try {
-    await guild.commands.set([engineerCommand.toJSON(), ticketCommand.toJSON()]);
-    console.log("[bot] registered /engineer and /ticket");
+    await guild.commands.set([engineerCommand.toJSON(), ticketCommand.toJSON(), eTicketCommand.toJSON()]);
+    console.log("[bot] registered /engineer, /ticket and /e-ticket");
   } catch (err) {
-    console.error("[bot] registering /engineer and /ticket failed (needs the applications.commands scope):", (err as Error).message);
+    console.error("[bot] registering slash commands failed (needs the applications.commands scope):", (err as Error).message);
   }
   await syncChannels(guild);
   await backfill(guild);
@@ -144,13 +149,12 @@ client.on(
     try {
       if (i.isChatInputCommand() && i.commandName === "engineer") await handleEngineerCommand(i);
       else if (i.isChatInputCommand() && i.commandName === "ticket") await handleTicketCommand(i);
+      else if (i.isChatInputCommand() && i.commandName === "e-ticket") await handleETicketCommand(i);
       // "engineer:" is the old customId (category and urgency were command options); forms opened before a deploy still submit with it.
       else if (i.isModalSubmit() && (i.customId === "engineer" || i.customId.startsWith("engineer:"))) {
         await handleEngineerModal(i);
-      } else if (i.isModalSubmit() && i.customId === "ticket") {
-        const ticketId = await handleTicketModal(i);
-        if (ticketId) void offerHelp(client, ticketId).catch((err) => console.error("[self-serve]", (err as Error).message));
-      } else if (i.isButton() && i.customId.startsWith("help:")) await handleHelpButton(i);
+      } else if (i.isModalSubmit() && i.customId === "ticket") await handleTicketModal(i);
+      else if (i.isButton() && i.customId.startsWith("help:")) await handleHelpButton(i);
     } catch (err) {
       const content = "Sorry, that didn't go through. Please try again, or post in #help.";
       if (i.isRepliable()) await (i.deferred || i.replied ? i.editReply(content) : i.reply({ content, flags: MessageFlags.Ephemeral })).catch(() => {});

@@ -9,6 +9,7 @@
   "scripts": {
     "db": "tsx scripts/dev-db.ts",
     "seed": "tsx scripts/seed-demo.ts",
+    "seed:preview": "tsx scripts/seed-preview.ts",
     "db:generate": "drizzle-kit generate --config packages/shared/drizzle.config.ts",
     "migrate": "npm run migrate -w @radar/shared",
     "dev": "concurrently -n api,bot,sim,web -c blue,magenta,yellow,green \"npm run dev -w @radar/api\" \"npm run dev -w @radar/bot\" \"npm run dev -w @radar/simulator\" \"npm run dev -w @radar/web\"",

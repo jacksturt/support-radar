@@ -1,6 +1,6 @@
 import type { IncidentDTO, SimRunDTO, StatsDTO } from "@radar/shared/dto";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { api, getToken, setToken } from "./api";
+import { api, discordSignInUrl, getToken, setToken, takeSignInFromUrl, type Moderator } from "./api";
 import { Feed } from "./components/Feed";
 import { AuthorProfile } from "./components/AuthorProfile";
 import { MessageHistory } from "./components/MessageHistory";
@@ -125,33 +125,40 @@ function NotifyMenu({ notify }: { notify: ReturnType<typeof useNotifyPrefs> }) {
 function AdminDrawer({
   open,
   onClose,
-  isAdmin,
-  onToken,
+  moderator,
+  onSignedIn,
   scenarios,
   sim,
   onError,
 }: {
   open: boolean;
   onClose: () => void;
-  isAdmin: boolean;
-  onToken: (ok: boolean) => void;
+  moderator: Moderator | null;
+  onSignedIn: (m: Moderator | null) => void;
   scenarios: { id: string; name: string; description: string }[];
   sim: SimRunDTO | null;
   onError: (m: string) => void;
 }) {
-  const [value, setValue] = useState(getToken());
+  const [value, setValue] = useState("");
   const [checking, setChecking] = useState(false);
+  const [discord, setDiscord] = useState<boolean | null>(null);
+  useEffect(() => {
+    if (open && discord === null) api<{ discord: boolean }>("/api/auth/config").then((r) => setDiscord(r.discord), () => setDiscord(false));
+  }, [open, discord]);
   if (!open) return null;
+  const isAdmin = moderator !== null;
   const running = sim && (sim.status === "pending" || sim.status === "running");
 
   const save = async () => {
     setChecking(true);
     setToken(value.trim());
     try {
-      await api("/api/admin/check", { method: "POST", admin: true });
-      onToken(true);
+      const r = await api<{ moderator: Moderator }>("/api/admin/check", { method: "POST", admin: true });
+      onSignedIn(r.moderator);
+      setValue("");
     } catch (e) {
-      onToken(false);
+      setToken("");
+      onSignedIn(null);
       onError((e as Error).message);
     } finally {
       setChecking(false);
@@ -168,23 +175,55 @@ function AdminDrawer({
           </button>
         </div>
 
-        <section className="space-y-2">
-          <label className="text-xs font-semibold uppercase tracking-wider text-ink-500">Moderator token</label>
-          <div className="flex gap-2">
-            <input
-              type="password"
-              value={value}
-              onChange={(e) => setValue(e.target.value)}
-              placeholder="ADMIN_TOKEN"
-              className="min-w-0 flex-1 rounded-md bg-ink-850 px-2.5 py-1.5 text-sm ring-1 ring-ink-700 focus:outline-none focus:ring-brand/60"
-            />
-            <Button variant="primary" onClick={save} disabled={checking}>
-              {checking ? "…" : "Save"}
-            </Button>
-          </div>
-          <p className="text-[11px] text-ink-500">
-            {isAdmin ? "✓ Moderator actions unlocked." : "Unlocks ticket threads, timeouts, reply assist and the simulator. Anyone can watch the feed without it."}
-          </p>
+        <section className="space-y-2" aria-label="Moderator sign-in">
+          <h3 className="text-xs font-semibold uppercase tracking-wider text-ink-500">Moderator</h3>
+          {moderator ? (
+            <div className="flex items-center gap-2 rounded-md bg-ink-850 p-2.5 ring-1 ring-ink-800">
+              {moderator.avatar ? <img src={moderator.avatar} alt="" className="h-7 w-7 rounded-full" /> : <span className="grid h-7 w-7 place-items-center rounded-full bg-ink-700 text-xs">🔑</span>}
+              <div className="min-w-0 flex-1">
+                <div className="truncate text-sm">Signed in as {moderator.name}</div>
+                <div className="text-[11px] text-ink-500">{moderator.via === "discord" ? "via Discord · actions are logged under your name" : "via the shared admin token"}</div>
+              </div>
+              <Button
+                onClick={() => {
+                  setToken("");
+                  onSignedIn(null);
+                }}
+              >
+                Sign out
+              </Button>
+            </div>
+          ) : (
+            <>
+              {discord && (
+                <a href={discordSignInUrl()} className="flex items-center justify-center gap-2 rounded-md bg-[#5865F2] px-3 py-2 text-sm font-medium text-white hover:bg-[#4752c4]">
+                  Sign in with Discord
+                </a>
+              )}
+              <p className="text-[11px] text-ink-500">
+                {discord
+                  ? "For the server's moderators (Administrator, Manage Server or Timeout Members). Unlocks ticket threads, timeouts, reply assist and the simulator; anyone can watch the feed without it."
+                  : "Discord sign-in isn't set up in this environment. Use the admin token below. Anyone can watch the feed without signing in."}
+              </p>
+            </>
+          )}
+          {!moderator && (
+            <details open={discord === false} className="text-xs">
+              <summary className="cursor-pointer text-ink-500 hover:text-ink-300">Use the admin token instead</summary>
+              <div className="mt-2 flex gap-2">
+                <input
+                  type="password"
+                  value={value}
+                  onChange={(e) => setValue(e.target.value)}
+                  placeholder="ADMIN_TOKEN"
+                  className="min-w-0 flex-1 rounded-md bg-ink-850 px-2.5 py-1.5 text-sm ring-1 ring-ink-700 focus:outline-none focus:ring-brand/60"
+                />
+                <Button variant="primary" onClick={save} disabled={checking}>
+                  {checking ? "…" : "Save"}
+                </Button>
+              </div>
+            </details>
+          )}
         </section>
 
         <section className="space-y-2">
@@ -244,7 +283,8 @@ export function App() {
   const [profileId, setProfileId] = useState<string | null>(null);
   const [historyId, setHistoryId] = useState<number | null>(null);
   const [adminOpen, setAdminOpen] = useState(false);
-  const [isAdmin, setIsAdmin] = useState(false);
+  const [moderator, setModerator] = useState<Moderator | null>(null);
+  const isAdmin = moderator !== null;
   const [toast, setToast] = useState<string | null>(null);
 
   const notify = (m: string) => {
@@ -259,9 +299,21 @@ export function App() {
     else setPane("feed");
   });
 
-  // Validate a remembered token once on load.
+  // Pick up a Discord sign-in from the URL, then validate the remembered credential once on load.
   useEffect(() => {
-    if (getToken()) api("/api/admin/check", { method: "POST", admin: true }).then(() => setIsAdmin(true), () => setIsAdmin(false));
+    const error = takeSignInFromUrl();
+    if (error) {
+      notify(error);
+      setAdminOpen(true);
+    }
+    if (getToken())
+      api<{ moderator: Moderator }>("/api/admin/check", { method: "POST", admin: true }).then(
+        (r) => setModerator(r.moderator),
+        () => {
+          setToken(""); // expired session or rotated token
+          setModerator(null);
+        },
+      );
   }, []);
 
   // Default to the busiest support channel.
@@ -524,8 +576,8 @@ export function App() {
       <AdminDrawer
         open={adminOpen}
         onClose={() => setAdminOpen(false)}
-        isAdmin={isAdmin}
-        onToken={setIsAdmin}
+        moderator={moderator}
+        onSignedIn={setModerator}
         scenarios={state.scenarios}
         sim={state.sim}
         onError={notify}

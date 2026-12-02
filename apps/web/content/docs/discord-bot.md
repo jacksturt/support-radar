@@ -1,6 +1,6 @@
 ---
 title: Discord bot
-summary: The single gateway process — intents and the session-start budget, channel sync and watching, moderator actions as database rows, the /engineer escalation flow, and building the demo server.
+summary: The single gateway process — intents and the session-start budget, channel sync and watching, moderator actions as database rows, the /engineer, /ticket and /e-ticket commands, and building the demo server.
 order: 40
 ---
 
@@ -23,7 +23,7 @@ Every login spends one of Discord's roughly 1,000 daily session starts. An early
 
 [[apps/bot/src/index.ts#function isWatchable|isWatchable()]] accepts text and announcement channels the bot can view and read history in, optionally narrowed by `WATCH_CHANNEL_IDS`, and always excludes the staff `#talk-to-engineer` channel. [[apps/bot/src/index.ts#async function syncChannels(guild: Guild)|syncChannels()]] mirrors that list (with category and position) into the `channels` table on boot and on every channel create, update or delete, then emits `channel.changed` so dashboards update their sidebar.
 
-On ready the bot, in order: makes sure the engineer channel and the `/engineer` and `/ticket` commands exist, syncs channels, [[apps/bot/src/index.ts#async function backfill(guild: Guild)|backfills]] recent history, runs any moderator actions requested while it was offline, and wakes the analyzer.
+On ready the bot, in order: registers the `/engineer`, `/ticket` and `/e-ticket` commands, syncs channels, [[apps/bot/src/index.ts#async function backfill(guild: Guild)|backfills]] recent history, runs any moderator actions requested while it was offline, and wakes the analyzer.
 
 ## 3. Moderator actions
 
@@ -31,7 +31,7 @@ The dashboard never talks to Discord. Every moderator action (**Open ticket thre
 
 ```sequence
 participants: ui=Dashboard | api=API | pg=Postgres | bot=Bot | d=Discord
-ui -> api: POST /api/tickets/:id/open-thread, /api/authors/:id/timeout, /ban or /helper-role (Bearer ADMIN_TOKEN)
+ui -> api: POST /api/tickets/:id/open-thread, /api/authors/:id/timeout, /ban or /helper-role (Bearer: Discord session or ADMIN_TOKEN)
 api -> pg: insert mod_actions (type, target, status pending) + events row
 api --> ui: 202 (Audit row appears as pending)
 pg --> bot: NOTIFY mod_action.requested
@@ -58,50 +58,79 @@ Shared mechanics:
 - **Failures are results, not crashes.** Whatever Discord answers is written to `result` with status `failed` ([[apps/bot/src/mod-actions.ts#async function finish|finish()]]), so the moderator sees why in the Audit tab instead of a silent no-op.
 - **Crash safety.** On boot, [[apps/bot/src/mod-actions.ts#export async function runPendingModActions|runPendingModActions()]] runs anything still pending, and fails (rather than retries) anything left `running` for more than 2 minutes: re-running a timeout is harmless, but a duplicate thread post isn't.
 
-## 4. Talk to an Engineer (`/engineer`)
+## 4. Three commands, three jobs
 
-An MVP of Railway's feature of the same name, including the 2023 upgrade that added categories, urgency and project context.
+| Command | Job | Where it happens | Creates a ticket? |
+|---|---|---|---|
+| `/engineer` | Talk to a person now | A private thread with the member and the engineer role | No |
+| `/ticket` | Put a request on the Sturt's Station dashboard | A private (ephemeral) reply; no thread | Yes, `suggested` in the queue |
+| `/e-ticket` | Turn an `/engineer` conversation into a ticket | Inside the `/engineer` thread | Yes (or updates the one it made) |
+
+Until 2026-12-01 `/engineer` and `/ticket` did nearly the same thing (a form, a thread and a ticket), so they were split: one is a conversation, the other is a ticket, and `/e-ticket` joins them when a conversation needs tracking. All three take no options: typing the command and pressing Enter opens a form, or (for `/e-ticket`) just runs. Registration is guild-scoped (`guild.commands.set`) so commands appear immediately, not after the hour-long global propagation.
+
+### Talk to an Engineer (`/engineer`)
+
+An MVP of Railway's feature of the same name: a conversation with a person, not a ticket.
 
 ```sequence
 participants: u=Member | d=Discord | bot=Bot | pg=Postgres
 u -> d: /engineer + Enter (no options)
 d -> bot: interaction (chat input command)
-bot --> u: modal: category ▾ · urgency ▾ · summary · details · project (optional)
+bot --> u: modal: topic · details (optional) · project (optional)
 u -> d: submit
 d -> bot: modal submit (customId engineer)
 note bot: defer ephemeral reply
 bot -> d: private thread in the asking channel, add member
-bot -> pg: upsertEngineerTicket: new ticket, or merge into their open one in the same category · ticket.changed
-note pg: dashboard shows the ticket marked 🛠 (via NOTIFY → API → SSE); urgent/high also becomes a Linear issue
-bot -> d: in the thread: greeting + @engineer role (adds engineers) + embed: category, urgency, project, ticket #
+bot -> pg: insert engineer_threads (thread, member, topic, project)
+bot -> d: in the thread: greeting + @engineer role (adds engineers) + embed: topic, project, "run /e-ticket here"
 bot --> u: "An engineer has been notified. Continue in #thread"
 ```
 
-- **The command** ([[apps/bot/src/engineer.ts#export const engineerCommand|engineerCommand]]) has **no options**: typing `/engineer` and pressing Enter opens the form, and category and urgency are dropdowns inside it ([[apps/bot/src/requests.ts#export const categorySelect|categorySelect]], [[apps/bot/src/requests.ts#export const urgencySelect|urgencySelect]]), so nothing is typed in chat. A modal holds at most five components: two dropdowns and three text fields. Urgency choices are worded by impact ("Urgent: production is down"), so members self-rate honestly.
-- **Registration** is guild-scoped (`guild.commands.set`) so it's available immediately, not after the hour-long global propagation.
-- **One thread** ([[apps/bot/src/engineer.ts#export async function handleEngineerModal|handleEngineerModal()]]): a **private** thread with the member in the channel they ran it from (its parent channel if they ran it inside a thread), so project details stay out of public. The bot posts the request there and mentions `ENGINEER_ROLE_ID`, which adds that role's members to the private thread, so engineers and the member talk in one place. Internal context (their other tickets, a risk warning) is deliberately not posted: the member can read the thread. It's on the dashboard instead. Until 2026-12-02 a second thread went to a staff-only #talk-to-engineer channel; it was dropped because two threads for one request confused everyone. That channel, if it still exists, stays out of the feed and can be deleted. Category and urgency come back with the submitted form ([[apps/bot/src/requests.ts#export function pickedCategoryAndUrgency|pickedCategoryAndUrgency()]]). Forms opened before the dropdowns existed carried them in the `customId` (`engineer:<category>:<urgency>`), which is still read as a fallback.
-- **It becomes a ticket** ([[apps/bot/src/tickets.ts#export async function upsertEngineerTicket|upsertEngineerTicket()]]), because a member explicitly asking for a human is the strongest escalation signal the system gets. Title = the summary, priority = the urgency, category from the command. The member's private thread is stored as the ticket's Discord thread (so its status is `open`), and the staff thread, project and details go in `engineer_*` columns. If the member already has an active ticket in the same category from the last 2 hours, the request **merges into it** (priority raised if higher) rather than splitting one problem into two tickets. It takes the same per-author advisory lock as the analyzer, and a new ticket runs incident detection like any other. On the dashboard it's marked **🛠 ENGINEER**, leads its priority level, and the drawer shows the details with links to the private thread and the staff thread. A database failure doesn't lose the request: the staff thread is still posted, with "ticket not recorded" in the embed.
-- **Errors** get an ephemeral "didn't go through" reply ([[apps/bot/src/index.ts#Events.InteractionCreate|interaction handler]]) and are logged.
+- **The form** ([[apps/bot/src/engineer.ts#export async function handleEngineerCommand|handleEngineerCommand()]]) asks only what an engineer needs to start talking: the topic, optional details and an optional project ID/URL. No category or urgency: nothing is being triaged yet.
+- **One private thread** ([[apps/bot/src/engineer.ts#export async function handleEngineerModal|handleEngineerModal()]]) with the member, in the channel they ran it from (its parent channel if they ran it inside a thread), so project details stay out of public. Mentioning `ENGINEER_ROLE_ID` adds that role's members to the thread, so engineers and the member talk in one place. Internal context (their other tickets, a risk warning) is never posted there, because the member can read it. A staff-only #talk-to-engineer thread existed until 2026-12-01; that channel, if it still exists, stays out of the feed and can be deleted.
+- **No ticket.** The thread is recorded in `engineer_threads` so `/e-ticket` knows it's an `/engineer` conversation and who the member is. A database failure doesn't stop the conversation; `/e-ticket` just won't recognise that thread.
 
-## 5. Open a ticket (`/ticket`)
+### Open a ticket (`/ticket`)
 
-The public counterpart to `/engineer`: for "I need help" rather than "I need a Railway engineer privately".
+- **The form** ([[apps/bot/src/requests.ts#export async function handleTicketCommand|handleTicketCommand()]]) asks for category ▾, urgency ▾, a one-line summary and details. Urgency choices are worded by impact ("Urgent: production is down") so members self-rate honestly.
+- **On submit** ([[apps/bot/src/requests.ts#export async function handleTicketModal|handleTicketModal()]]) it always creates a new ticket ([[apps/bot/src/tickets.ts#export async function createRequestTicket|createRequestTicket()]]: the member asked for one explicitly, so no merging). It starts `suggested` in the triage queue like any other, with **no thread and nothing posted publicly**.
+- **The reply is private** (ephemeral): "🎫 Ticket #N is with the Railway team", plus the self-serve offer (matching docs, earlier answers and the two buttons) when anything matches. An ephemeral message has no link, so the dashboard shows the offer without "view in Discord".
+- **When staff pick it up**, "Open ticket thread in Discord" on the dashboard opens a **private** thread with the member in that channel ([[apps/bot/src/mod-actions.ts#async function openThread(client: Client, ticketId: number)|openThread()]]): the request was made privately, so the conversation stays private too. Tickets from public messages still get a public thread on the message.
 
-- **The command** ([[apps/bot/src/requests.ts#export const ticketCommand|ticketCommand]]) has no options either. The form asks for category ▾, urgency ▾, a one-line summary and details ([[apps/bot/src/requests.ts#export async function handleTicketCommand|handleTicketCommand()]]).
-- **On submit** ([[apps/bot/src/requests.ts#export async function handleTicketModal|handleTicketModal()]]) it always creates a new ticket ([[apps/bot/src/tickets.ts#export async function createRequestTicket|createRequestTicket()]]: the member asked for one explicitly, so no merging), opens a **public** thread "🎫 #N summary" in that channel, adds the member, posts the request, and marks the ticket `open` with that thread ([[apps/bot/src/tickets.ts#export async function attachTicketThread|attachTicketThread()]]). Public, because the community can answer too. The member gets an ephemeral "Ticket #N is open. Continue in #thread".
-- **Then self-serve help** is offered in the thread (next section).
+### Conversation to ticket (`/e-ticket`)
 
-## 6. Self-serve help: docs and earlier answers first
+```sequence
+participants: e=Engineer | d=Discord | bot=Bot | ai=Claude | pg=Postgres
+e -> d: /e-ticket (inside an /engineer thread)
+d -> bot: interaction
+bot -> pg: engineer_threads row for this thread? (else ephemeral "run it in an /engineer thread")
+bot -> d: fetch the thread's last 100 messages
+bot -> pg: the member's messages in the 24 h before the thread opened (up to 15)
+bot -> ai: draft: title, category, priority, summary, details (structured output; budget guard)
+bot -> pg: saveThreadTicket: new open 🛠 ticket linked to the thread, or update the one it made · ticket.changed
+bot -> d: public in the thread: "🎫 Ticket #N" embed (title, summary, category, priority)
+```
 
-When a new ticket appears, from a question in a channel or from `/ticket`, the bot replies with what might already answer it ([[apps/bot/src/self-serve.ts#export async function offerHelp|offerHelp()]]):
+- **Who runs it:** anyone in the thread, usually the engineer once it's clear the problem needs tracking (a bug, a follow-up, a Linear issue). The result is posted publicly in the thread so the member sees what was written about them.
+- **What Claude reads** ([[apps/bot/src/e-ticket.ts#export async function handleETicketCommand|handleETicketCommand()]]): the thread, oldest first, with each line marked member, staff or bot; and the member's **original messages**: what they posted elsewhere in the 24 hours before asking for an engineer, often the question that led there. Both are wrapped as untrusted content.
+- **The draft** ([[apps/bot/src/e-ticket.ts#export async function draftTicket|draftTicket()]]) is Claude Sonnet with a zod schema: category and priority are enums, so the output always fits the ticket table. It goes through the daily LLM budget guard and is logged as `e_ticket` usage.
+- **Without Claude** (no API key, over budget, an API error) it still makes the ticket from the member's topic and messages ([[apps/bot/src/e-ticket.ts#export function fallbackDraft|fallbackDraft()]]), category other, priority medium, and the footer says so.
+- **Saving** ([[apps/bot/src/tickets.ts#export async function saveThreadTicket|saveThreadTicket()]]): the first run creates an **open** ticket marked **🛠 ENGINEER** (an engineer is already talking to them) with the thread as its Discord thread, and stores the ticket id on the thread. Running it again **updates that ticket** with the conversation so far, keeping its status. It takes the same per-author lock as the analyzer and runs incident detection on a new ticket. Urgent and high tickets go to Linear like any other.
+- **On the dashboard** the drawer shows "🛠 From an /engineer conversation", the summary, Claude's write-up, the project and "Open the conversation ↗".
+
+**Errors** in any command get an ephemeral "didn't go through" reply ([[apps/bot/src/index.ts#Events.InteractionCreate|interaction handler]]) and are logged.
+
+## 5. Self-serve help: docs and earlier answers first
+
+When a new ticket appears, the bot offers what might already answer it: as a reply to the question for a ticket from a message ([[apps/bot/src/self-serve.ts#export async function offerHelp|offerHelp()]]), or in the member's private reply for `/ticket`:
 
 - **Railway docs pages** matched by keyword from a hand-picked, link-checked index ([[packages/shared/src/railway-docs.ts#export const RAILWAY_DOCS|RAILWAY_DOCS]], [[packages/shared/src/railway-docs.ts#export function matchDocs|matchDocs()]]).
 - **Earlier answers**: up to two past tickets in the same category that share at least two title words and have a community answer the checker graded correct, linked to that answer in Discord ([[apps/bot/src/self-serve.ts#export async function findHelp|findHelp()]]).
 - **Two buttons** for the asker: "✅ That solved it" resolves the ticket; "🙋 I still need help" escalates it: priority up one level (low → medium → high) and "🙋 needs a human" on the dashboard, which sorts it up within its priority and can notify ([[apps/bot/src/self-serve.ts#export async function answerHelp|answerHelp()]]). Only the asker can press them; anyone else gets an ephemeral "Only @them can answer this one". The buttons disappear once answered.
 
-It stays quiet when it would be noise: nothing matched, the ticket is **urgent** (production is down; a docs link would be tone-deaf), it's an `/engineer` request (they asked for a person), the question is over 30 minutes old (a backfill after a restart), or `SELF_SERVE=off`. It offers once per ticket, never on a merge.
+It stays quiet when it would be noise: nothing matched, the ticket is **urgent** (production is down; a docs link would be tone-deaf), it came from an `/engineer` conversation (they asked for a person), the question is over 30 minutes old (a backfill after a restart), or `SELF_SERVE=off`. It offers once per ticket, never on a merge.
 
-## 7. Building the demo server
+## 6. Building the demo server
 
 [[apps/bot/src/setup-server.ts#const LAYOUT|setup-server.ts]] (`npm run setup-server`) is idempotent: it creates the Info, Support and Community categories with their channels if missing, moves stray channels under the right category, and posts the rules (including "staff will never DM you first") once. It prints the channel ids for an optional `WATCH_CHANNEL_IDS`.
 
@@ -115,4 +144,4 @@ It stays quiet when it would be noise: nothing matched, the ticket is **urgent**
 - **Single point of failure.** If the bot is down, backfill covers only the last 50 messages per channel. A hot standby would need leader election (an advisory lock) and sharding at scale.
 - **Message Content is privileged.** Bots in more than 100 servers need Discord's approval.
 - **Administrator today.** The bot needs View Channels, Read History, Send Messages, Manage Channels, Create Public and Private Threads, Send in Threads, Manage Threads and Moderate Members; it should be invited with exactly those.
-- **`/engineer` replies aren't relayed.** Engineers reply in the member's private thread (linked from the ticket); and messages in the thread aren't streamed to the dashboard ([FUTURE.md](https://github.com/jacksturt/support-radar/blob/main/FUTURE.md)).
+- **`/engineer` replies aren't relayed.** Engineers reply in the member's private thread; messages there reach the dashboard only when someone runs `/e-ticket`, not live ([FUTURE.md](https://github.com/jacksturt/support-radar/blob/main/FUTURE.md)).

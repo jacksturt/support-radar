@@ -153,6 +153,7 @@ export const tickets = pgTable(
     engineerRequestedAt: ts("engineer_requested_at"),
     engineerDetails: text("engineer_details"),
     engineerProject: text("engineer_project"),
+    /** Unused since 2026-12-02 (the staff thread was dropped); kept so old rows still load. */
     engineerStaffThreadId: text("engineer_staff_thread_id"),
     // Self-serve (apps/bot/src/self-serve.ts): the docs and earlier answers the
     // bot offered, and what the asker said. null | offered | solved | escalated
@@ -193,6 +194,21 @@ export const ticketReplies = pgTable(
   (t) => [index("ticket_replies_ticket_idx").on(t.ticketId)],
 );
 
+/**
+ * Private threads opened by /engineer: a conversation with the team, not a
+ * ticket. /e-ticket inside one turns the conversation into a ticket and
+ * records it here, so running it again updates that ticket.
+ */
+export const engineerThreads = pgTable("engineer_threads", {
+  threadId: text("thread_id").primaryKey(),
+  authorId: text("author_id").notNull(),
+  channelId: text("channel_id").notNull(),
+  topic: text("topic").notNull(),
+  project: text("project"),
+  ticketId: integer("ticket_id"),
+  createdAt: ts("created_at").notNull().defaultNow(),
+});
+
 export const incidents = pgTable("incidents", {
   id: serial("id").primaryKey(),
   category: text("category").notNull(),
@@ -214,6 +230,9 @@ export const modActions = pgTable("mod_actions", {
   result: text("result"),
   requestedAt: ts("requested_at").notNull().defaultNow(),
   completedAt: ts("completed_at"),
+  /** Who asked: a Discord user id from "Sign in with Discord", or "admin-token". Null before 2026-12-01. */
+  requestedBy: text("requested_by"),
+  requestedByName: text("requested_by_name"),
 });
 
 export const simRuns = pgTable("sim_runs", {

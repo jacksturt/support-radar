@@ -1,6 +1,6 @@
 // SR-079 – SR-081: self-serve help, /ticket requests and organisations.
 // Discord can't be driven from a test, so the bot's real functions (findHelp,
-// answerHelp, createRequestTicket) run against the e2e database, and the
+// answerHelp, createRequestTicket, recordOffer) run against the e2e database, and the
 // dashboard is checked for what they produce.
 import { sql } from "./db.js";
 import { E2E_DB } from "./db.js";
@@ -73,19 +73,25 @@ test("SR-079 \"That solved it\" resolves the ticket", async ({ page }) => {
   await expect(panel(page).getByRole("button").filter({ hasText: "Connecting app to Postgres" })).toContainText("✅ self-served");
 });
 
-test("SR-080 a /ticket request becomes an open ticket with its thread", async ({ page }) => {
+test("SR-080 a /ticket request is a ticket on the dashboard, with no thread until staff open one", async ({ page }) => {
   const { db } = await import("@radar/shared");
-  const { createRequestTicket, attachTicketThread } = await import("../apps/bot/src/tickets.js");
+  const { createRequestTicket } = await import("../apps/bot/src/tickets.js");
+  const { findHelp, recordOffer } = await import("../apps/bot/src/self-serve.js");
   await openDashboard(page);
   const id = await db.transaction((tx) =>
     createRequestTicket(tx, { authorId: "demo-powder", channelId: "demo-help", title: "Volume files disappear after redeploy", category: "deploy", priority: "medium", summary: "Uploads written to /data are gone after each deploy." }),
   );
-  await db.transaction((tx) => attachTicketThread(tx, id, "555555555555555555"));
+  // The help went in the member's private reply, which has no link.
+  const help = await findHelp({ id, title: "Volume files disappear after redeploy", summary: "Uploads written to /data are gone after each deploy.", category: "deploy" });
+  expect(help.docs.length).toBeGreaterThan(0);
+  await recordOffer(id, help, null);
+
   const row = panel(page).getByRole("button").filter({ hasText: "Volume files disappear after redeploy" });
-  await expect(row).toContainText("● thread open");
+  await expect(row).toContainText("📚 docs sent");
+  await expect(row).not.toContainText("● thread open");
   await row.click();
   await expect(page.getByText("Uploads written to /data are gone after each deploy.")).toBeVisible();
-  await expect(page.getByText("✓ Thread open in Discord")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Open ticket thread in Discord" })).toBeVisible();
 });
 
 test("SR-081 organisations: tickets show the org, the drawer lists the org's other tickets, and a moderator can set it", async ({ page }) => {

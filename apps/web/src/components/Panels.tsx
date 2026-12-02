@@ -462,6 +462,7 @@ export function AuditLog({ actions, authors }: { actions: ModActionDTO[]; author
                   : `${AUDIT_VERB[a.type] ?? a.type} ${authors[a.targetAuthorId ?? ""]?.displayName ?? a.targetAuthorId}`}</span>
               <span className="ml-auto text-ink-500">{timeAgo(a.requestedAt)}</span>
             </div>
+            {a.requestedBy && <div className="mt-0.5 text-ink-400">by {a.requestedBy}</div>}
             {a.result && <div className="mt-0.5 text-ink-500">{a.result}</div>}
           </div>
         ))}
@@ -585,18 +586,14 @@ export function TicketDrawer({
           )}
           {ticket.engineer ? (
             <section className="space-y-2 rounded-lg bg-sky-500/5 p-3 ring-1 ring-sky-500/30">
-              <div className="text-xs font-semibold text-sky-200">🛠 Asked for an engineer with /engineer · {timeAgo(ticket.engineer.requestedAt)}</div>
+              <div className="text-xs font-semibold text-sky-200">🛠 From an /engineer conversation · started {timeAgo(ticket.engineer.requestedAt)}</div>
+              <p className="text-sm leading-relaxed text-ink-200">{ticket.summary}</p>
               {ticket.engineer.details && <p className="whitespace-pre-wrap text-sm leading-relaxed text-ink-100">{ticket.engineer.details}</p>}
               <div className="text-xs text-ink-300">Project: {ticket.engineer.project || "not provided"}</div>
               <div className="flex flex-wrap gap-2 text-xs">
                 {ticket.engineer.threadUrl && (
                   <a href={ticket.engineer.threadUrl} target="_blank" rel="noreferrer" className="rounded-md px-2 py-1 text-sky-200 ring-1 ring-sky-400/40 hover:bg-sky-500/10">
-                    Reply in their private thread ↗
-                  </a>
-                )}
-                {ticket.engineer.staffThreadUrl && (
-                  <a href={ticket.engineer.staffThreadUrl} target="_blank" rel="noreferrer" className="rounded-md px-2 py-1 text-sky-200 ring-1 ring-sky-400/40 hover:bg-sky-500/10">
-                    Staff discussion ↗
+                    Open the conversation ↗
                   </a>
                 )}
               </div>

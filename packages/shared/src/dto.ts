@@ -143,7 +143,7 @@ export type TicketDTO = {
    */
   scamTargeted: boolean;
   /** Set when the member asked for a human with /engineer. */
-  engineer: { requestedAt: string; details: string | null; project: string | null; threadUrl: string | null; staffThreadUrl: string | null } | null;
+  engineer: { requestedAt: string; details: string | null; project: string | null; threadUrl: string | null } | null;
   /** Docs and earlier answers the bot offered, and the asker's response (null until offered). */
   selfServe: { state: "offered" | "solved" | "escalated"; help: HelpOffered | null } | null;
   /** Linear issue created for this ticket (urgent/high only), if any. */
@@ -184,6 +184,8 @@ export type ModActionDTO = {
   completedAt: string | null;
   /** For a timeout that succeeded: when it ends in Discord. */
   until: string | null;
+  /** The moderator who asked ("Admin token" when the shared token was used); null for actions from before sign-in existed. */
+  requestedBy: string | null;
 };
 
 export type SimRunDTO = {

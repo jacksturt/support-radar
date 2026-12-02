@@ -127,83 +127,11 @@ async function detectIncident(tx: Tx, category: string): Promise<void> {
   }
 }
 
-export type EngineerRequest = {
-  authorId: string;
-  channelId: string;
-  title: string;
-  category: string;
-  priority: string;
-  details: string;
-  project: string | null;
-  /** The member's private thread, stored as the ticket's Discord thread. */
-  userThreadId: string | null;
-  /** Earlier versions also opened a staff thread; null now. */
-  staffThreadId: string | null;
-};
-
-/**
- * Record a /engineer request as a ticket so it shows on the dashboard (and,
- * for urgent/high, in Linear). Merges into the member's active ticket in the
- * same category, like a follow-up message would, so a question that escalates
- * to /engineer stays one ticket. Takes the same per-author lock as the
- * analyzer, so it can't race a message from the same person into a duplicate.
- */
-export async function upsertEngineerTicket(tx: Tx, req: EngineerRequest): Promise<{ ticketId: number; created: boolean }> {
-  await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${"author:" + req.authorId}))`);
-  const engineer = {
-    engineerRequestedAt: new Date(),
-    engineerDetails: req.details,
-    engineerProject: req.project,
-    engineerStaffThreadId: req.staffThreadId,
-  };
-  const [existing] = await tx
-    .select()
-    .from(tickets)
-    .where(
-      and(
-        eq(tickets.authorId, req.authorId),
-        eq(tickets.category, req.category),
-        inArray(tickets.status, ["suggested", "open"]),
-        gt(tickets.updatedAt, new Date(Date.now() - MERGE_WINDOW_MS)),
-      ),
-    )
-    .orderBy(desc(tickets.updatedAt))
-    .limit(1);
-
-  if (existing) {
-    const thread = existing.discordThreadId ?? req.userThreadId;
-    await tx
-      .update(tickets)
-      .set({ ...engineer, priority: maxPriority(existing.priority, req.priority), discordThreadId: thread, status: thread ? "open" : existing.status, updatedAt: new Date() })
-      .where(eq(tickets.id, existing.id));
-    await emit("ticket.changed", existing.id, tx);
-    return { ticketId: existing.id, created: false };
-  }
-
-  const [row] = await tx
-    .insert(tickets)
-    .values({
-      ...engineer,
-      title: req.title,
-      category: req.category,
-      priority: req.priority,
-      summary: req.details,
-      authorId: req.authorId,
-      channelId: req.channelId,
-      messageIds: [],
-      discordThreadId: req.userThreadId,
-      status: req.userThreadId ? "open" : "suggested",
-    })
-    .returning({ id: tickets.id });
-  await emit("ticket.changed", row!.id, tx);
-  await detectIncident(tx, req.category);
-  return { ticketId: row!.id, created: true };
-}
-
 /**
  * Record a /ticket request. Always a new ticket: the member asked for one
- * explicitly. It starts `suggested` and becomes `open` once its public thread
- * exists (attachTicketThread). No source message, so messageIds is empty.
+ * explicitly. It starts `suggested` in the triage queue with no Discord
+ * thread; staff open one from the dashboard if it needs a conversation
+ * (openThread in mod-actions.ts). No source message, so messageIds is empty.
  */
 export async function createRequestTicket(
   tx: Tx,
@@ -219,7 +147,41 @@ export async function createRequestTicket(
   return row!.id;
 }
 
-export async function attachTicketThread(tx: Tx, ticketId: number, threadId: string): Promise<void> {
-  await tx.update(tickets).set({ discordThreadId: threadId, status: "open", updatedAt: new Date() }).where(eq(tickets.id, ticketId));
-  await emit("ticket.changed", ticketId, tx);
+/** What /e-ticket writes from an /engineer conversation (Claude's draft, or the fallback). */
+export type ThreadTicketDraft = { title: string; category: string; priority: string; summary: string; details: string };
+export type EngineerThreadRow = typeof schema.engineerThreads.$inferSelect;
+
+/**
+ * Turn an /engineer thread into a ticket, or update the one it already made:
+ * running /e-ticket again refreshes the same ticket rather than adding another.
+ * The ticket is marked 🛠 (engineerRequestedAt), points at the thread, and is
+ * open from the start because an engineer is already talking to the member.
+ */
+export async function saveThreadTicket(tx: Tx, thread: EngineerThreadRow, draft: ThreadTicketDraft): Promise<{ ticketId: number; created: boolean }> {
+  await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${"author:" + thread.authorId}))`);
+  const fields = {
+    title: draft.title,
+    category: draft.category,
+    priority: draft.priority,
+    summary: draft.summary,
+    engineerDetails: draft.details,
+    engineerProject: thread.project,
+    discordThreadId: thread.threadId,
+    updatedAt: new Date(),
+  };
+  const existing = thread.ticketId ? await tx.query.tickets.findFirst({ where: (t, { eq }) => eq(t.id, thread.ticketId!) }) : null;
+  if (existing) {
+    // Keep a resolved/dismissed ticket's status: re-running only refreshes the write-up.
+    await tx.update(tickets).set(fields).where(eq(tickets.id, existing.id));
+    await emit("ticket.changed", existing.id, tx);
+    return { ticketId: existing.id, created: false };
+  }
+  const [row] = await tx
+    .insert(tickets)
+    .values({ ...fields, authorId: thread.authorId, channelId: thread.channelId, messageIds: [], status: "open", engineerRequestedAt: thread.createdAt })
+    .returning({ id: tickets.id });
+  await tx.update(schema.engineerThreads).set({ ticketId: row!.id }).where(eq(schema.engineerThreads.threadId, thread.threadId));
+  await emit("ticket.changed", row!.id, tx);
+  await detectIncident(tx, draft.category);
+  return { ticketId: row!.id, created: true };
 }
