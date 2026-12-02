@@ -16,7 +16,7 @@
 // Every moderator action records who asked (mod_actions.requested_by).
 // See /docs/decisions#moderator-auth.
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
-import { optionalEnv } from "@radar/shared";
+import { liveIntegrations, optionalEnv } from "@radar/shared";
 import type { Context, Hono, MiddlewareHandler } from "hono";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 
@@ -36,8 +36,13 @@ const b64 = (b: Buffer | string) => Buffer.from(b).toString("base64url");
 const secret = () => optionalEnv("SESSION_SECRET");
 const sign = (data: string) => createHmac("sha256", secret()).update(data).digest("base64url");
 
+/**
+ * Off in PR environments even though they copy the credentials: Discord only
+ * redirects to registered URLs, and a preview's generated domain isn't one, so
+ * the button would fail with "Invalid OAuth2 redirect_uri". Previews use the admin token.
+ */
 export function discordLoginConfigured(): boolean {
-  return Boolean(optionalEnv("DISCORD_CLIENT_ID") && optionalEnv("DISCORD_CLIENT_SECRET") && secret() && optionalEnv("GUILD_ID"));
+  return liveIntegrations() && Boolean(optionalEnv("DISCORD_CLIENT_ID") && optionalEnv("DISCORD_CLIENT_SECRET") && secret() && optionalEnv("GUILD_ID"));
 }
 
 /** `<payload>.<signature>`; payload is base64url JSON. */
