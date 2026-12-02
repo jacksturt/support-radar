@@ -1,6 +1,7 @@
 // Linear sync. Urgent and high tickets get a Linear issue automatically, and
 // the two stay in step:
-//   ticket created/upgraded to urgent|high -> issueCreate (category label, priority, source messages)
+//   ticket created/upgraded to urgent|high -> issueCreate (category label, priority, source messages), unassigned
+//   moderator clicks "Create Linear issue"  -> issueCreate now, any priority, assigned to them if they connected Linear
 //   follow-up merged into the ticket       -> commentCreate with the new messages
 //   ticket resolved / dismissed / reopened -> issue moved to Done / Canceled / Todo
 //   issue moved in Linear (webhook)        -> ticket resolved / dismissed / reopened
@@ -96,14 +97,17 @@ async function messageBlock(ids: number[]): Promise<string> {
 
 type Ticket = typeof tickets.$inferSelect;
 
-async function createIssue(ticket: Ticket): Promise<void> {
+type CreateOptions = { assigneeId?: string | null; requestedBy?: string };
+export type CreateResult = { ok: true; identifier: string; url: string; assigned: boolean } | { ok: false; error: string };
+
+async function createIssue(ticket: Ticket, opts: CreateOptions = {}): Promise<CreateResult> {
   // Claim: only one replica gets past this.
   const [claimed] = await db
     .update(tickets)
     .set({ linearStateType: "creating", linearClaimedAt: new Date() })
     .where(and(eq(tickets.id, ticket.id), isNull(tickets.linearIssueId), isNull(tickets.linearStateType)))
     .returning();
-  if (!claimed) return;
+  if (!claimed) return { ok: false, error: "This ticket already has a Linear issue (or one is being created)." };
   try {
     const t = await getTeam();
     const [author] = await db.select({ name: authors.displayName }).from(authors).where(eq(authors.id, claimed.authorId));
@@ -124,21 +128,36 @@ async function createIssue(ticket: Ticket): Promise<void> {
         : []),
       ...(claimed.messageIds.length ? ["### From Discord", await messageBlock(claimed.messageIds)] : []),
       "",
-      "_Created automatically by Sturt's Station. Moving this issue to Done or Canceled resolves or dismisses the ticket._",
+      opts.requestedBy
+        ? `_Created from Sturt's Station by ${opts.requestedBy}. Moving this issue to Done or Canceled resolves or dismisses the ticket._`
+        : "_Created automatically by Sturt's Station. Moving this issue to Done or Canceled resolves or dismisses the ticket._",
     ].join("\n");
-    const data = await gql<{ issueCreate: { issue: { id: string; identifier: string; url: string; state: { type: string } } } }>(
-      `mutation($input: IssueCreateInput!) { issueCreate(input: $input) { issue { id identifier url state { type } } } }`,
-      {
-        input: {
-          teamId: t.id,
-          title: claimed.title,
-          description,
-          priority: LINEAR_PRIORITY[claimed.priority] ?? 0,
-          labelIds: [await labelId("sturts-station"), await labelId(claimed.category.replace("_", " "))],
-          stateId: await stateId("unstarted"),
-        },
-      },
-    );
+    const input = {
+      teamId: t.id,
+      title: claimed.title,
+      description,
+      priority: LINEAR_PRIORITY[claimed.priority] ?? 0,
+      labelIds: [await labelId("sturts-station"), await labelId(claimed.category.replace("_", " "))],
+      stateId: await stateId("unstarted"),
+    };
+    const create = (extra: Record<string, unknown>) =>
+      gql<{ issueCreate: { issue: { id: string; identifier: string; url: string; state: { type: string } } } }>(
+        `mutation($input: IssueCreateInput!) { issueCreate(input: $input) { issue { id identifier url state { type } } } }`,
+        { input: { ...input, ...extra } },
+      );
+    // Assign to the moderator who asked. If Linear refuses (say they're not on
+    // this team), still create the issue, unassigned, rather than lose it.
+    let assigned = false;
+    let data;
+    if (opts.assigneeId) {
+      try {
+        data = await create({ assigneeId: opts.assigneeId });
+        assigned = true;
+      } catch (err) {
+        console.error(`[linear] assigning ticket #${claimed.id} failed, creating unassigned:`, (err as Error).message);
+      }
+    }
+    data ??= await create({});
     const issue = data.issueCreate.issue;
     await db.transaction(async (tx) => {
       await tx
@@ -154,12 +173,22 @@ async function createIssue(ticket: Ticket): Promise<void> {
         .where(eq(tickets.id, claimed.id));
       await emit("ticket.changed", claimed.id, tx);
     });
-    console.log(`[linear] ticket #${claimed.id} -> ${issue.identifier}`);
+    console.log(`[linear] ticket #${claimed.id} -> ${issue.identifier}${assigned ? " (assigned)" : ""}`);
+    return { ok: true, identifier: issue.identifier, url: issue.url, assigned };
   } catch (err) {
     // Release the claim so a later change or the sweep retries.
     await db.update(tickets).set({ linearStateType: null, linearClaimedAt: null, linearError: (err as Error).message }).where(eq(tickets.id, claimed.id));
     console.error(`[linear] creating issue for ticket #${claimed.id} failed:`, (err as Error).message);
+    return { ok: false, error: (err as Error).message };
   }
+}
+
+/** "Create Linear issue" from the dashboard: now, whatever the priority, assigned to the moderator if they linked Linear. */
+export async function createIssueNow(ticketId: number, opts: CreateOptions): Promise<CreateResult> {
+  if (!linearEnabled || !liveIntegrations()) return { ok: false, error: "Linear isn't connected in this environment." };
+  const [ticket] = await db.select().from(tickets).where(eq(tickets.id, ticketId));
+  if (!ticket) return { ok: false, error: "No such ticket." };
+  return createIssue(ticket, opts);
 }
 
 async function commentNewMessages(ticket: Ticket): Promise<void> {

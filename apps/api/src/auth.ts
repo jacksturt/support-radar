@@ -61,6 +61,27 @@ export function verifySession(token: string, now = Date.now()): Moderator | null
   }
 }
 
+/** A short-lived signed value (OAuth state that has to carry who started the flow). */
+export function seal(data: Record<string, unknown>, ttlMs: number, now = Date.now()): string {
+  const payload = b64(JSON.stringify({ ...data, exp: now + ttlMs }));
+  return `${payload}.${sign(payload)}`;
+}
+
+export function unseal<T extends Record<string, unknown>>(token: string, now = Date.now()): T | null {
+  if (!secret()) return null;
+  const [payload, mac] = token.split(".");
+  if (!payload || !mac) return null;
+  const expected = Buffer.from(sign(payload));
+  const given = Buffer.from(mac);
+  if (expected.length !== given.length || !timingSafeEqual(expected, given)) return null;
+  try {
+    const data = JSON.parse(Buffer.from(payload, "base64url").toString()) as T & { exp: number };
+    return data.exp > now ? data : null;
+  } catch {
+    return null;
+  }
+}
+
 function fromAdminToken(token: string): Moderator | null {
   const admin = optionalEnv("ADMIN_TOKEN");
   if (!admin) return null;
@@ -81,7 +102,7 @@ export const requireModerator: MiddlewareHandler<AuthEnv> = async (c, next) => {
 };
 
 /** The dashboard origins a sign-in may return to (CORS_ORIGINS, plus localhost in dev). Anything else could steal the token. */
-function allowedReturn(url: string | undefined): string | null {
+export function allowedReturn(url: string | undefined): string | null {
   if (!url) return null;
   let origin: string;
   try {
@@ -95,8 +116,10 @@ function allowedReturn(url: string | undefined): string | null {
   return allowed.includes(origin) ? origin : null;
 }
 
+/** The API's public URL (PUBLIC_API_URL on Railway), for OAuth callbacks. */
+export const publicApiUrl = (c: Context) => optionalEnv("PUBLIC_API_URL", new URL(c.req.url).origin).replace(/\/$/, "");
 /** The callback URL registered in the Discord developer portal. */
-const redirectUri = (c: Context) => `${optionalEnv("PUBLIC_API_URL", new URL(c.req.url).origin).replace(/\/$/, "")}/api/auth/discord/callback`;
+const redirectUri = (c: Context) => `${publicApiUrl(c)}/api/auth/discord/callback`;
 
 type DiscordGuild = { id: string; owner: boolean; permissions: string };
 type DiscordUser = { id: string; username: string; global_name: string | null; avatar: string | null };
@@ -110,8 +133,6 @@ export function canModerate(guild: DiscordGuild | undefined): boolean {
 }
 
 export function mountAuth(app: Hono<AuthEnv>): void {
-  app.get("/api/auth/config", (c) => c.json({ discord: discordLoginConfigured() }));
-
   app.get("/api/auth/me", requireModerator, (c) => c.json(c.get("moderator")));
 
   // Step 1: send the browser to Discord, remembering where to come back to.

@@ -503,11 +503,14 @@ export function TicketDrawer({
   onOpenAuthor,
   onOpenHistory,
   onOpenTicket,
+  linear = null,
 }: {
   ticket: TicketDTO;
   /** Every ticket in the store, for "also from this organisation". */
   tickets?: TicketDTO[];
   isAdmin: boolean;
+  /** Linear is connected here: offer "Create Linear issue". assignee = the signed-in moderator's linked Linear name, if any. */
+  linear?: { assignee: string | null } | null;
   onClose: () => void;
   onError: (m: string) => void;
   onOpenTicket?: (id: number) => void;
@@ -519,6 +522,7 @@ export function TicketDrawer({
   const [replies, setReplies] = useState<TicketReplyDTO[]>([]);
   const [scams, setScams] = useState<MessageDTO[]>([]);
   const [requested, setRequested] = useState(false);
+  const [creatingIssue, setCreatingIssue] = useState(false);
   useEffect(() => {
     api<{ messages: MessageDTO[]; replies: TicketReplyDTO[]; scams?: MessageDTO[] }>(`/api/tickets/${ticket.id}`)
       .then((r) => {
@@ -537,6 +541,14 @@ export function TicketDrawer({
       setRequested(false);
       onError(e.message);
     });
+  };
+
+  // The issue link appears when ticket.changed arrives with it.
+  const createIssue = () => {
+    setCreatingIssue(true);
+    api(`/api/tickets/${ticket.id}/linear`, { method: "POST", admin: true })
+      .catch((e) => onError(e.message))
+      .finally(() => setCreatingIssue(false));
   };
 
   return (
@@ -619,10 +631,25 @@ export function TicketDrawer({
                 target="_blank"
                 rel="noreferrer"
                 className="rounded-md bg-indigo-500/10 px-2.5 py-1.5 text-xs font-medium text-indigo-200 ring-1 ring-indigo-400/30 hover:bg-indigo-500/20"
-                title="Linear issue created automatically for urgent and high tickets. Status syncs both ways."
+                title="Linear issue for this ticket. Status syncs both ways."
               >
                 ◆ {ticket.linear.identifier} in Linear ↗
               </a>
+            )}
+            {!ticket.linear && linear && (
+              <Button
+                disabled={!isAdmin || creatingIssue}
+                onClick={createIssue}
+                title={
+                  !isAdmin
+                    ? "Sign in as a moderator first"
+                    : linear.assignee
+                      ? `Create a Linear issue for this ticket, assigned to ${linear.assignee}`
+                      : "Create a Linear issue for this ticket (unassigned: connect Linear in the Admin panel to have it assigned to you)"
+                }
+              >
+                {creatingIssue ? "Creating issue…" : linear.assignee ? "◆ Create Linear issue (assign to me)" : "◆ Create Linear issue"}
+              </Button>
             )}
             {ticket.status !== "resolved" && (
               <Button disabled={!isAdmin} onClick={() => setStatus("resolved")}>

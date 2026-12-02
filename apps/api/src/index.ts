@@ -1,5 +1,5 @@
 import { serve } from "@hono/node-server";
-import { BudgetExceededError, db, emit, HELPER_ROLE, MOD_MESSAGE_MAX, optionalEnv, pool, schema, SCENARIOS } from "@radar/shared";
+import { BudgetExceededError, db, emit, HELPER_ROLE, liveIntegrations, MOD_MESSAGE_MAX, optionalEnv, pool, schema, SCENARIOS } from "@radar/shared";
 import type { SnapshotDTO } from "@radar/shared/dto";
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { Hono, type Context } from "hono";
@@ -9,8 +9,9 @@ import { logger } from "hono/logger";
 import { streamSSE } from "hono/streaming";
 import { z } from "zod";
 import { freshen, suggestPoints } from "./assist.js";
-import { mountAuth, requireModerator, type AuthEnv } from "./auth.js";
-import { handleWebhook, startLinearSync, verifyWebhook } from "./linear.js";
+import { discordLoginConfigured, mountAuth, requireModerator, type AuthEnv } from "./auth.js";
+import { linearLinkFor, linearLoginConfigured, mountLinearAuth } from "./linear-auth.js";
+import { createIssueNow, handleWebhook, linearEnabled, startLinearSync, verifyWebhook } from "./linear.js";
 import {
   activeIncidents,
   channelList,
@@ -133,9 +134,26 @@ app.post("/webhooks/linear", async (c) => {
 // ---------- moderator actions (Sign in with Discord, or ADMIN_TOKEN: auth.ts) ----------
 
 mountAuth(app);
+mountLinearAuth(app);
 const admin = requireModerator;
 
-app.post("/api/admin/check", admin, (c) => c.json({ ok: true, moderator: c.get("moderator") }));
+/** What this environment offers: Discord sign-in, Connect Linear, and Linear issues at all. */
+app.get("/api/auth/config", (c) => c.json({ discord: discordLoginConfigured(), linearLogin: linearLoginConfigured(), linear: linearEnabled && liveIntegrations() }));
+
+app.post("/api/admin/check", admin, async (c) => {
+  const moderator = c.get("moderator");
+  const link = moderator.via === "discord" ? await linearLinkFor(moderator.id) : null;
+  return c.json({ ok: true, moderator: { ...moderator, linear: link ? { name: link.linearName } : null } });
+});
+
+// Create the ticket's Linear issue now (any priority), assigned to the moderator if they connected Linear.
+app.post("/api/tickets/:id/linear", admin, async (c) => {
+  const moderator = c.get("moderator");
+  const link = moderator.via === "discord" ? await linearLinkFor(moderator.id) : null;
+  const result = await createIssueNow(Number(c.req.param("id")), { assigneeId: link?.linearUserId ?? null, requestedBy: moderator.name });
+  if (!result.ok) return c.json({ error: result.error }, 409);
+  return c.json({ ...result, assignee: result.assigned ? link!.linearName : null }, 201);
+});
 
 // Edit history reveals deleted text, so it's behind the moderator token.
 app.get("/api/messages/:id/history", admin, async (c) => {

@@ -48,6 +48,9 @@ export default defineRailway(() => {
       LINEAR_API_KEY: preserve(),
       LINEAR_TEAM_KEY: preserve(),
       LINEAR_WEBHOOK_SECRET: preserve(),
+      // Connect Linear (apps/api/src/linear-auth.ts): the OAuth application that links a moderator's Linear account.
+      LINEAR_CLIENT_ID: preserve(),
+      LINEAR_CLIENT_SECRET: preserve(),
     },
   });
 

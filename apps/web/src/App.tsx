@@ -1,6 +1,6 @@
 import type { IncidentDTO, SimRunDTO, StatsDTO } from "@radar/shared/dto";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { api, discordSignInUrl, getToken, setToken, takeSignInFromUrl, type Moderator } from "./api";
+import { api, discordSignInUrl, getToken, setToken, takeSignInFromUrl, type AuthConfig, type Moderator } from "./api";
 import { Feed } from "./components/Feed";
 import { AuthorProfile } from "./components/AuthorProfile";
 import { MessageHistory } from "./components/MessageHistory";
@@ -127,6 +127,7 @@ function AdminDrawer({
   onClose,
   moderator,
   onSignedIn,
+  config,
   scenarios,
   sim,
   onError,
@@ -135,17 +136,25 @@ function AdminDrawer({
   onClose: () => void;
   moderator: Moderator | null;
   onSignedIn: (m: Moderator | null) => void;
+  config: AuthConfig | null;
   scenarios: { id: string; name: string; description: string }[];
   sim: SimRunDTO | null;
   onError: (m: string) => void;
 }) {
   const [value, setValue] = useState("");
   const [checking, setChecking] = useState(false);
-  const [discord, setDiscord] = useState<boolean | null>(null);
-  useEffect(() => {
-    if (open && discord === null) api<{ discord: boolean }>("/api/auth/config").then((r) => setDiscord(r.discord), () => setDiscord(false));
-  }, [open, discord]);
+  const discord = config ? config.discord : null;
   if (!open) return null;
+  const connectLinear = () =>
+    api<{ url: string }>("/api/auth/linear/start", { body: { return: window.location.origin }, admin: true }).then(
+      (r) => window.location.assign(r.url),
+      (e) => onError((e as Error).message),
+    );
+  const disconnectLinear = () =>
+    api("/api/auth/linear", { method: "DELETE", admin: true }).then(
+      () => onSignedIn(moderator ? { ...moderator, linear: null } : null),
+      (e) => onError((e as Error).message),
+    );
   const isAdmin = moderator !== null;
   const running = sim && (sim.status === "pending" || sim.status === "running");
 
@@ -193,7 +202,26 @@ function AdminDrawer({
                 Sign out
               </Button>
             </div>
-          ) : (
+          ) : null}
+          {moderator?.via === "discord" && config?.linearLogin && (
+            <div className="flex items-center gap-2 rounded-md bg-ink-850 p-2.5 text-xs ring-1 ring-ink-800" aria-label="Linear account">
+              <span className="text-indigo-300">◆</span>
+              {moderator.linear ? (
+                <>
+                  <span className="min-w-0 flex-1 truncate">Linear: {moderator.linear.name} · issues you create are assigned to you</span>
+                  <Button variant="ghost" onClick={disconnectLinear}>
+                    Disconnect
+                  </Button>
+                </>
+              ) : (
+                <>
+                  <span className="min-w-0 flex-1 text-ink-400">Connect Linear so issues you create are assigned to you</span>
+                  <Button onClick={connectLinear}>Connect Linear</Button>
+                </>
+              )}
+            </div>
+          )}
+          {!moderator && (
             <>
               {discord && (
                 <a href={discordSignInUrl()} className="flex items-center justify-center gap-2 rounded-md bg-[#5865F2] px-3 py-2 text-sm font-medium text-white hover:bg-[#4752c4]">
@@ -284,6 +312,7 @@ export function App() {
   const [historyId, setHistoryId] = useState<number | null>(null);
   const [adminOpen, setAdminOpen] = useState(false);
   const [moderator, setModerator] = useState<Moderator | null>(null);
+  const [authConfig, setAuthConfig] = useState<AuthConfig | null>(null);
   const isAdmin = moderator !== null;
   const [toast, setToast] = useState<string | null>(null);
 
@@ -301,9 +330,10 @@ export function App() {
 
   // Pick up a Discord sign-in from the URL, then validate the remembered credential once on load.
   useEffect(() => {
-    const error = takeSignInFromUrl();
-    if (error) {
-      notify(error);
+    api<AuthConfig>("/api/auth/config").then(setAuthConfig, () => setAuthConfig({ discord: false, linearLogin: false, linear: false }));
+    const { error, notice } = takeSignInFromUrl();
+    if (error || notice) {
+      notify(error ?? notice!);
       setAdminOpen(true);
     }
     if (getToken())
@@ -562,6 +592,7 @@ export function App() {
           tickets={Object.values(state.tickets)}
           onOpenTicket={setTicketId}
           isAdmin={isAdmin}
+          linear={authConfig?.linear ? { assignee: moderator?.linear?.name ?? null } : null}
           onClose={() => setTicketId(null)}
           onError={notify}
           onOpenAuthor={(id) => {
@@ -578,6 +609,7 @@ export function App() {
         onClose={() => setAdminOpen(false)}
         moderator={moderator}
         onSignedIn={setModerator}
+        config={authConfig}
         scenarios={state.scenarios}
         sim={state.sim}
         onError={notify}

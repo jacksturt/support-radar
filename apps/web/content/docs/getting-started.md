@@ -66,6 +66,7 @@ Everything lives in one `.env` at the repo root; every service loads it ([[packa
 | `LINEAR_API_KEY` | api | no | Turns on Linear sync for urgent/high tickets | [Linear](#linear). Leave empty locally unless you want real issues created from local tickets. |
 | `LINEAR_TEAM_KEY` | api | with Linear | Team identifier, e.g. `RAI` | [Linear](#linear) |
 | `LINEAR_WEBHOOK_SECRET` | api | for two-way Linear sync | Signing secret for `/webhooks/linear` | [Linear](#linear) |
+| `LINEAR_CLIENT_ID`, `LINEAR_CLIENT_SECRET` | api | for Connect Linear | OAuth application, so issues a moderator creates are assigned to them | [Linear](#linear) |
 | `VITE_DEV_TOOLS` | web (build time) | no | `true` enables /dev/checklist in a production build (it's always on in `vite dev`) | Set on Railway's web service. |
 | `ANALYZER_CONCURRENCY` | bot | no (3) | Messages analyzed at once | Raise only if you raise the Claude rate limits. |
 | `PG_POOL_MAX` | all | no | Postgres pool size per process | Rarely needed. |
@@ -136,6 +137,8 @@ Optional. Needs a Linear workspace admin.
 1. **`LINEAR_API_KEY`**: Linear → Settings → Account → **Security & access** → *Personal API keys* → **New API key**. Give it read plus create issues and comments for the support team. Starts with `lin_api_`.
 2. **`LINEAR_TEAM_KEY`**: Settings → **Teams** → your team → its **Identifier** (the prefix on issue ids: `RAI-12` means `RAI`).
 3. **`LINEAR_WEBHOOK_SECRET`** (for Linear → dashboard sync): Settings → **API** → **Webhooks** → **New webhook**. URL: `https://<your api domain>/webhooks/linear`; resource types **Issues** (and Comments); your team. Save and copy the signing secret. Locally, Linear can't reach `localhost`, so this only matters on a deployed API.
+
+4. **`LINEAR_CLIENT_ID`, `LINEAR_CLIENT_SECRET`** (optional, for Connect Linear: dashboard-created issues assigned to the moderator): Settings → **API** → **OAuth applications** → **New** (or https://linear.app/settings/api/applications/new). Callback URL: `<PUBLIC_API_URL>/api/auth/linear/callback`, e.g. `https://api-production-ea6c4345.up.railway.app/api/auth/linear/callback` (and `http://localhost:8787/api/auth/linear/callback` for local dev). Copy the client ID and secret. Needs Sign in with Discord too, since the link is stored against your Discord account.
 
 How the sync behaves is in [Linear sync](/docs/linear).
 

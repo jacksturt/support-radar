@@ -24,13 +24,13 @@ note api: sync sees desired state == stored state → no outbound call
 
 ## 1. Scope and switch
 
-- **Which tickets.** Only `urgent` and `high` ([[apps/api/src/linear.ts#const SYNCED_PRIORITIES|SYNCED_PRIORITIES]]). Every question becomes a ticket, so syncing lower priorities would flood Linear with how-tos the community already answered.
+- **Which tickets.** Automatically, only `urgent` and `high` ([[apps/api/src/linear.ts#const SYNCED_PRIORITIES|SYNCED_PRIORITIES]]). Every question becomes a ticket, so syncing lower priorities would flood Linear with how-tos the community already answered. Any other ticket gets one when a moderator clicks **Create Linear issue** (section 6).
 - **When.** A ticket gets an issue when it's created at, or merged up to, one of those priorities while still `suggested` or `open`.
 - **Off switch.** Disabled unless `LINEAR_API_KEY` and `LINEAR_TEAM_KEY` are set ([[apps/api/src/linear.ts#export const linearEnabled|linearEnabled]]); the e2e suite and local dev run with it off.
 
 ## 2. Creating the issue
 
-[[apps/api/src/linear.ts#async function createIssue(ticket: Ticket)|createIssue()]]:
+[[apps/api/src/linear.ts#async function createIssue(ticket: Ticket,|createIssue()]]:
 
 - **Claims first.** The conditional update only succeeds if there's no issue and no claim yet. Exactly one replica proceeds; the others get zero rows back and return.
 - **Builds the body.** Summary; category, priority and reporter; a link to the dashboard; then every source message quoted, with timestamp and a link to the exact Discord message ([[apps/api/src/linear.ts#async function messageBlock(|messageBlock()]], using `GUILD_ID`).
@@ -59,6 +59,29 @@ Team id, workflow states and labels are fetched once and cached ([[apps/api/src/
 
 Each replica processes Linear work through a single promise chain ([[apps/api/src/linear.ts#export function startLinearSync|startLinearSync()]]), which keeps ordering simple and stays far below Linear's rate limits. On boot and after a `LISTEN` reconnect, a [[apps/api/src/linear.ts#async function sweep()|sweep]] frees claims left by a crash (`creating` for more than 2 minutes) and re-syncs tickets from the last 24 hours ([[apps/api/src/linear.ts#const SWEEP_WINDOW|SWEEP_WINDOW]]). The window is deliberate: turning the integration on doesn't import weeks of old tickets.
 
+## 6. Created by a moderator, assigned to them
+
+A ticket without an issue shows **◆ Create Linear issue** in its drawer for moderators. It creates the issue straight away, whatever the priority ([[apps/api/src/linear.ts#export async function createIssueNow|createIssueNow()]], `POST /api/tickets/:id/linear`), with "Created from Sturt's Station by <name>" in the body. If the moderator has connected Linear, the button reads "(assign to me)" and the issue is **assigned to them**. If Linear refuses the assignee (for example they aren't on the team), the issue is still created, unassigned, rather than lost. Automatic urgent/high issues stay unassigned: nobody asked for them.
+
+**Connect Linear** ([[apps/api/src/linear-auth.ts#export function mountLinearAuth|linear-auth.ts]]) is in the Admin drawer once you've signed in with Discord:
+
+```sequence
+participants: ui=Dashboard | api=API | lin=Linear
+ui -> api: POST /api/auth/linear/start (Bearer session)
+note api: state = sealed {discord id, dashboard origin}, 10 min
+api --> ui: { url }
+ui -> lin: linear.app/oauth/authorize (scope read)
+lin --> api: GET /api/auth/linear/callback?code&state
+api -> lin: exchange code; query viewer { id name }; revoke the token
+note api: moderator_links: discord id → Linear user id + name
+api --> ui: 302 to <dashboard>/#linear=connected
+```
+
+- **Why a fetch first:** a browser redirect can't carry the dashboard's Bearer session, so the API seals the moderator's Discord id into the OAuth state ([[apps/api/src/auth.ts#export function seal|seal()]]) and reads it back on the callback.
+- **Nothing sensitive is kept.** Only the Linear user's id and name are stored; the access token is revoked as soon as the lookup is done. Issues are still created with the workspace API key, so a moderator's Linear permissions don't matter.
+- **Linked to Discord, not the admin token.** The admin token has no person behind it, so it can't connect Linear; its issues are unassigned.
+- **Off in PR environments,** like Discord sign-in: the callback URL isn't registered for preview domains, and Linear sync is off there anyway.
+
 ## Configuration
 
 | Variable | Service | Purpose |
@@ -67,6 +90,7 @@ Each replica processes Linear work through a single promise chain ([[apps/api/sr
 | `LINEAR_TEAM_KEY` | api | Team identifier, e.g. `RAI`; resolved to the team id at runtime |
 | `LINEAR_WEBHOOK_SECRET` | api | Signing secret of the webhook pointed at `<api>/webhooks/linear`, subscribed to Issues |
 | `GUILD_ID` | api | Builds Discord message links in issue bodies |
+| `LINEAR_CLIENT_ID`, `LINEAR_CLIENT_SECRET` | api | The OAuth application for Connect Linear (optional; without it, dashboard-created issues are unassigned) |
 
 ## Verification
 
@@ -75,10 +99,11 @@ Each replica processes Linear work through a single promise chain ([[apps/api/sr
 
 ## When to change this
 
-- Route by category when more than one team takes tickets; add a "Send to Linear" button if the team wants a person to decide; sync title and summary edits when they matter. [More](/docs/decisions#linear)
+- Route by category when more than one team takes tickets; turn off automatic creation if the team wants a person to decide every time (the button already exists); sync title and summary edits when they matter. [More](/docs/decisions#linear)
 
 ## Known limits
 
 - **One team.** Every synced ticket goes to `LINEAR_TEAM_KEY`; routing by category to different teams would be a lookup table.
+- **Assignment happens once, at creation.** Reassigning in Linear isn't reflected on the dashboard, and automatic issues are never assigned.
 - **Edits to the ticket title or summary aren't synced** after creation.
 - **No Linear → Discord path.** Closing an issue resolves the ticket but doesn't post in the member's thread; a person still does that.
