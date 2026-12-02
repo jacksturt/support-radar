@@ -46,7 +46,7 @@ Each entry has the same parts:
 | Replies | Reply assist, copy-only | Never for AI-written text | Relay human-written replies from the dashboard |
 | Moderator auth | Sign in with Discord; moderator = Discord permissions; signed 12 h session | A demotion must take effect immediately | Server-side sessions, or re-check roles on each request |
 | Environments | Production on `main`; a PR environment per pull request, with the bot and Linear off | Previews need real Discord traffic | A second Discord app and test server for previews |
-| Linear | Automatic for urgent/high; one team | More teams, or a different triage workflow | Route by category; ticket edits synced |
+| Linear | Automatic for urgent/high; a moderator can create any ticket's issue, assigned to them via Connect Linear | More teams, or a different triage workflow | Route by category; ticket edits synced |
 | Environments | `main` is production | A second contributor or real users | Railway PR environments and a staging environment |
 
 ## Transport and events
@@ -320,10 +320,10 @@ Each entry has the same parts:
 
 ### Linear
 
-- **Today:** urgent and high tickets become issues in one team automatically, and status syncs both ways. Exactly-once creation uses conditional updates in Postgres.
-- **Why:** every question is a ticket, so syncing them all would flood Linear; urgent and high are what engineering needs to see.
+- **Today:** urgent and high tickets become issues in one team automatically, and status syncs both ways. Exactly-once creation uses conditional updates in Postgres. A moderator can also click **Create Linear issue** on any ticket; if they've connected their Linear account (OAuth, `read` scope, token revoked after looking up who they are), the issue is assigned to them.
+- **Why:** every question is a ticket, so syncing them all would flood Linear; urgent and high are what engineering needs to see. The button covers the rest, and assigning it to whoever clicked matches how it's used: "I'll take this one". Linking stores only the Linear user id, so there's no token to leak or refresh.
 - **Change when:** more than one engineering team takes these tickets; the team wants a person to decide before an issue is created; ticket edits need to show up in Linear.
-- **Move to:** route by category to different teams (a lookup table); an optional "Send to Linear" button for lower priorities; sync title and summary edits.
+- **Move to:** route by category to different teams (a lookup table); assign automatic issues to whoever is on call; sync title and summary edits.
 - **Effort:** small for each.
 
 ## Operations

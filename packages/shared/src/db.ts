@@ -6,7 +6,7 @@ import * as schema from "./schema.js";
 
 export const pool = new pg.Pool({
   connectionString: requireEnv("DATABASE_URL"),
-  max: Number(process.env.PG_POOL_MAX ?? 10),
+  max: Number(process.env.PG_POOL_MAX) || 10,
 });
 pool.on("error", (err) => console.error("[pg] idle client error", err.message));
 

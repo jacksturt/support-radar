@@ -23,7 +23,7 @@ export type Outgoing = { id: number; event: keyof StreamEvents; data: unknown };
  * thousands of rows and can't silently drop the tail. Overridable for tests;
  * must stay well above REPLAY_OVERLAP, or every reconnect would resync.
  */
-const MAX_REPLAY = Number(process.env.REPLAY_MAX ?? 2000);
+const MAX_REPLAY = Number(process.env.REPLAY_MAX) || 2000;
 /**
  * Event ids come from a sequence, so they're assigned at INSERT, but NOTIFY is
  * delivered at COMMIT. Two concurrent transactions can therefore commit in the

@@ -209,6 +209,19 @@ export const engineerThreads = pgTable("engineer_threads", {
   createdAt: ts("created_at").notNull().defaultNow(),
 });
 
+/**
+ * A moderator's linked Linear account (Connect Linear in the Admin drawer).
+ * Keyed by their Discord id from Sign in with Discord. Only the Linear user's
+ * id and name are kept: the OAuth token is revoked right after the lookup.
+ * Issues a moderator creates from the dashboard are assigned to this user.
+ */
+export const moderatorLinks = pgTable("moderator_links", {
+  discordId: text("discord_id").primaryKey(),
+  linearUserId: text("linear_user_id").notNull(),
+  linearName: text("linear_name").notNull(),
+  linkedAt: ts("linked_at").notNull().defaultNow(),
+});
+
 export const incidents = pgTable("incidents", {
   id: serial("id").primaryKey(),
   category: text("category").notNull(),

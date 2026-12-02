@@ -369,6 +369,14 @@ export const CHECKLIST: ChecklistSection[] = [
         steps: ["Covered by the e2e test; check it against Discord with SR-089."],
       },
       {
+        id: "SR-090",
+        label: "Connect Linear: the link shows on the moderator, Disconnect removes it, and Create Linear issue refuses where Linear is off",
+        phase: "dashboard",
+        e2e: "covered",
+        e2eNote: "e2e/linear-auth.spec.ts (Linear is off in e2e; the real OAuth and issue creation are SR-091)",
+        steps: ["Covered by the e2e test; check against real Linear with SR-091."],
+      },
+      {
         id: "SR-086",
         label: "Previews keep Discord and Linear off unless LIVE_INTEGRATIONS overrides",
         phase: "dashboard",
@@ -709,6 +717,18 @@ export const CHECKLIST: ChecklistSection[] = [
           "After the deploy, check the bot logs for \"[bans] checked N dashboard bans against Discord; M lifted\": anyone already unbanned in Discord (e.g. sparticus-a-spammer) loses \"⛔ Banned\" on the dashboard.",
           'Ban a persona from the dashboard, then unban it in Discord (Server Settings → Bans). Confirm "⛔ Banned" clears within seconds and the Audit tab shows "Unbanned: <name>" by Discord.',
           'Ban it again, unban it in Discord, and re-invite the persona bot. With notifications on, confirm "⛔ <name> rejoined after a ban", and "Rejoined after a ban: <name>" in Audit.',
+        ],
+      },
+      {
+        id: "SR-091",
+        label: "Connect Linear, then Create Linear issue on a ticket: it's created and assigned to you",
+        phase: "live",
+        detail: "Needs LINEAR_CLIENT_ID and LINEAR_CLIENT_SECRET on the api service, and the callback registered in the Linear OAuth app (Getting started → Linear, step 4).",
+        steps: [
+          'Sign in with Discord. In the Admin drawer, confirm "◆ Connect Linear so issues you create are assigned to you". Click Connect Linear, approve in Linear, and confirm you return to the dashboard with "Linear connected…" and "Linear: <your name>" in the drawer.',
+          'Open a low or medium ticket with no Linear issue. Confirm "◆ Create Linear issue (assign to me)". Click it: within seconds "◆ RAI-… in Linear ↗" appears. Open it in Linear: assigned to you, labels sturts-station and the category, body says "Created from Sturt\'s Station by <your name>".',
+          "Click it again on the same ticket (or another tab): no duplicate issue.",
+          'Disconnect Linear, create an issue on another ticket: the button reads "◆ Create Linear issue" and the issue is unassigned.',
         ],
       },
       {

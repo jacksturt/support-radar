@@ -44,6 +44,8 @@ Three Discord commands, each with one job. **/engineer** is for talking to a per
 
 **Sign in with Discord.** Moderators now sign in with their Discord account instead of pasting a shared token. If you can moderate the server in Discord (owner, Administrator, Manage Server or Timeout Members), you can moderate here. The Audit tab says who did what, "by Mia". The admin token still works for scripts and previews.
 
+**Create a Linear issue from any ticket, assigned to you.** Open a ticket and click **◆ Create Linear issue**: it works at any priority, not just urgent and high. Connect your Linear account once from the Admin panel and the issue is assigned to you.
+
 **Pull requests get their own copy of Sturt's Station.** Every PR opens a Railway PR environment with its own database, API and dashboard, loaded with the demo data, so a change can be clicked through before it ships. The bot stays offline in previews, so they never touch the real Discord server or Linear.
 
 Members can be tagged with their **organisation** from their profile. Tickets show "🏢 Acme Rockets", and opening one lists that organisation's other open tickets, so two people reporting the same outage for one customer are seen together.

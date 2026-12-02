@@ -21,7 +21,7 @@ import { addRisk, lockAuthor } from "./risk.js";
 
 const { messages, analyses, authors } = schema;
 
-const CONCURRENCY = Number(process.env.ANALYZER_CONCURRENCY ?? 3);
+const CONCURRENCY = Number(process.env.ANALYZER_CONCURRENCY) || 3;
 const MAX_ATTEMPTS = 3;
 const STALE_CLAIM_MS = 2 * 60_000;
 

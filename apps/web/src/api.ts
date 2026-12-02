@@ -25,17 +25,20 @@ export const discordSignInUrl = () => `${API_URL}/api/auth/discord?return=${enco
  * `#signin_error=<reason>`). Store the session and clear the fragment so it
  * isn't bookmarked or shared. Returns the error, if any.
  */
-export function takeSignInFromUrl(): string | null {
+export function takeSignInFromUrl(): { error: string | null; notice: string | null } {
   const params = new URLSearchParams(window.location.hash.slice(1));
   const session = params.get("session");
-  const error = params.get("signin_error");
-  if (!session && !error) return null;
+  const error = params.get("signin_error") ?? params.get("linear_error");
+  const linked = params.get("linear") === "connected";
+  if (!session && !error && !linked) return { error: null, notice: null };
   if (session) setToken(session);
   history.replaceState(null, "", window.location.pathname + window.location.search);
-  return error;
+  return { error, notice: linked ? "Linear connected: issues you create from Sturt's Station are assigned to you." : null };
 }
 
-export type Moderator = { id: string; name: string; avatar: string | null; via: "discord" | "token" };
+export type Moderator = { id: string; name: string; avatar: string | null; via: "discord" | "token"; linear?: { name: string } | null };
+/** What this environment offers (GET /api/auth/config). */
+export type AuthConfig = { discord: boolean; linearLogin: boolean; linear: boolean };
 
 export class ApiError extends Error {
   constructor(public status: number, message: string) {

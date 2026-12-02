@@ -43,6 +43,7 @@ The repo root is every service's build context because npm workspaces need the r
 | `LIVE_INTEGRATIONS` | bot, simulator, api | Unset: on in production, off in PR environments. `on`/`off` overrides. |
 | `CORS_ORIGINS` | api | `https://${{web.RAILWAY_PUBLIC_DOMAIN}}` |
 | `LINEAR_API_KEY`, `LINEAR_TEAM_KEY`, `LINEAR_WEBHOOK_SECRET` | api | Secrets |
+| `LINEAR_CLIENT_ID`, `LINEAR_CLIENT_SECRET` | api | Secrets: Connect Linear |
 | `VITE_API_URL` | web | `https://${{api.RAILWAY_PUBLIC_DOMAIN}}` |
 | `ENGINEER_ROLE_ID`, `WATCH_CHANNEL_IDS` | bot | Optional |
 
