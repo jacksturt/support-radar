@@ -1,11 +1,12 @@
 # CI for Sturt's Station: typecheck plus the full Playwright e2e suite, on every
 # pull request into main and every push to main.
 #
-# The gate is Railway's: every service has "Wait for CI" on (checkSuites in
-# .railway/railway.ts), so a push to main deploys only after this workflow
-# passes on that commit. A red main never reaches production. On PRs the
-# result shows as a check; GitHub can't block the merge button on this repo
-# (private on the free plan), see docs/operations.md#ci.
+# Two gates. GitHub branch protection makes the `typecheck` and `e2e` jobs
+# required checks on main, so a PR can't merge until both pass (renaming a job
+# breaks that: update the protection too). Railway has "Wait for CI" on every
+# service (checkSuites in .railway/railway.ts), so a push to main deploys only
+# after this workflow passes on that commit, including admin pushes that skip
+# the PR. See docs/operations.md#ci.
 #
 # The suite runs exactly as it does locally (TESTING.md), except Postgres is a
 # service container instead of `npm run db`: same port (5433), same
