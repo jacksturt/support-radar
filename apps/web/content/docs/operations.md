@@ -60,7 +60,7 @@ Generated `*.up.railway.app` domains can't be declared in IaC; they were created
 | Dashboard live dot stays grey | SSE blocked or API down | `GET /healthz`; check `CORS_ORIGINS` matches the web domain. |
 | Messages stream but never get labels | Analyzer failing or budget spent | Bot logs `[analyzer]`; header shows AI spend vs budget. |
 | No Linear issues | Integration off or ticket below high | API logs `[linear] disabled` or `[linear] … failed`; check `linear_error` on the ticket. |
-| `/engineer` missing in Discord | Command registration failed | Bot logs "Talk to an Engineer setup failed": needs Manage Channels and the `applications.commands` scope. |
+| `/engineer` or `/ticket` missing in Discord | Command registration failed | Bot logs "registering /engineer and /ticket failed": the invite needs the `applications.commands` scope. |
 
 ### Access
 

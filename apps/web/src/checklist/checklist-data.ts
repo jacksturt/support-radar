@@ -632,14 +632,15 @@ export const CHECKLIST: ChecklistSection[] = [
       },
       {
         id: "SR-044",
-        label: "/engineer opens a private thread for the member and a staff thread with context",
+        label: "/engineer opens one private thread with the member, the request and the engineer role",
         phase: "live",
         steps: [
           'In #help, type "/engineer" and press Enter. Confirm nothing else is asked in chat and a form opens.',
           'In the form, pick a category and an urgency from the dropdowns, fill in "One-line summary" and "What\'s going on?", and submit.',
           'Confirm the ephemeral reply "Thanks! An engineer has been notified. Continue in #…".',
-          "Confirm a private thread with you and a greeting from the bot.",
-          "As an admin, open #talk-to-engineer (under 🔒 Staff): confirm a thread with the embed (member, category, urgency, project, link to the private thread, recent tickets, and the Sturt's Station ticket number).",
+          "Confirm one private thread with you: the bot's greeting, the request embed (category, urgency, project, ticket number), and the engineer role mentioned if ENGINEER_ROLE_ID is set (its members are added).",
+          "Confirm no second thread appears anywhere, and the thread doesn't show your other tickets or risk score.",
+          "Run /engineer from inside a thread (e.g. a /ticket thread): confirm the private thread opens in that thread's channel.",
         ],
       },
       {
@@ -665,7 +666,7 @@ export const CHECKLIST: ChecklistSection[] = [
         steps: [
           "Run /engineer in Discord (see SR-044).",
           'On the dashboard, confirm a ticket marked "🛠 ENGINEER" with your summary as its title and the urgency as its priority, at the top of its priority level.',
-          'Open it: confirm the "🛠 Asked for an engineer with /engineer" box with your details and project, and links "Reply in their private thread ↗" and "Staff discussion ↗".',
+          'Open it: confirm the "🛠 Asked for an engineer with /engineer" box with your details and project, and the link "Reply in their private thread ↗".',
           "If you already had an open ticket in the same category, confirm the request merged into it (one ticket, now marked 🛠) instead of creating a second one.",
           "If the urgency was Urgent or High, confirm a Linear issue was created for it.",
         ],

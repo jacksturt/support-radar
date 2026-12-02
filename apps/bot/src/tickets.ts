@@ -137,7 +137,8 @@ export type EngineerRequest = {
   project: string | null;
   /** The member's private thread, stored as the ticket's Discord thread. */
   userThreadId: string | null;
-  staffThreadId: string;
+  /** Earlier versions also opened a staff thread; null now. */
+  staffThreadId: string | null;
 };
 
 /**

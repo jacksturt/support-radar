@@ -24,7 +24,7 @@ test("SR-066 a /engineer request shows as a 🛠 ticket, merges into an open one
       details: "Our app loses its Postgres connection roughly every hour and reconnects after ~30s.",
       project: "https://railway.com/project/example",
       userThreadId: "111111111111111111",
-      staffThreadId: "222222222222222222",
+      staffThreadId: null,
     }),
   );
   expect(fresh.created).toBe(true);
@@ -63,7 +63,8 @@ test("SR-066 a /engineer request shows as a 🛠 ticket, merges into an open one
   await expect(drawer.getByText("Our app loses its Postgres connection")).toBeVisible();
   await expect(drawer.getByText("Project: https://railway.com/project/example")).toBeVisible();
   await expect(drawer.getByRole("link", { name: /Reply in their private thread/ })).toHaveAttribute("href", /\/111111111111111111$/);
-  await expect(drawer.getByRole("link", { name: /Staff discussion/ })).toHaveAttribute("href", /\/222222222222222222$/);
+  // One thread now: no staff discussion link.
+  await expect(drawer.getByRole("link", { name: /Staff discussion/ })).toHaveCount(0);
   // The private thread is the ticket's Discord thread, so there's no "open thread" button.
   await expect(drawer.getByText("✓ Thread open in Discord")).toBeVisible();
 });

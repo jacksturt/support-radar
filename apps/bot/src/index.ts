@@ -14,7 +14,7 @@ import {
 import { db, emit, listen, optionalEnv, requireEnv, schema } from "@radar/shared";
 import { notInArray } from "drizzle-orm";
 import { startAnalyzer } from "./analyzer.js";
-import { ENGINEER_CHANNEL, engineerCommand, ensureEngineerChannel, handleEngineerCommand, handleEngineerModal } from "./engineer.js";
+import { ENGINEER_CHANNEL, engineerCommand, handleEngineerCommand, handleEngineerModal } from "./engineer.js";
 import { handleTicketCommand, handleTicketModal, ticketCommand } from "./requests.js";
 import { handleHelpButton, offerHelp } from "./self-serve.js";
 import { ingestDelete, ingestEdit, ingestMessage } from "./ingest.js";
@@ -89,17 +89,15 @@ async function backfill(guild: Guild): Promise<void> {
 
 // A message that opens a new ticket gets self-serve help: matching docs and earlier answers.
 const analyzer = startAnalyzer({ onTicketCreated: (id) => void offerHelp(client, id).catch((err) => console.error("[self-serve]", (err as Error).message)) });
-let engineerChannel: TextChannel | null = null;
 
 client.once(Events.ClientReady, async (c) => {
   console.log(`[bot] logged in as ${c.user.tag}`);
   const guild = await c.guilds.fetch(GUILD_ID);
   try {
-    engineerChannel = await ensureEngineerChannel(guild);
     await guild.commands.set([engineerCommand.toJSON(), ticketCommand.toJSON()]);
-    console.log("[bot] registered /engineer");
+    console.log("[bot] registered /engineer and /ticket");
   } catch (err) {
-    console.error("[bot] Talk to an Engineer setup failed (needs Manage Channels and the applications.commands scope):", (err as Error).message);
+    console.error("[bot] registering /engineer and /ticket failed (needs the applications.commands scope):", (err as Error).message);
   }
   await syncChannels(guild);
   await backfill(guild);
@@ -148,8 +146,7 @@ client.on(
       else if (i.isChatInputCommand() && i.commandName === "ticket") await handleTicketCommand(i);
       // "engineer:" is the old customId (category and urgency were command options); forms opened before a deploy still submit with it.
       else if (i.isModalSubmit() && (i.customId === "engineer" || i.customId.startsWith("engineer:"))) {
-        if (!engineerChannel) throw new Error("the engineer channel isn't set up");
-        await handleEngineerModal(i, engineerChannel);
+        await handleEngineerModal(i);
       } else if (i.isModalSubmit() && i.customId === "ticket") {
         const ticketId = await handleTicketModal(i);
         if (ticketId) void offerHelp(client, ticketId).catch((err) => console.error("[self-serve]", (err as Error).message));

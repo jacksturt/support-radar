@@ -57,7 +57,7 @@ Everything lives in one `.env` at the repo root; every service loads it ([[packa
 | `ANTHROPIC_API_KEY` | bot, api, simulator | recommended | Claude API key for triage, answer checking, reply assist and persona lines | [Claude API key](#claude-api-key). Without it the bot falls back to rule-based labels only and reply assist is unavailable. |
 | `DAILY_LLM_BUDGET_USD` | bot, api, simulator | no (1.00) | Hard daily cap on Claude spend; after it, everything falls back to non-AI behavior | Pick a number. Classification costs about $0.0003 per message. |
 | `WATCH_CHANNEL_IDS` | bot | no (all) | Comma-separated channel ids to watch; empty means every text channel the bot can read | `npm run setup-server` prints them. |
-| `ENGINEER_ROLE_ID` | bot | no | Role that can see #talk-to-engineer and is pinged on `/engineer` requests | [Discord: engineer role](#discord-engineer-role) |
+| `ENGINEER_ROLE_ID` | bot | no | Role mentioned in each `/engineer` thread, which adds its members to it | [Discord: engineer role](#discord-engineer-role) |
 | `PERSONA_TOKENS` | simulator | no | JSON map of persona → bot token for the simulator | [Discord: persona bots](#discord-persona-bots) |
 | `LINEAR_API_KEY` | api | no | Turns on Linear sync for urgent/high tickets | [Linear](#linear). Leave empty locally unless you want real issues created from local tickets. |
 | `LINEAR_TEAM_KEY` | api | with Linear | Team identifier, e.g. `RAI` | [Linear](#linear) |
@@ -95,7 +95,7 @@ Then run `npm run setup-server` once: it creates the Info, Support and Community
 
 ### Discord: engineer role
 
-Optional. Server Settings → **Roles** → create a role (e.g. "Railway Team") → with Developer Mode on, right-click the role → **Copy Role ID** → `ENGINEER_ROLE_ID`. The role only takes effect when the bot creates #talk-to-engineer; if the channel already exists, add the role to it by hand (or delete the channel and restart the bot).
+Optional. Server Settings → **Roles** → create a role (e.g. "Railway Team") → with Developer Mode on, right-click the role → **Copy Role ID** → `ENGINEER_ROLE_ID`. Its members are added to each `/engineer` private thread when the bot mentions the role, as long as they can see the channel it was run from.
 
 ### Discord: persona bots
 

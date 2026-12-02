@@ -40,7 +40,7 @@ Bad actors now has a **Ban** button next to Timeout. It asks "Confirm ban?" firs
 
 Ask a question and the bot now answers first with what might already solve it: matching Railway docs pages and earlier community answers that were checked correct ([[apps/bot/src/self-serve.ts#export async function offerHelp|offerHelp()]]). Two buttons follow. **✅ That solved it** closes the ticket, and nobody had to step in. **🙋 I still need help** raises its priority and marks it "needs a human" on the dashboard, with a notification if you want one.
 
-New **/ticket**: type it, press Enter, and a form opens (category, urgency, summary, details). You get a public thread where the team and community can help, and the docs offer lands there first. **/engineer** works the same way now: no options to type, everything is in the form.
+New **/ticket**: type it, press Enter, and a form opens (category, urgency, summary, details). You get a public thread where the team and community can help, and the docs offer lands there first. **/engineer** works the same way now: no options to type, everything is in the form. And it's one thread: the private one with you, where the engineer role is mentioned so engineers join. The separate staff thread is gone.
 
 Members can be tagged with their **organisation** from their profile. Tickets show "🏢 Acme Rockets", and opening one lists that organisation's other open tickets, so two people reporting the same outage for one customer are seen together.
 
