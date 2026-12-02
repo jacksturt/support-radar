@@ -733,12 +733,12 @@ export const CHECKLIST: ChecklistSection[] = [
       },
       {
         id: "SR-092",
-        label: "CI gates merges and deploys: a PR shows typecheck and e2e, a red run blocks the merge, and Railway waits for green on main",
+        label: "CI gates deploys: a PR shows typecheck and e2e, and Railway waits for green before deploying main",
         phase: "live",
-        detail: "Needs the main ruleset (required checks typecheck and e2e) and Wait for CI on the Railway services (Operations → CI).",
+        detail: "Needs Wait for CI on the Railway services (Operations → CI). GitHub doesn't block the merge itself: the repo is private on the free plan.",
         steps: [
           'Open any PR into main. In its Checks section, confirm "CI / typecheck" and "CI / e2e" start, and that both turn green in about 4 minutes.',
-          "On a throwaway branch, break one assertion in an e2e spec and open a PR. Confirm e2e goes red, the merge button is blocked, and the run's Summary has a playwright-report artifact. Close the PR.",
+          "On a throwaway branch, break one assertion in an e2e spec and open a PR. Confirm e2e goes red with the failing test annotated, and the run's Summary has a playwright-report artifact. Close the PR without merging.",
           "Merge a green PR. In Railway, the new main deployments wait (\"Waiting for CI\") until the checks finish, then build.",
         ],
       },

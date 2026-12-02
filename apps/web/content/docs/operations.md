@@ -32,14 +32,12 @@ The repo root is every service's build context because npm workspaces need the r
 
 Every pull request into `main`, and every push to it, runs [[.github/workflows/ci.yml|.github/workflows/ci.yml]] on GitHub Actions: `typecheck`, and `e2e`, which is the whole Playwright suite. The suite runs exactly as it does locally, except that a Postgres 17 service container replaces `npm run db`. It uses the same port (5433) and the same credentials, so the test code has no CI-only paths. A failed run uploads the HTML report and traces as the `playwright-report` artifact.
 
-Two gates use these checks:
-
 | Gate | Where | What it stops |
 |---|---|---|
-| **Required checks** | GitHub ruleset on `main`: `typecheck` and `e2e` must pass, and changes arrive through a PR | Merging a PR with a red suite |
 | **Wait for CI** | Railway, on every service ([[.railway/railway.ts#checkSuites|checkSuites]]) | Deploying a `main` commit before its checks pass. If they fail, the deploy is skipped and production keeps the last good version |
+| PR checks | GitHub, on the pull request | Nothing by itself: `typecheck` and `e2e` show red or green, and you merge on green |
 
-Why both: the ruleset protects `main`, and Wait for CI protects production even when something reaches `main` without a PR, for example an admin bypass or a direct push.
+GitHub can make those checks required, which greys out the merge button, but only on public repos or with GitHub Pro. This repo is private on the free plan, so the hard gate sits in front of production instead of in front of `main`. A red merge leaves `main` red until the next fix, but nothing broken deploys.
 
 Railway doesn't run test jobs. It builds and runs services, and its GitHub integration reads commit check results, which is how Wait for CI works. That's why the tests themselves run on GitHub Actions. A test job built as a Railway service could fail its own deploy, but GitHub would have no check to block a merge with.
 
