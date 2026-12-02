@@ -121,7 +121,7 @@ async function persist(msg: Claimed, r: Result): Promise<void> {
     .filter(([, c]) => c >= LABEL_THRESHOLD)
     .map(([l]) => l);
 
-  const replyId = await db.transaction(async (tx) => {
+  const result = await db.transaction(async (tx) => {
     // One author at a time: keeps risk math and ticket merging race-free.
     await lockAuthor(tx, msg.authorId);
 
@@ -152,11 +152,13 @@ async function persist(msg: Claimed, r: Result): Promise<void> {
       await addRisk(tx, msg.authorId, msg.id, delta, added);
     }
 
-    if (r.ticket) await upsertTicket(tx, msg, r.ticket);
+    const ticket = r.ticket ? await upsertTicket(tx, msg, r.ticket) : null;
     const linked = await linkAnswer(tx, msg, r.intent);
     await emit("analysis.done", msg.id, tx);
-    return linked;
+    return { linked, newTicket: ticket?.created ? ticket.ticketId : null };
   });
+  const { linked: replyId, newTicket } = result;
+  if (newTicket) hooks.onTicketCreated?.(newTicket);
   // Checking an answer is a slower LLM call; do it after commit so the feed
   // and the author lock aren't held up.
   if (replyId) void checkLinkedAnswer(replyId).catch((err) => console.error("[answers]", (err as Error).message));
@@ -179,7 +181,12 @@ async function processOne(msg: Claimed): Promise<void> {
   }
 }
 
-export function startAnalyzer(): { wake: () => void } {
+/** Set by startAnalyzer: what to do after a message opens a new ticket (offer self-serve help). */
+let hooks: AnalyzerHooks = {};
+export type AnalyzerHooks = { onTicketCreated?: (ticketId: number) => void };
+
+export function startAnalyzer(opts: AnalyzerHooks = {}): { wake: () => void } {
+  hooks = opts;
   let running = false;
   let again = false;
 

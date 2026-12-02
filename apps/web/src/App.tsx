@@ -507,6 +507,8 @@ export function App() {
       )}
       {ticket && <TicketDrawer
           ticket={ticket}
+          tickets={Object.values(state.tickets)}
+          onOpenTicket={setTicketId}
           isAdmin={isAdmin}
           onClose={() => setTicketId(null)}
           onError={notify}

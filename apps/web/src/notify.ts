@@ -16,6 +16,7 @@ export const NOTIFY_KINDS = {
   urgent: { label: "Urgent tickets", hint: "A ticket opened or raised to urgent" },
   scam: { label: "Scams aimed at someone", hint: "A scam reply or mention aimed at a person asking for help" },
   engineer: { label: "Engineer requests", hint: "Someone used /engineer" },
+  escalated: { label: "Docs didn't help", hint: "Someone clicked \"I still need help\" on the docs the bot sent" },
   wrong: { label: "Possibly wrong answers", hint: "A community answer the checker graded incorrect" },
   flagged: { label: "Bad actors", hint: "Someone new gets marked (scam, spam, insults…), or someone's risk goes back over the flag threshold" },
 } as const;
@@ -23,7 +24,7 @@ export type NotifyKind = keyof typeof NOTIFY_KINDS;
 export type NotifyPrefs = { enabled: boolean } & Record<NotifyKind, boolean>;
 
 const KEY = "radar.notify";
-const DEFAULTS: NotifyPrefs = { enabled: false, incident: true, urgent: true, scam: true, engineer: true, wrong: true, flagged: true };
+const DEFAULTS: NotifyPrefs = { enabled: false, incident: true, urgent: true, scam: true, engineer: true, escalated: true, wrong: true, flagged: true };
 
 function load(): NotifyPrefs {
   try {
@@ -82,6 +83,8 @@ export function noticesBetween(prev: Pick<State, "tickets" | "incidents" | "auth
       out.push({ kind: "scam", title: `🚨 Scam aimed at ${who}`, body: `On “${t.title}”. Reach them before they act on it.`, tag: `ticket-${t.id}-scam`, open: { ticketId: t.id } });
     if (t.engineer && !was?.engineer)
       out.push({ kind: "engineer", title: `🛠 ${who} asked for an engineer`, body: t.title, tag: `ticket-${t.id}-engineer`, open: { ticketId: t.id } });
+    if (t.selfServe?.state === "escalated" && was?.selfServe?.state !== "escalated")
+      out.push({ kind: "escalated", title: `🙋 ${who} still needs help`, body: `The docs didn't solve “${t.title}”`, tag: `ticket-${t.id}-escalated`, open: { ticketId: t.id } });
     if (t.answerState === "wrong_answer" && was?.answerState !== "wrong_answer")
       out.push({ kind: "wrong", title: `⚠️ Possibly wrong answer`, body: `On “${t.title}” from ${who}`, tag: `ticket-${t.id}-wrong`, open: { ticketId: t.id } });
   }

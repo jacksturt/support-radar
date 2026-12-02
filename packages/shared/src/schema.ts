@@ -1,3 +1,4 @@
+import type { HelpOffered } from "./dto.js";
 import {
   bigint,
   bigserial,
@@ -32,6 +33,9 @@ export const authors = pgTable("authors", {
   riskScore: real("risk_score").notNull().default(0),
   riskUpdatedAt: ts("risk_updated_at"),
   labelCounts: jsonb("label_counts").$type<Record<string, number>>().notNull().default({}),
+  // The customer organisation this member belongs to, set by a moderator from
+  // their profile. A stand-in for linking Discord to Railway accounts and teams.
+  org: text("org"),
   firstSeen: ts("first_seen").notNull().defaultNow(),
   lastSeen: ts("last_seen").notNull().defaultNow(),
 });
@@ -150,6 +154,10 @@ export const tickets = pgTable(
     engineerDetails: text("engineer_details"),
     engineerProject: text("engineer_project"),
     engineerStaffThreadId: text("engineer_staff_thread_id"),
+    // Self-serve (apps/bot/src/self-serve.ts): the docs and earlier answers the
+    // bot offered, and what the asker said. null | offered | solved | escalated
+    selfServe: text("self_serve"),
+    helpOffered: jsonb("help_offered").$type<HelpOffered>(),
     // Linear sync (apps/api/src/linear.ts). linearStateType mirrors the issue's
     // workflow state type, or "creating" while one API replica holds the claim.
     linearIssueId: text("linear_issue_id"),

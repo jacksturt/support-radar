@@ -126,7 +126,7 @@ People who asked for help and have had no reply, mention or answer, oldest first
 | Aspect | Detail |
 |---|---|
 | Inspiration | Railway's [Talk to an Engineer](https://railway.com/changelog/2023-02-10-talk-to-an-engineer) and its [June 2023 upgrade](https://railway.com/changelog/2023-06-09-talk-to-an-engineer-upgrades), which added categories, urgency and project context. |
-| User flow | `/engineer` → pick a **category** and **urgency** (Low → "Urgent: production is down") → a form asks for a summary, details and an optional project ID/URL → an ephemeral confirmation. |
+| User flow | Type `/engineer` and press Enter → a form with **category** and **urgency** dropdowns (Low → "Urgent: production is down"), a summary, details and an optional project ID/URL → an ephemeral confirmation. `/ticket` is the public version: same form minus project, opens a public thread. |
 | What happens | A **private thread** with the member in the channel they asked from, so project details stay out of public. A thread in the staff-only **#talk-to-engineer** channel with an embed showing member, category, urgency, project, a link to the private thread, their 3 most recent tickets, the ticket number, and a warning if they're flagged. |
 | On the dashboard | Each request becomes a ticket marked **🛠 ENGINEER** (priority = urgency), or merges into the member's open ticket in the same category. It leads its priority level; the drawer shows the details, project and links to both threads. Urgent and high requests also become Linear issues. |
 | Staff channel | Created on first boot under "🔒 Staff"; `@everyone` can't view it; excluded from the feed and from LLM spend. `ENGINEER_ROLE_ID` grants a role access and pings it. |

@@ -6,3 +6,4 @@ export * as schema from "./schema.js";
 export * from "./taxonomy.js";
 export type * from "./dto.js";
 export * from "./personas.js";
+export * from "./railway-docs.js";

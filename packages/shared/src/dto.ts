@@ -1,5 +1,13 @@
 // Shapes sent to the browser. Kept free of server imports so the web app can use them.
 
+/** What the bot offered an asker: Railway docs pages and earlier correct answers. */
+export type HelpOffered = {
+  docs: { title: string; url: string }[];
+  answers: { ticketId: number; title: string; url: string }[];
+  /** The bot's reply in Discord, so the buttons can be cleared once answered. */
+  messageUrl: string | null;
+};
+
 export type AuthorDTO = {
   id: string;
   username: string;
@@ -10,6 +18,8 @@ export type AuthorDTO = {
   /** When `risk` was computed: decay it from here (decayedRisk) to know the risk now. */
   riskAt: string;
   flagged: boolean;
+  /** Customer organisation, if a moderator has set one. */
+  org: string | null;
   labelCounts: Record<string, number>;
 };
 
@@ -134,6 +144,8 @@ export type TicketDTO = {
   scamTargeted: boolean;
   /** Set when the member asked for a human with /engineer. */
   engineer: { requestedAt: string; details: string | null; project: string | null; threadUrl: string | null; staffThreadUrl: string | null } | null;
+  /** Docs and earlier answers the bot offered, and the asker's response (null until offered). */
+  selfServe: { state: "offered" | "solved" | "escalated"; help: HelpOffered | null } | null;
   /** Linear issue created for this ticket (urgent/high only), if any. */
   linear: { identifier: string; url: string; state: string | null } | null;
   replyCount: number;

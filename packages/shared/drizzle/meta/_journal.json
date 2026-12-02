@@ -64,6 +64,13 @@
       "when": 1796164796427,
       "tag": "0008_drop_issue_fixes",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1796168922772,
+      "tag": "0009_self_serve_and_orgs",
+      "breakpoints": true
     }
   ]
 }

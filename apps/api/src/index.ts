@@ -1,8 +1,9 @@
 import { serve } from "@hono/node-server";
 import { BudgetExceededError, db, emit, HELPER_ROLE, MOD_MESSAGE_MAX, optionalEnv, pool, requireEnv, schema, SCENARIOS } from "@radar/shared";
 import type { SnapshotDTO } from "@radar/shared/dto";
-import { desc, eq, inArray, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { Hono, type MiddlewareHandler } from "hono";
+import { HTTPException } from "hono/http-exception";
 import { bearerAuth } from "hono/bearer-auth";
 import { cors } from "hono/cors";
 import { logger } from "hono/logger";
@@ -176,6 +177,22 @@ app.post("/api/authors/:id/timeout", admin, async (c) => {
 app.post("/api/authors/:id/ban", admin, async (c) => {
   const body = z.object({ message: memberMessage }).parse(await c.req.json().catch(() => ({})));
   return c.json(await requestModAction({ type: "ban", targetAuthorId: c.req.param("id"), params: body }), 202);
+});
+
+// Tag a member with their customer organisation (a stand-in for linking Discord
+// to Railway teams). Emits author.changed so open tickets pick it up live.
+app.post("/api/authors/:id/org", admin, async (c) => {
+  const { org } = z.object({ org: z.string().trim().max(80).nullable().transform((o) => o || null) }).parse(await c.req.json());
+  const id = c.req.param("id");
+  await db.transaction(async (tx) => {
+    const [row] = await tx.update(schema.authors).set({ org }).where(eq(schema.authors.id, id)).returning({ id: schema.authors.id });
+    if (!row) throw new HTTPException(404, { message: "no such member" });
+    await emit("author.changed", id, tx);
+    // Tickets carry their author, so re-send this member's active tickets too.
+    const active = await tx.select({ id: tickets.id }).from(tickets).where(and(eq(tickets.authorId, id), inArray(tickets.status, ["suggested", "open"])));
+    for (const t of active) await emit("ticket.changed", t.id, tx);
+  });
+  return c.json({ id, org });
 });
 
 // Suggest-only: the dashboard flags likely Helpers, a moderator decides.

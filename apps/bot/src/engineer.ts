@@ -1,6 +1,6 @@
 // "Talk to an Engineer" (MVP), modelled on Railway's feature of the same name:
-// a member runs /engineer, picks a category and urgency, and fills in a short
-// form. The bot then
+// a member types /engineer and presses Enter, and a form opens (category and
+// urgency are dropdowns in it, so nothing is typed in chat). The bot then
 //   1. opens a private thread with them in the channel they asked from, where
 //      an engineer replies (account details stay out of public channels), and
 //   2. opens a thread in the staff-only #talk-to-engineer channel with the
@@ -10,14 +10,12 @@
 //      and, if urgent or high, becomes a Linear issue.
 // Nothing is answered automatically: a human engineer picks it up.
 import {
-  ActionRowBuilder,
   ChannelType,
   EmbedBuilder,
   MessageFlags,
   ModalBuilder,
   PermissionFlagsBits,
   SlashCommandBuilder,
-  TextInputBuilder,
   TextInputStyle,
   ThreadAutoArchiveDuration,
   type CategoryChannel,
@@ -31,36 +29,14 @@ import { db, optionalEnv, schema } from "@radar/shared";
 import { FLAG_THRESHOLD } from "@radar/shared/taxonomy";
 import { desc, eq } from "drizzle-orm";
 import { upsertAuthor } from "./ingest.js";
+import { categorySelect, pickedCategoryAndUrgency, textField, urgencySelect } from "./requests.js";
 import { upsertEngineerTicket } from "./tickets.js";
 
 export const ENGINEER_CHANNEL = "talk-to-engineer";
 const STAFF_CATEGORY = "🔒 Staff";
 
-const CATEGORIES = ["deploy", "build", "networking", "database", "billing", "account", "other"] as const;
-const URGENCY = [
-  { value: "low", name: "Low: question, no rush", emoji: "🟢", color: 0x34d399 },
-  { value: "medium", name: "Medium: something isn't working right", emoji: "🟡", color: 0xfbbf24 },
-  { value: "high", name: "High: blocked, can't ship", emoji: "🟠", color: 0xfb923c },
-  { value: "urgent", name: "Urgent: production is down", emoji: "🔴", color: 0xef4444 },
-] as const;
-
-export const engineerCommand = new SlashCommandBuilder()
-  .setName("engineer")
-  .setDescription("Talk to a Railway engineer about a problem")
-  .addStringOption((o) =>
-    o
-      .setName("category")
-      .setDescription("What is this about?")
-      .setRequired(true)
-      .addChoices(...CATEGORIES.map((c) => ({ name: c, value: c }))),
-  )
-  .addStringOption((o) =>
-    o
-      .setName("urgency")
-      .setDescription("How badly is this affecting you?")
-      .setRequired(true)
-      .addChoices(...URGENCY.map((u) => ({ name: u.name, value: u.value }))),
-  );
+// No options: everything is asked in the modal.
+export const engineerCommand = new SlashCommandBuilder().setName("engineer").setDescription("Talk to a Railway engineer about a problem (opens a private form)");
 
 /** Find or create the staff-only channel. Visible to admins, the bot and ENGINEER_ROLE_ID. */
 export async function ensureEngineerChannel(guild: Guild): Promise<TextChannel> {
@@ -93,31 +69,23 @@ export async function ensureEngineerChannel(guild: Guild): Promise<TextChannel> 
 }
 
 export async function handleEngineerCommand(i: ChatInputCommandInteraction): Promise<void> {
-  const category = i.options.getString("category", true);
-  const urgency = i.options.getString("urgency", true);
-  const field = (id: string, label: string, style: TextInputStyle, opts: { required: boolean; max: number; placeholder: string }) =>
-    new ActionRowBuilder<TextInputBuilder>().addComponents(
-      new TextInputBuilder().setCustomId(id).setLabel(label).setStyle(style).setRequired(opts.required).setMaxLength(opts.max).setPlaceholder(opts.placeholder),
-    );
+  // Discord allows five components in a modal: two dropdowns and three text fields.
   await i.showModal(
     new ModalBuilder()
-      .setCustomId(`engineer:${category}:${urgency}`)
+      .setCustomId("engineer")
       .setTitle("Talk to an Engineer")
-      .addComponents(
-        field("summary", "One-line summary", TextInputStyle.Short, { required: true, max: 90, placeholder: "Deploys stuck at 'Building' since this morning" }),
-        field("details", "What's going on?", TextInputStyle.Paragraph, {
-          required: true,
-          max: 1800,
-          placeholder: "Error messages, what changed, what you've already tried…",
-        }),
-        field("project", "Project ID or URL (optional)", TextInputStyle.Short, { required: false, max: 200, placeholder: "https://railway.com/project/…" }),
+      .addLabelComponents(
+        categorySelect(),
+        urgencySelect(),
+        textField("summary", "One-line summary", TextInputStyle.Short, { required: true, max: 90, placeholder: "Deploys stuck at 'Building' since this morning" }),
+        textField("details", "What's going on?", TextInputStyle.Paragraph, { required: true, max: 1800, placeholder: "Error messages, what changed, what you've already tried…" }),
+        textField("project", "Project ID or URL (optional)", TextInputStyle.Short, { required: false, max: 200, placeholder: "https://railway.com/project/…" }),
       ),
   );
 }
 
 export async function handleEngineerModal(i: ModalSubmitInteraction, staffChannel: TextChannel): Promise<void> {
-  const [, category = "other", urgencyValue = "medium"] = i.customId.split(":");
-  const urgency = URGENCY.find((u) => u.value === urgencyValue) ?? URGENCY[1];
+  const { category, urgency } = pickedCategoryAndUrgency(i);
   const summary = i.fields.getTextInputValue("summary").trim();
   const details = i.fields.getTextInputValue("details").trim();
   const project = i.fields.getTextInputValue("project").trim();

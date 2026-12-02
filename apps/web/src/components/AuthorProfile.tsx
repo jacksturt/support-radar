@@ -43,7 +43,8 @@ export function AuthorProfile({
   const listRef = useRef<HTMLDivElement>(null);
 
   // Refetch when the store says this author changed (new flag, new risk).
-  const version = `${authorId}|${live?.risk}|${JSON.stringify(live?.labelCounts)}`;
+  const [orgSaved, setOrgSaved] = useState(0);
+  const version = `${authorId}|${live?.risk}|${JSON.stringify(live?.labelCounts)}|${live?.org}|${orgSaved}`;
   useEffect(() => {
     let current = true;
     api<AuthorProfileDTO>(`/api/authors/${authorId}/profile`)
@@ -136,6 +137,8 @@ export function AuthorProfile({
           </div>
 
           {/* Live actions from the store, plus this member's older ones (a ban from last month isn't in the store). */}
+          <OrgEditor key={author.org ?? ""} authorId={author.id} org={author.org} isAdmin={isAdmin} onSaved={() => setOrgSaved((n) => n + 1)} />
+
           <ModPanel author={author} actions={[...actions, ...(profile?.actions ?? []).filter((p) => !actions.some((a) => a.id === p.id))]} isAdmin={isAdmin} act={act} />
 
           <section>
@@ -408,6 +411,54 @@ function RiskChart({ events, onPick }: { events: RiskEventDTO[]; onPick: (messag
         >
           Risk {hv.toFixed(1)} · {timeAgo(new Date(hover.t).toISOString(), now)}
         </div>
+      )}
+    </div>
+  );
+}
+
+/** Tag a member with their customer organisation (a stand-in for Railway teams). */
+function OrgEditor({ authorId, org, isAdmin, onSaved }: { authorId: string; org: string | null; isAdmin: boolean; onSaved: () => void }) {
+  const [editing, setEditing] = useState(false);
+  const [value, setValue] = useState(org ?? "");
+  const [saving, setSaving] = useState(false);
+  const save = () => {
+    setSaving(true);
+    api(`/api/authors/${authorId}/org`, { body: { org: value.trim() || null }, admin: true })
+      .then(() => {
+        setEditing(false);
+        onSaved();
+      })
+      .catch(() => {})
+      .finally(() => setSaving(false));
+  };
+  return (
+    <div className="flex flex-wrap items-center gap-2 text-xs" aria-label="Organisation">
+      <span className="text-ink-500">🏢 Organisation</span>
+      {editing ? (
+        <>
+          <input
+            autoFocus
+            value={value}
+            onChange={(e) => setValue(e.target.value)}
+            onKeyDown={(e) => e.key === "Enter" && save()}
+            maxLength={80}
+            placeholder="e.g. Acme Rockets"
+            className="min-w-0 flex-1 rounded-md bg-ink-850 px-2 py-1 ring-1 ring-ink-700 focus:outline-none focus:ring-brand/60"
+          />
+          <button className="rounded-md bg-brand px-2 py-1 font-medium text-ink-950 disabled:opacity-40" disabled={saving} onClick={save}>
+            Save
+          </button>
+          <button className="text-ink-400 hover:text-ink-100" onClick={() => setEditing(false)}>
+            Cancel
+          </button>
+        </>
+      ) : (
+        <>
+          <span className={org ? "font-medium text-violet-200" : "text-ink-500"}>{org ?? "none"}</span>
+          <button className="text-ink-400 hover:text-ink-100 disabled:opacity-40" disabled={!isAdmin} title={isAdmin ? "Set which customer organisation they're from" : "Admin token required"} onClick={() => setEditing(true)}>
+            {org ? "Change" : "Set"}
+          </button>
+        </>
       )}
     </div>
   );

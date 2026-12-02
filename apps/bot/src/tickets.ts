@@ -198,3 +198,27 @@ export async function upsertEngineerTicket(tx: Tx, req: EngineerRequest): Promis
   await detectIncident(tx, req.category);
   return { ticketId: row!.id, created: true };
 }
+
+/**
+ * Record a /ticket request. Always a new ticket: the member asked for one
+ * explicitly. It starts `suggested` and becomes `open` once its public thread
+ * exists (attachTicketThread). No source message, so messageIds is empty.
+ */
+export async function createRequestTicket(
+  tx: Tx,
+  req: { authorId: string; channelId: string; title: string; category: string; priority: string; summary: string },
+): Promise<number> {
+  await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${"author:" + req.authorId}))`);
+  const [row] = await tx
+    .insert(tickets)
+    .values({ ...req, messageIds: [] })
+    .returning({ id: tickets.id });
+  await emit("ticket.changed", row!.id, tx);
+  await detectIncident(tx, req.category);
+  return row!.id;
+}
+
+export async function attachTicketThread(tx: Tx, ticketId: number, threadId: string): Promise<void> {
+  await tx.update(tickets).set({ discordThreadId: threadId, status: "open", updatedAt: new Date() }).where(eq(tickets.id, ticketId));
+  await emit("ticket.changed", ticketId, tx);
+}

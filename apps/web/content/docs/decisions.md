@@ -37,7 +37,9 @@ Each entry has the same parts:
 | Repeat issues | Grouped by category, title words as hints | One category hides several different problems | Cluster by embedding similarity, LLM-named clusters |
 | IOPS | Four numbers from tickets and answers | Staff replies happen in threads the bot doesn't ingest, or there are per-engineer identities | Ingest thread replies; per-engineer metrics with Discord login |
 | Notifications | Browser notifications while the dashboard is open | On-call people need alerts with the tab closed, or on their phone | Web Push (service worker + server sender), then PagerDuty/Slack routing |
-| Ticket scope | Every question becomes a ticket | The bot can point people to docs and past threads | Links first; a ticket only when they didn't help |
+| Ticket scope | Every question becomes a ticket; the bot offers docs first | Most questions get solved by the links | Hide self-served tickets from the queue by default |
+| Self-serve help | Keyword match on a hand-picked docs index + earlier correct answers | Questions often get no match or the wrong page | Search Railway's docs (or embeddings) with Claude picking the best links |
+| Organisations | A moderator tags members with an org | Railway accounts can be linked | Org from the linked Railway team |
 | Incident rule | 3 people in 10 minutes | Three reports in ten minutes is normal on a busy day | A per-category baseline (alert on a jump above normal) |
 | Moderation | Suggest only; a person acts | Raids outpace moderators | Automatic timeouts only for conclusive floods, reversible and audited |
 | Replies | Reply assist, copy-only | Never for AI-written text | Relay human-written replies from the dashboard |
@@ -237,12 +239,30 @@ Each entry has the same parts:
 
 ### Ticket scope
 
-- **Today:** every question becomes a ticket, how-tos included at low priority.
-- **Why:** nothing else in the system points people to existing answers, so any question without a ticket could go unanswered unnoticed. It also gives answer checking a ticket to attach to.
-- **What it costs:** a noisy queue full of questions the docs already answer.
-- **Change when:** the bot can point people to docs and past threads itself (see FUTURE.md).
-- **Move to:** links first; a ticket for a person only when the asker says the links didn't help, or doesn't respond.
-- **Effort:** medium; this is the docs-pointer feature.
+- **Today:** every question becomes a ticket, how-tos included at low priority, and the bot immediately offers docs and earlier answers on it ([self-serve help](#self-serve-help-before-a-human)). "✅ That solved it" closes the ticket; "🙋 I still need help" raises it.
+- **Why:** a ticket for every question means none goes unanswered unnoticed, and gives answer checking something to attach to. The offer means the queue empties itself of the questions the docs already answer, and the ones left are the ones that need a person.
+- **What it costs:** tickets the docs will solve still appear for a moment; an asker who never clicks leaves a `📚 docs sent` ticket in the queue.
+- **Change when:** most offers end in "solved" (then hide `offered` tickets from the queue for, say, 30 minutes and only surface them if nobody clicks).
+- **Move to:** a grace period before a ticket counts, and auto-escalation when an offer goes unanswered.
+- **Effort:** small.
+
+### Self-serve help before a human
+
+- **Today:** on a new ticket the bot replies with up to three Railway docs pages and two earlier correct answers ([[apps/bot/src/self-serve.ts#export async function findHelp|findHelp()]]). Docs come from a hand-picked index of 23 pages, each link checked against docs.railway.com, matched by whole-word keywords plus a bonus for the ticket's category ([[packages/shared/src/railway-docs.ts#export function matchDocs|matchDocs()]]). Earlier answers are past tickets in the same category sharing two title words, whose community answer was graded correct. Skipped for urgent tickets, `/engineer` requests and questions over 30 minutes old.
+- **Why:** Railway's support ideal is that users shouldn't need to reach out at all; the next best thing is the answer arriving before a person has to type it. Keywords cost nothing, add no latency, never hallucinate a URL and explain themselves ("matched postgres, DATABASE_URL"). Earlier answers reuse what the community already got right, and only checked-correct ones are offered.
+- **What it costs:** keywords miss synonyms and phrasing ("my db won't connect" has no keyword); the index has to be kept up to date by hand; a bot reply in a public channel is one more message.
+- **Change when:** questions regularly get no match or the wrong page (look at how often askers press "I still need help"); the docs change shape (re-check the links); the index passes ~50 pages.
+- **Move to:** search Railway's docs (their search API or an embeddings index of the pages) for candidates, then one cheap Claude call to pick the best two and say why, still under the LLM budget guard. Track solved/escalated per page to prune bad matches.
+- **Effort:** small to grow the index; medium for search plus Claude.
+
+### Organisations (mocked)
+
+- **Today:** a moderator tags a member with their customer organisation from the profile ([[apps/web/src/components/AuthorProfile.tsx#function OrgEditor|OrgEditor]], stored in `authors.org`). Tickets show "🏢 Acme Rockets", and a ticket's drawer lists the organisation's other open tickets.
+- **Why:** one problem often involves several people from one team: one reports it, a colleague adds detail an hour later. Seeing them together stops two engineers working the same outage for one customer. Real organisations need Discord linked to Railway accounts, which is out of reach for a demo, so a moderator sets it.
+- **What it costs:** it's manual and only as good as the moderator's knowledge; one org per person; nothing checks it.
+- **Change when:** Discord members can be linked to Railway accounts (the org comes from their Railway team, read-only); orgs need plan or spend context; one person works for several customers.
+- **Move to:** a `/link` command with Railway OAuth, an `organizations` table synced from Railway, and org-level priority (a Pro team's outage outranks a hobby question).
+- **Effort:** large, and needs Railway's cooperation.
 
 ### The incident rule
 

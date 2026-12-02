@@ -98,3 +98,12 @@ test("SR-077 the API rejects an over-long message and a timeout past Discord's 2
   expect((await request.post(`${url}/timeout`, { headers, data: { minutes: 40_321 } })).status()).toBe(400);
   expect((await request.post(`${url}/ban`, { headers, data: { message: "x".repeat(1001) } })).status()).toBe(400);
 });
+
+test("SR-018 a browser clock a few seconds slow doesn't show more time left than the timeout's length", async ({ page }) => {
+  await page.clock.install({ time: Date.now() - 5_000 });
+  await badActors(page);
+  const row = panel(page).locator("div.border-b").filter({ hasText: "trinny-a-troll" });
+  await row.getByRole("button", { name: "Timeout 10m" }).click();
+  await finishAction((await newestAction()).id, "done", "timed out trinny-a-troll for 10m");
+  await expect(row.getByText("⏱ Timed out · 10m left")).toBeVisible();
+});

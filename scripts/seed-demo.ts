@@ -1,7 +1,7 @@
 // Populates a local database with a realistic slice of support traffic so the
 // dashboard can be explored without Discord or an API key:  npm run seed
 // Uses fake ids prefixed "demo-"; safe to run repeatedly.
-import { BEHAVIOR_SIGNALS, db, emit, LABEL_INFO, pool, schema, type Label } from "@radar/shared";
+import { BEHAVIOR_SIGNALS, db, emit, LABEL_INFO, matchDocs, pool, schema, type Label } from "@radar/shared";
 import { sql } from "drizzle-orm";
 
 const { channels, authors, messages, analyses, tickets, incidents, riskEvents } = schema;
@@ -224,6 +224,18 @@ const deployTickets = await db.execute<{ id: number }>(sql`select id from ticket
 const [inc] = await db.insert(incidents).values({ category: "deploy", authorCount: 3, ticketIds: deployTickets.rows.map((r) => Number(r.id)) }).returning({ id: incidents.id });
 await emit("incident.changed", inc!.id);
 await emit("channel.changed", "all");
+
+// Organisations (moderators set these from a profile): Founder Fred and newton
+// work at the same startup, so their tickets point at each other.
+await db.execute(sql`update authors set org = 'Acme Rockets' where id in ('demo-fred', 'demo-newton')`);
+await db.execute(sql`update authors set org = 'Bloom & Co' where id = 'demo-fiona'`);
+
+// Self-serve: the bot offered docs on newton's Postgres question (#1) and is waiting for an answer.
+const [first] = await db.select().from(tickets).where(sql`${tickets.title} = 'Connecting app to Postgres'`);
+if (first) {
+  const docs = matchDocs(`${first.title}. ${first.summary}`, first.category).map(({ title, url }) => ({ title, url }));
+  await db.update(tickets).set({ selfServe: "offered", helpOffered: { docs, answers: [], messageUrl: null } }).where(sql`${tickets.id} = ${first.id}`);
+}
 
 console.log(`[seed] inserted ${inserted.length} demo messages`);
 await pool.end();

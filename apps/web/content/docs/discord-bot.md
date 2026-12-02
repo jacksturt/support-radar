@@ -23,7 +23,7 @@ Every login spends one of Discord's roughly 1,000 daily session starts. An early
 
 [[apps/bot/src/index.ts#function isWatchable|isWatchable()]] accepts text and announcement channels the bot can view and read history in, optionally narrowed by `WATCH_CHANNEL_IDS`, and always excludes the staff `#talk-to-engineer` channel. [[apps/bot/src/index.ts#async function syncChannels(guild: Guild)|syncChannels()]] mirrors that list (with category and position) into the `channels` table on boot and on every channel create, update or delete, then emits `channel.changed` so dashboards update their sidebar.
 
-On ready the bot, in order: makes sure the engineer channel and `/engineer` command exist, syncs channels, [[apps/bot/src/index.ts#async function backfill(guild: Guild)|backfills]] recent history, runs any moderator actions requested while it was offline, and wakes the analyzer.
+On ready the bot, in order: makes sure the engineer channel and the `/engineer` and `/ticket` commands exist, syncs channels, [[apps/bot/src/index.ts#async function backfill(guild: Guild)|backfills]] recent history, runs any moderator actions requested while it was offline, and wakes the analyzer.
 
 ## 3. Moderator actions
 
@@ -64,11 +64,11 @@ An MVP of Railway's feature of the same name, including the 2023 upgrade that ad
 
 ```sequence
 participants: u=Member | d=Discord | bot=Bot | staff=#talk-to-engineer | pg=Postgres
-u -> d: /engineer category:deploy urgency:urgent
+u -> d: /engineer + Enter (no options)
 d -> bot: interaction (chat input command)
-bot --> u: modal: summary · details · project (optional)
+bot --> u: modal: category ▾ · urgency ▾ · summary · details · project (optional)
 u -> d: submit
-d -> bot: modal submit (customId engineer:deploy:urgent)
+d -> bot: modal submit (customId engineer)
 note bot: defer ephemeral reply
 bot -> d: private thread in the asking channel, add member, greeting
 bot -> staff: create thread in staff channel
@@ -78,14 +78,32 @@ bot -> staff: embed: member, category, urgency, project, link to private thread,
 bot --> u: "An engineer has been notified. Continue in #thread"
 ```
 
-- **The command** ([[apps/bot/src/engineer.ts#export const engineerCommand|engineerCommand]]) has two required choice options, category and urgency. Urgency choices are worded by impact ("Urgent: production is down"), so members self-rate honestly.
+- **The command** ([[apps/bot/src/engineer.ts#export const engineerCommand|engineerCommand]]) has **no options**: typing `/engineer` and pressing Enter opens the form, and category and urgency are dropdowns inside it ([[apps/bot/src/requests.ts#export const categorySelect|categorySelect]], [[apps/bot/src/requests.ts#export const urgencySelect|urgencySelect]]), so nothing is typed in chat. A modal holds at most five components: two dropdowns and three text fields. Urgency choices are worded by impact ("Urgent: production is down"), so members self-rate honestly.
 - **Registration** is guild-scoped (`guild.commands.set`) so it's available immediately, not after the hour-long global propagation.
 - **The staff channel** ([[apps/bot/src/engineer.ts#export async function ensureEngineerChannel|ensureEngineerChannel()]]) is created on first boot under "🔒 Staff", with `@everyone` denied View Channel. The bot is allowed, and so is `ENGINEER_ROLE_ID` when set. The overwrites only apply at creation; changing the role later means editing the channel.
-- **The handler** ([[apps/bot/src/engineer.ts#export async function handleEngineerModal|handleEngineerModal()]]) uses a **private** thread for the member, so project details stay out of public, and adds their three most recent Sturt's Station tickets plus a warning if their risk score is at or above the flag threshold. Category and urgency travel in the modal's `customId` (`engineer:<category>:<urgency>`), so no server-side state is needed between the command and the submit.
+- **The handler** ([[apps/bot/src/engineer.ts#export async function handleEngineerModal|handleEngineerModal()]]) uses a **private** thread for the member, so project details stay out of public, and adds their three most recent Sturt's Station tickets plus a warning if their risk score is at or above the flag threshold. Category and urgency come back with the submitted form ([[apps/bot/src/requests.ts#export function pickedCategoryAndUrgency|pickedCategoryAndUrgency()]]). Forms opened before the dropdowns existed carried them in the `customId` (`engineer:<category>:<urgency>`), which is still read as a fallback.
 - **It becomes a ticket** ([[apps/bot/src/tickets.ts#export async function upsertEngineerTicket|upsertEngineerTicket()]]), because a member explicitly asking for a human is the strongest escalation signal the system gets. Title = the summary, priority = the urgency, category from the command. The member's private thread is stored as the ticket's Discord thread (so its status is `open`), and the staff thread, project and details go in `engineer_*` columns. If the member already has an active ticket in the same category from the last 2 hours, the request **merges into it** (priority raised if higher) rather than splitting one problem into two tickets. It takes the same per-author advisory lock as the analyzer, and a new ticket runs incident detection like any other. On the dashboard it's marked **🛠 ENGINEER**, leads its priority level, and the drawer shows the details with links to the private thread and the staff thread. A database failure doesn't lose the request: the staff thread is still posted, with "ticket not recorded" in the embed.
 - **Errors** get an ephemeral "didn't go through" reply ([[apps/bot/src/index.ts#Events.InteractionCreate|interaction handler]]) and are logged.
 
-## 5. Building the demo server
+## 5. Open a ticket (`/ticket`)
+
+The public counterpart to `/engineer`: for "I need help" rather than "I need a Railway engineer privately".
+
+- **The command** ([[apps/bot/src/requests.ts#export const ticketCommand|ticketCommand]]) has no options either. The form asks for category ▾, urgency ▾, a one-line summary and details ([[apps/bot/src/requests.ts#export async function handleTicketCommand|handleTicketCommand()]]).
+- **On submit** ([[apps/bot/src/requests.ts#export async function handleTicketModal|handleTicketModal()]]) it always creates a new ticket ([[apps/bot/src/tickets.ts#export async function createRequestTicket|createRequestTicket()]]: the member asked for one explicitly, so no merging), opens a **public** thread "🎫 #N summary" in that channel, adds the member, posts the request, and marks the ticket `open` with that thread ([[apps/bot/src/tickets.ts#export async function attachTicketThread|attachTicketThread()]]). Public, because the community can answer too. The member gets an ephemeral "Ticket #N is open. Continue in #thread".
+- **Then self-serve help** is offered in the thread (next section).
+
+## 6. Self-serve help: docs and earlier answers first
+
+When a new ticket appears, from a question in a channel or from `/ticket`, the bot replies with what might already answer it ([[apps/bot/src/self-serve.ts#export async function offerHelp|offerHelp()]]):
+
+- **Railway docs pages** matched by keyword from a hand-picked, link-checked index ([[packages/shared/src/railway-docs.ts#export const RAILWAY_DOCS|RAILWAY_DOCS]], [[packages/shared/src/railway-docs.ts#export function matchDocs|matchDocs()]]).
+- **Earlier answers**: up to two past tickets in the same category that share at least two title words and have a community answer the checker graded correct, linked to that answer in Discord ([[apps/bot/src/self-serve.ts#export async function findHelp|findHelp()]]).
+- **Two buttons** for the asker: "✅ That solved it" resolves the ticket; "🙋 I still need help" escalates it: priority up one level (low → medium → high) and "🙋 needs a human" on the dashboard, which sorts it up within its priority and can notify ([[apps/bot/src/self-serve.ts#export async function answerHelp|answerHelp()]]). Only the asker can press them; anyone else gets an ephemeral "Only @them can answer this one". The buttons disappear once answered.
+
+It stays quiet when it would be noise: nothing matched, the ticket is **urgent** (production is down; a docs link would be tone-deaf), it's an `/engineer` request (they asked for a person), the question is over 30 minutes old (a backfill after a restart), or `SELF_SERVE=off`. It offers once per ticket, never on a merge.
+
+## 7. Building the demo server
 
 [[apps/bot/src/setup-server.ts#const LAYOUT|setup-server.ts]] (`npm run setup-server`) is idempotent: it creates the Info, Support and Community categories with their channels if missing, moves stray channels under the right category, and posts the rules (including "staff will never DM you first") once. It prints the channel ids for an optional `WATCH_CHANNEL_IDS`.
 

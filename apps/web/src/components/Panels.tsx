@@ -43,7 +43,8 @@ export function TicketList({ tickets, onOpen }: { tickets: TicketDTO[]; onOpen: 
     // 1. Priority first, so an urgent outage (P0) is never buried. A ticket
     //    where a scammer is working the asker counts as at least high (P1):
     //    harm in progress, but not above a production outage.
-    // 2. Within a priority: scam, then asked for an engineer, then a wrong
+    // 2. Within a priority: scam, then asked for an engineer, then said the
+    //    bot's docs didn't help ("needs a human"), then a wrong
     //    community answer (that person has probably stopped waiting for
     //    help), then most recently updated.
     .sort(
@@ -51,6 +52,7 @@ export function TicketList({ tickets, onOpen }: { tickets: TicketDTO[]; onOpen: 
         rank(a) - rank(b) ||
         Number(b.scamTargeted) - Number(a.scamTargeted) ||
         Number(!!b.engineer) - Number(!!a.engineer) ||
+        Number(b.selfServe?.state === "escalated") - Number(a.selfServe?.state === "escalated") ||
         Number(b.answerState === "wrong_answer") - Number(a.answerState === "wrong_answer") ||
         b.updatedAt.localeCompare(a.updatedAt),
     );
@@ -93,8 +95,10 @@ export function TicketList({ tickets, onOpen }: { tickets: TicketDTO[]; onOpen: 
             <span>{t.category.replace("_", " ")}</span>
             <span>·</span>
             <span className="max-w-[10rem] truncate text-ink-300">{t.author.displayName}</span>
+            {t.author.org && <OrgTag org={t.author.org} />}
             <span>·</span>
             <span>{timeAgo(t.updatedAt)}</span>
+            {t.selfServe && <SelfServeTag state={t.selfServe.state} />}
             {t.messageIds.length > 1 && <span>· {t.messageIds.length} msgs</span>}
             {t.status === "open" && <span className="text-emerald-400">● thread open</span>}
             {t.linear && <span className="text-indigo-300">◆ {t.linear.identifier}</span>}
@@ -226,8 +230,12 @@ export function timeLeft(ms: number): string {
 
 /** The "timed out" chip, or nothing when no timeout is running. */
 export function TimedOutChip({ action }: { action?: ModActionDTO }) {
-  const msLeft = action?.until ? new Date(action.until).getTime() - Date.now() : 0;
-  if (msLeft <= 0) return null;
+  const until = action?.until ? Date.parse(action.until) : 0;
+  // `until` is server time; if this browser's clock runs a few seconds slow, a 60m timeout
+  // would show "61m left". Never show more than the timeout's own length (both server times).
+  const length = action?.completedAt ? until - Date.parse(action.completedAt) : Infinity;
+  const msLeft = Math.min(until - Date.now(), length);
+  if (!until || msLeft <= 0) return null;
   return (
     <span className="rounded-md bg-rose-500/10 px-2 py-1 text-xs font-medium text-rose-200 ring-1 ring-rose-500/30" title={action?.result ?? undefined}>
       ⏱ Timed out · {timeLeft(msLeft)}
@@ -310,6 +318,64 @@ export function useArmed() {
     return () => clearTimeout(t);
   }, [armed]);
   return [armed, setArmed] as const;
+}
+
+function SelfServeSection({ selfServe }: { selfServe: NonNullable<TicketDTO["selfServe"]> }) {
+  const help = selfServe.help!;
+  const s = SELF_SERVE[selfServe.state];
+  return (
+    <section aria-label="Self-serve help" className="space-y-1.5 rounded-lg bg-violet-500/5 p-3 ring-1 ring-violet-500/25">
+      <div className="flex items-center gap-2 text-xs">
+        <span className="font-semibold text-violet-200">📚 The bot offered</span>
+        <span className={cx("ml-auto", s.className)}>{s.label}</span>
+      </div>
+      <ul className="space-y-0.5 text-xs">
+        {help.docs.map((d) => (
+          <li key={d.url}>
+            <a href={d.url} target="_blank" rel="noreferrer" className="text-ink-200 hover:underline">
+              📘 {d.title} ↗
+            </a>
+          </li>
+        ))}
+        {help.answers.map((a) => (
+          <li key={a.ticketId}>
+            <a href={a.url} target="_blank" rel="noreferrer" className="text-ink-200 hover:underline">
+              💬 Answered before (#{a.ticketId}): {a.title} ↗
+            </a>
+          </li>
+        ))}
+      </ul>
+      {help.messageUrl && (
+        <a href={help.messageUrl} target="_blank" rel="noreferrer" className="text-[11px] text-violet-300 hover:underline">
+          See the bot&apos;s reply in Discord ↗
+        </a>
+      )}
+    </section>
+  );
+}
+
+/** Other active tickets from the same organisation: one problem often involves several people from one team. */
+function SameOrg({ ticket, tickets, onOpenTicket }: { ticket: TicketDTO; tickets: TicketDTO[]; onOpenTicket?: (id: number) => void }) {
+  const org = ticket.author.org!;
+  const same = tickets.filter((t) => t.id !== ticket.id && t.author.org === org && (t.status === "suggested" || t.status === "open"));
+  return (
+    <section aria-label="Same organisation" className="space-y-1.5 rounded-lg bg-ink-850 p-3 ring-1 ring-ink-800">
+      <div className="text-xs font-semibold text-violet-200">🏢 {org}</div>
+      {same.length ? (
+        <ul className="space-y-0.5">
+          {same.map((t) => (
+            <li key={t.id}>
+              <button className="max-w-full truncate text-left text-xs text-ink-300 hover:text-ink-100 hover:underline" onClick={() => onOpenTicket?.(t.id)}>
+                #{t.id} {t.title} <span className="text-ink-500">· {t.author.displayName} · {t.priority}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="text-xs text-ink-500">No other open tickets from {org}.</p>
+      )}
+    </section>
+  );
 }
 
 export function Unanswered({
@@ -403,18 +469,47 @@ export function AuditLog({ actions, authors }: { actions: ModActionDTO[]; author
   );
 }
 
+/** 🏢 Acme Rockets: which customer organisation a member is from. */
+export function OrgTag({ org }: { org: string }) {
+  return (
+    <span className="max-w-[9rem] truncate rounded bg-violet-500/10 px-1.5 text-violet-200 ring-1 ring-violet-400/30" title={`Organisation: ${org}`}>
+      🏢 {org}
+    </span>
+  );
+}
+
+const SELF_SERVE = {
+  offered: { label: "📚 docs sent", title: "The bot replied with matching docs and earlier answers; waiting for the asker", className: "text-violet-300" },
+  solved: { label: "✅ self-served", title: "The asker said the docs or an earlier answer solved it", className: "text-emerald-300" },
+  escalated: { label: "🙋 needs a human", title: "The asker said the docs didn't help: priority went up a level", className: "font-semibold text-amber-300" },
+} as const;
+
+function SelfServeTag({ state }: { state: keyof typeof SELF_SERVE }) {
+  const s = SELF_SERVE[state];
+  return (
+    <span className={s.className} title={s.title}>
+      {s.label}
+    </span>
+  );
+}
+
 export function TicketDrawer({
   ticket,
+  tickets = [],
   isAdmin,
   onClose,
   onError,
   onOpenAuthor,
   onOpenHistory,
+  onOpenTicket,
 }: {
   ticket: TicketDTO;
+  /** Every ticket in the store, for "also from this organisation". */
+  tickets?: TicketDTO[];
   isAdmin: boolean;
   onClose: () => void;
   onError: (m: string) => void;
+  onOpenTicket?: (id: number) => void;
   /** Open someone's Bad actors profile (from the scam list). */
   onOpenAuthor?: (authorId: string) => void;
   onOpenHistory: (messageId: number) => void;
@@ -509,6 +604,9 @@ export function TicketDrawer({
           ) : (
             <p className="text-sm leading-relaxed text-ink-300">{ticket.summary}</p>
           )}
+
+          {ticket.selfServe?.help && <SelfServeSection selfServe={ticket.selfServe} />}
+          {ticket.author.org && <SameOrg ticket={ticket} tickets={tickets} onOpenTicket={onOpenTicket} />}
 
           <div className="flex flex-wrap gap-2">
             {ticket.discordThreadId ? (

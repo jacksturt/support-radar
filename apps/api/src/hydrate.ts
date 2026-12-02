@@ -52,6 +52,7 @@ export function toAuthor(a: typeof authors.$inferSelect): AuthorDTO {
     risk: Math.round(risk * 10) / 10,
     riskAt: new Date().toISOString(),
     flagged: risk >= FLAG_THRESHOLD,
+    org: a.org,
     labelCounts: a.labelCounts,
   };
 }
@@ -245,6 +246,7 @@ async function selectTickets(where: SQL | undefined, limit = 200): Promise<Ticke
           staffThreadUrl: discordUrl(t.engineerStaffThreadId),
         }
       : null,
+    selfServe: t.selfServe ? { state: t.selfServe as "offered" | "solved" | "escalated", help: t.helpOffered ?? null } : null,
     linear: t.linearIdentifier && t.linearUrl ? { identifier: t.linearIdentifier, url: t.linearUrl, state: t.linearStateType } : null,
     replyCount: Number(replyCount),
     createdAt: t.createdAt.toISOString(),

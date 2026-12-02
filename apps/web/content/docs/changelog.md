@@ -36,6 +36,14 @@ Click 🔕 in the header to get browser notifications for possible incidents, ur
 
 Bad actors now has a **Ban** button next to Timeout. It asks "Confirm ban?" first, because a ban doesn't wear off. Every profile has a **Moderate** box: pick ⏱ Timeout, ⛔ Ban or ⭐ Helper, choose how long a timeout lasts (1 minute to 1 week), optionally write the member a message, and Send ([[apps/web/src/components/ModPanel.tsx#export function ModPanel|ModPanel]]). The bot DMs the message to them and saves it as the reason in Discord's audit log. When Discord refuses with its usual bare "Missing Permissions", the Audit tab now says why, for example `"Helper" is above the bot's highest role`.
 
+### Docs before a human, /ticket, and organisations
+
+Ask a question and the bot now answers first with what might already solve it: matching Railway docs pages and earlier community answers that were checked correct ([[apps/bot/src/self-serve.ts#export async function offerHelp|offerHelp()]]). Two buttons follow. **✅ That solved it** closes the ticket, and nobody had to step in. **🙋 I still need help** raises its priority and marks it "needs a human" on the dashboard, with a notification if you want one.
+
+New **/ticket**: type it, press Enter, and a form opens (category, urgency, summary, details). You get a public thread where the team and community can help, and the docs offer lands there first. **/engineer** works the same way now: no options to type, everything is in the form.
+
+Members can be tagged with their **organisation** from their profile. Tickets show "🏢 Acme Rockets", and opening one lists that organisation's other open tickets, so two people reporting the same outage for one customer are seen together.
+
 ### Fixes and improvements
 
 - We renamed the demo data to the real persona bots: powder-a-poweruser, Founder Fred, scallywag-a-scammer and friends, instead of made-up names.
