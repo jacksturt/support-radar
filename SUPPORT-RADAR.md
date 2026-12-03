@@ -108,7 +108,7 @@ flowchart LR
 
 ### Unanswered filter
 
-A filter in the Tickets tab, next to Active and Closed: tickets still tagged "no reply" (`answer_state` = `unanswered`) that no moderator has opened a thread for, in the usual ticket order. It reads the same tag as the cards, so the two can't disagree. Wrong-answer tickets aren't in it; they show ⚠️ on their cards under Active.
+A filter in the Tickets tab, next to Active and Closed: every Active ticket whose card says "no reply" (`answer_state` = `unanswered`), any priority, thread or not, in the usual ticket order. The card's tag and the filter share one predicate, so the two can't disagree. A Discord reply from anyone but the asker, in the ticket's thread or with Reply on its message, marks it "💬 replied" and takes it out. Wrong-answer tickets aren't in it; they show ⚠️ on their cards under Active.
 
 ### Reply assist
 
@@ -251,7 +251,7 @@ The in-app page [Decisions and when to change them](https://web-production-53dfc
 - **The flood queue has no priority.** A raid delays analysis of real questions; this needs per-author fairness in claims.
 - **Answer checking only knows what the model knows about Railway.** Linking answers to questions is heuristic, and "Unanswered" depends on it.
 - **Moderator access is all or nothing.** Anyone who can moderate the Discord server can do everything; no finer roles.
-- **Threads aren't streamed**, including ticket threads and `/engineer` threads.
+- **Threads stay out of the feed.** A ticket's thread (including an `/engineer` thread once `/e-ticket` makes it a ticket) is stored, never analyzed, and shown only in the ticket drawer, to signed-in moderators (polled every 10 s); other threads aren't ingested.
 
 ## Roadmap
 

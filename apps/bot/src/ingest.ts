@@ -1,6 +1,7 @@
-import type { Message, PartialMessage, User, GuildMember } from "discord.js";
+import { MessageReferenceType, type Message, type PartialMessage, type User, type GuildMember } from "discord.js";
 import { BEHAVIOR_SIGNALS, db, emit, schema, type BehaviorSignal, type Tx } from "@radar/shared";
 import { and, eq, sql } from "drizzle-orm";
+import { markReplies } from "./answers.js";
 import { addRisk, lockAuthor } from "./risk.js";
 
 const { authors, messages, messageRevisions, riskEvents } = schema;
@@ -27,16 +28,35 @@ function renderContent(msg: Message): string {
   return parts.filter(Boolean).join("\n");
 }
 
+export type IngestOptions = {
+  selfId: string;
+  /**
+   * Set for a message in a ticket's Discord thread: the thread's parent
+   * channel. Thread messages are stored for the ticket drawer but never
+   * analyzed (no LLM call, no labels, no risk). See threads.ts.
+   */
+  parentChannelId?: string;
+};
+
+/**
+ * The message this one replies to, if any. Discord also sets a reference on a
+ * forward (MessageReferenceType.Forward), which isn't a reply: it must not
+ * answer a ticket (markReplies, linkAnswer) or show as "↪" in the feed.
+ */
+export const replyTarget = (msg: Pick<Message, "reference">): string | null =>
+  msg.reference && msg.reference.type !== MessageReferenceType.Forward ? (msg.reference.messageId ?? null) : null;
+
 /**
  * Store a Discord message. Idempotent on discord_id so live events and boot
  * backfill can overlap safely. Returns true if the row was new.
  */
-export async function ingestMessage(msg: Message, opts: { selfId: string }): Promise<boolean> {
+export async function ingestMessage(msg: Message, opts: IngestOptions): Promise<boolean> {
   // Joins, pins and boosts have no content; they'd render as empty cards.
   if (msg.system) return false;
   await upsertAuthor(msg.author, msg.member);
   const fresh = Date.now() - msg.createdTimestamp < ANALYZE_MAX_AGE_MS;
-  const skip = msg.author.id === opts.selfId || !fresh;
+  const skip = msg.author.id === opts.selfId || !fresh || Boolean(opts.parentChannelId);
+  const replyTo = replyTarget(msg);
 
   return db.transaction(async (tx) => {
     const inserted = await tx
@@ -46,17 +66,24 @@ export async function ingestMessage(msg: Message, opts: { selfId: string }): Pro
         channelId: msg.channelId,
         authorId: msg.author.id,
         content: renderContent(msg),
-        replyToDiscordId: msg.reference?.messageId ?? null,
+        replyToDiscordId: replyTo,
         mentions: [...msg.mentions.users.keys()],
         createdAt: msg.createdAt,
         editedAt: msg.editedAt,
         analysisStatus: skip ? "skipped" : "pending",
+        parentChannelId: opts.parentChannelId ?? null,
       })
       .onConflictDoNothing({ target: messages.discordId })
       .returning({ id: messages.id });
     const row = inserted[0];
     if (!row) return false;
     await emit("message.created", row.id, tx);
+    // A person replied on Discord, in a ticket's thread or with a reply to one of
+    // a ticket's messages: that ticket has an answer (markReplies excludes the asker).
+    if (!msg.author.bot && msg.author.id !== opts.selfId) {
+      if (opts.parentChannelId) await markReplies(tx, { threadId: msg.channelId });
+      else if (replyTo) await markReplies(tx, { replyToDiscordId: replyTo });
+    }
     return true;
   });
 }
@@ -87,7 +114,8 @@ export async function ingestEdit(msg: Message, opts: { selfId: string }): Promis
       .set({
         content,
         editedAt: msg.editedAt ?? new Date(),
-        analysisStatus: msg.author.id === opts.selfId ? "skipped" : "pending",
+        // Thread messages are never analyzed, edited or not.
+        analysisStatus: msg.author.id === opts.selfId || current.parentChannelId ? "skipped" : "pending",
         attempts: 0,
       })
       .where(eq(messages.id, current.id));

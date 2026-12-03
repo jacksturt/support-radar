@@ -1,10 +1,15 @@
 import type { AuthorDTO, MessageDTO, ModActionDTO, TicketDTO, TicketReplyDTO } from "@radar/shared/dto";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { api } from "../api";
 import { Avatar, Button, cx, Empty, LabelChip, PriorityBadge, ProfileName, timeAgo, useTick } from "./ui";
 import { ReplyAssist } from "./ReplyAssist";
 import { HistoryLink } from "./MessageHistory";
 import { ModPanel } from "./ModPanel";
+import { AppLink, openInApp } from "./AppLinks";
+import { applyTicketSort, TICKET_SORTS, useTicketSort, type TicketSort } from "./ticketSort";
+
+/** After "Open ticket thread in Discord", how long the drawer will still open the new thread in the app by itself. */
+const OPEN_IN_APP_WITHIN_MS = 15_000;
 
 const PRIORITY_ORDER: Record<string, number> = { urgent: 0, high: 1, medium: 2, low: 3 };
 /** Sort rank: the ticket's priority, raised to at least high when a scam is aimed at the asker. */
@@ -14,12 +19,22 @@ const rank = (t: TicketDTO) => Math.min(PRIORITY_ORDER[t.priority] ?? 9, t.scamT
 const ANSWER_STATE: Record<string, { label: string; className: string; title: string }> = {
   unanswered: { label: "no reply", className: "text-ink-500", title: "Nobody has answered yet" },
   answered: { label: "✅ answered", className: "text-emerald-400", title: "A community answer was checked and looks correct" },
+  replied: { label: "💬 replied", className: "text-emerald-300", title: "Someone other than the asker replied on Discord: a reply to their message, or in the ticket's thread (not checked)" },
   unverified: { label: "❔ answered, unverified", className: "text-sky-300", title: "Answered, but the answer is incomplete or couldn't be verified" },
   wrong_answer: { label: "⚠️ possibly wrong answer", className: "text-amber-300 font-semibold", title: "A community answer looks incorrect; support should step in" },
 };
 
+/** The tag a ticket's answer state shows as. Anything unrecognised shows as "no reply". */
+const answerTag = (state: string) => (Object.hasOwn(ANSWER_STATE, state) ? state : "unanswered");
+
+/**
+ * Whether a ticket shows the "no reply" tag. The tag (AnswerState) and the
+ * Unanswered filter both decide through this, so they can't drift apart.
+ */
+export const showsNoReply = (t: Pick<TicketDTO, "answerState">) => answerTag(t.answerState) === "unanswered";
+
 export function AnswerState({ state }: { state: string }) {
-  const s = ANSWER_STATE[state] ?? ANSWER_STATE.unanswered!;
+  const s = ANSWER_STATE[answerTag(state)]!;
   return (
     <span className={s.className} title={s.title}>
       {s.label}
@@ -39,19 +54,18 @@ const VERDICT: Record<string, { label: string; className: string }> = {
 const isActive = (t: TicketDTO) => t.status === "suggested" || t.status === "open";
 
 /**
- * The Tickets tab's filters. "Unanswered" is the tag the cards show as "no reply"
- * (answer_state = unanswered) on a ticket no moderator has picked up yet: once a
- * thread is open (status "open"), replies happen there and aren't linked as
- * answers, so the tag would never clear.
+ * The Tickets tab's filters. "Unanswered" is every Active ticket whose card
+ * shows "no reply" (showsNoReply), whatever its priority, kind or whether a
+ * thread is open: what a card says and what the filter lists must agree.
  */
 type TicketFilter = "active" | "unanswered" | "closed";
 const TICKET_FILTERS: Record<TicketFilter, { label: string; title?: string; empty: string; match: (t: TicketDTO) => boolean }> = {
   active: { label: "Active", empty: "No tickets yet. They appear when someone asks for help.", match: isActive },
   unanswered: {
     label: "Unanswered",
-    title: "Active tickets nobody has replied to yet, and no moderator has opened a thread",
-    empty: "Every open ticket has a reply or a thread.",
-    match: (t) => t.status === "suggested" && t.answerState === "unanswered",
+    title: "Active tickets tagged \"no reply\": nobody's answer has been linked to them yet",
+    empty: "Every active ticket has a reply.",
+    match: (t) => isActive(t) && showsNoReply(t),
   },
   closed: { label: "Closed", empty: "No closed tickets.", match: (t) => t.status === "resolved" || t.status === "dismissed" },
 };
@@ -59,7 +73,8 @@ const TICKET_FILTERS: Record<TicketFilter, { label: string; title?: string; empt
 export function TicketList({ tickets, onOpen, onOpenAuthor }: { tickets: TicketDTO[]; onOpen: (id: number) => void; onOpenAuthor?: (authorId: string) => void }) {
   useTick();
   const [filter, setFilter] = useState<TicketFilter>("active");
-  const visible = tickets
+  const [sort, setSort] = useTicketSort();
+  const sorted = tickets
     .filter((t) => TICKET_FILTERS[filter].match(t))
     // 1. Priority first, so an urgent outage (P0) is never buried. A ticket
     //    where a scammer is working the asker counts as at least high (P1):
@@ -77,9 +92,10 @@ export function TicketList({ tickets, onOpen, onOpenAuthor }: { tickets: TicketD
         Number(b.answerState === "wrong_answer") - Number(a.answerState === "wrong_answer") ||
         b.updatedAt.localeCompare(a.updatedAt),
     );
+  const visible = applyTicketSort(sorted, sort);
   return (
     <div>
-      <div className="flex gap-1 px-3 py-2 text-xs">
+      <div className="flex flex-wrap gap-1 px-3 py-2 text-xs">
         {(Object.keys(TICKET_FILTERS) as TicketFilter[]).map((f) => (
           <button
             key={f}
@@ -90,6 +106,18 @@ export function TicketList({ tickets, onOpen, onOpenAuthor }: { tickets: TicketD
             {TICKET_FILTERS[f].label}
           </button>
         ))}
+        <select
+          aria-label="Sort tickets"
+          value={sort}
+          onChange={(e) => setSort(e.target.value as TicketSort)}
+          className="ml-auto rounded bg-ink-850 px-1 py-1 text-ink-300 ring-1 ring-ink-700 focus:outline-none"
+        >
+          {(Object.keys(TICKET_SORTS) as TicketSort[]).map((s) => (
+            <option key={s} value={s}>
+              {TICKET_SORTS[s]}
+            </option>
+          ))}
+        </select>
       </div>
       {visible.length === 0 && <Empty>{TICKET_FILTERS[filter].empty}</Empty>}
       <ul>
@@ -115,7 +143,7 @@ export function TicketList({ tickets, onOpen, onOpenAuthor }: { tickets: TicketD
             <span>{t.category.replace("_", " ")}</span>
             {t.author.org && <OrgTag org={t.author.org} />}
             <span>·</span>
-            <span>{timeAgo(t.updatedAt)}</span>
+            {sort === "newest" ? <span title="When the ticket was opened">opened {timeAgo(t.createdAt)}</span> : <span>{timeAgo(t.updatedAt)}</span>}
             {t.selfServe && <SelfServeTag state={t.selfServe.state} />}
             {t.messageIds.length > 1 && <span>· {t.messageIds.length} msgs</span>}
             {t.status === "open" && <span className="text-emerald-400">● thread open</span>}
@@ -368,17 +396,19 @@ function SelfServeSection({ selfServe }: { selfServe: NonNullable<TicketDTO["sel
           </li>
         ))}
         {help.answers.map((a) => (
-          <li key={a.ticketId}>
-            <a href={a.url} target="_blank" rel="noreferrer" className="text-ink-200 hover:underline">
+          <li key={a.ticketId} className="flex flex-wrap items-baseline gap-x-2">
+            <AppLink url={a.url} className="text-ink-200 hover:underline">
               💬 Answered before (#{a.ticketId}): {a.title} ↗
-            </a>
+            </AppLink>
           </li>
         ))}
       </ul>
       {help.messageUrl && (
-        <a href={help.messageUrl} target="_blank" rel="noreferrer" className="text-[11px] text-violet-300 hover:underline">
-          See the bot&apos;s reply in Discord ↗
-        </a>
+        <div className="flex items-baseline gap-2 text-[11px]">
+          <AppLink url={help.messageUrl} className="text-violet-300 hover:underline">
+            See the bot&apos;s reply in Discord ↗
+          </AppLink>
+        </div>
       )}
     </section>
   );
@@ -424,6 +454,8 @@ export function AuditLog({ actions, authors, onOpenAuthor }: { actions: ModActio
               <span className="text-ink-100">
                 {a.type === "open_thread" ? (
                   `Open thread for ticket #${a.ticketId}`
+                ) : a.type === "join_thread" ? (
+                  `Join thread for ticket #${a.ticketId}`
                 ) : !a.targetAuthorId ? (
                   (AUDIT_VERB[a.type] ?? a.type)
                 ) : (
@@ -481,8 +513,11 @@ export function TicketDrawer({
   linear = null,
   actions = [],
   act,
+  thread = null,
 }: {
   ticket: TicketDTO;
+  /** The ticket's Discord thread section (TicketThread), when it has a thread. */
+  thread?: ReactNode;
   /** Every ticket in the store, for "also from this organisation". */
   tickets?: TicketDTO[];
   isAdmin: boolean;
@@ -525,9 +560,32 @@ export function TicketDrawer({
   }, [covered, onClose]);
 
   const setStatus = (status: string) => api(`/api/tickets/${ticket.id}/status`, { body: { status }, admin: true }).catch((e) => onError(e.message));
+  // The API only queues the request: the bot makes the thread (and adds this moderator)
+  // afterwards. When ticket.changed brings the thread's link back, open it in the Discord app,
+  // for the ticket that was clicked and only while the click is recent (the badge covers the rest).
+  // The drawer isn't remounted when another ticket opens in it, so a switch forgets the request.
+  const openWhenReady = useRef<{ ticketId: number; at: number } | null>(null);
+  useEffect(() => {
+    openWhenReady.current = null;
+    setRequested(false);
+  }, [ticket.id]);
+  useEffect(() => {
+    const want = openWhenReady.current;
+    if (want?.ticketId === ticket.id && ticket.threadUrl) {
+      openWhenReady.current = null;
+      if (Date.now() - want.at < OPEN_IN_APP_WITHIN_MS) openInApp(ticket.threadUrl);
+    }
+  }, [ticket.id, ticket.threadUrl]);
+  // A click on an existing thread's link also asks the bot to add this moderator (it does nothing
+  // if they're in it already). In the background: the link opens straight away.
+  const joinThread = () => {
+    if (isAdmin) api(`/api/tickets/${ticket.id}/open-thread`, { method: "POST", admin: true }).catch(() => {});
+  };
   const openThread = () => {
+    openWhenReady.current = { ticketId: ticket.id, at: Date.now() };
     setRequested(true);
     api(`/api/tickets/${ticket.id}/open-thread`, { method: "POST", admin: true }).catch((e) => {
+      openWhenReady.current = null;
       setRequested(false);
       onError(e.message);
     });
@@ -594,9 +652,15 @@ export function TicketDrawer({
               <div className="text-xs text-ink-300">Project: {ticket.engineer.project || "not provided"}</div>
               <div className="flex flex-wrap gap-2 text-xs">
                 {ticket.engineer.threadUrl && (
-                  <a href={ticket.engineer.threadUrl} target="_blank" rel="noreferrer" className="rounded-md px-2 py-1 text-sky-200 ring-1 ring-sky-400/40 hover:bg-sky-500/10">
+                  <AppLink
+                    url={ticket.engineer.threadUrl}
+                    onClick={joinThread}
+                    title="Open the thread in the Discord app"
+                    className="rounded-md px-2 py-1 text-sky-200 ring-1 ring-sky-400/40 hover:bg-sky-500/10"
+                    fallbackClassName="px-1 py-1 text-ink-500 hover:text-ink-300 hover:underline"
+                  >
                     Open the conversation ↗
-                  </a>
+                  </AppLink>
                 )}
               </div>
             </section>
@@ -608,7 +672,19 @@ export function TicketDrawer({
           {ticket.author.org && <SameOrg ticket={ticket} tickets={tickets} onOpenTicket={onOpenTicket} />}
 
           <div className="flex flex-wrap gap-2">
-            {ticket.discordThreadId ? (
+            {ticket.discordThreadId && ticket.threadUrl ? (
+              // Opens the thread in the Discord app (discord://), not the website.
+              <span className="flex items-center gap-2 text-xs">
+                <AppLink
+                  url={ticket.threadUrl}
+                  onClick={joinThread}
+                  title="Open the thread in the Discord app"
+                  className="rounded-md bg-emerald-500/10 px-2.5 py-1.5 text-emerald-300 ring-1 ring-emerald-500/30 hover:bg-emerald-500/20"
+                >
+                  ✓ Thread open in Discord ↗
+                </AppLink>
+              </span>
+            ) : ticket.discordThreadId ? (
               <span className="rounded-md bg-emerald-500/10 px-2.5 py-1.5 text-xs text-emerald-300 ring-1 ring-emerald-500/30">✓ Thread open in Discord</span>
             ) : (
               <Button variant="primary" disabled={!isAdmin || requested} onClick={openThread}>
@@ -616,15 +692,15 @@ export function TicketDrawer({
               </Button>
             )}
             {ticket.linear && (
-              <a
-                href={ticket.linear.url}
-                target="_blank"
-                rel="noreferrer"
-                className="rounded-md bg-indigo-500/10 px-2.5 py-1.5 text-xs font-medium text-indigo-200 ring-1 ring-indigo-400/30 hover:bg-indigo-500/20"
-                title="Linear issue for this ticket. Status syncs both ways."
-              >
-                ◆ {ticket.linear.identifier} in Linear ↗
-              </a>
+              <span className="flex items-center gap-2 text-xs">
+                <AppLink
+                  url={ticket.linear.url}
+                  className="rounded-md bg-indigo-500/10 px-2.5 py-1.5 font-medium text-indigo-200 ring-1 ring-indigo-400/30 hover:bg-indigo-500/20"
+                  title="Linear issue for this ticket, in the Linear app. Status syncs both ways."
+                >
+                  ◆ {ticket.linear.identifier} in Linear ↗
+                </AppLink>
+              </span>
             )}
             {!ticket.linear && linear && (
               <Button
@@ -671,6 +747,8 @@ export function TicketDrawer({
               ))}
             </ul>
           </section>
+
+          {thread}
 
           <section>
             <h3 className="mb-2 flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-ink-500">

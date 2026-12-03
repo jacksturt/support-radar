@@ -32,8 +32,10 @@ async function claim(limit: number): Promise<Claimed[]> {
     update messages set analysis_status = 'processing', claimed_at = now(), attempts = attempts + 1
     where id in (
       select id from messages
-      where (analysis_status = 'pending')
-         or (analysis_status = 'processing' and claimed_at < now() - ${`${STALE_CLAIM_MS} milliseconds`}::interval)
+      -- Ticket-thread messages are stored 'skipped'; the parent check keeps them out even if a status is ever reset.
+      where parent_channel_id is null
+        and ((analysis_status = 'pending')
+          or (analysis_status = 'processing' and claimed_at < now() - ${`${STALE_CLAIM_MS} milliseconds`}::interval))
       order by id
       limit ${limit}
       for update skip locked

@@ -1,0 +1,1 @@
+ALTER TABLE "messages" ADD COLUMN "parent_channel_id" text;

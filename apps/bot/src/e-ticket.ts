@@ -79,7 +79,7 @@ function toLine(m: Message, memberId: string): Line | null {
   return { who: m.author.id === memberId ? "member" : m.author.bot ? "bot" : "staff", name: m.member?.displayName ?? m.author.username, text: text.slice(0, 2000), at: m.createdAt };
 }
 
-/** The member's messages outside the thread in the day before it was opened (from the database, so no Discord calls). */
+/** The member's channel messages (not threads) in the day before the thread was opened (from the database, so no Discord calls). */
 async function earlierMessages(thread: EngineerThreadRow): Promise<Line[]> {
   const rows = await db
     .select({ content: schema.messages.content, createdAt: schema.messages.createdAt })
@@ -88,6 +88,8 @@ async function earlierMessages(thread: EngineerThreadRow): Promise<Line[]> {
       and(
         eq(schema.messages.authorId, thread.authorId),
         ne(schema.messages.channelId, thread.threadId),
+        // Channel messages only: the member's other ticket threads can be private, and this draft becomes a public ticket.
+        sql`${schema.messages.parentChannelId} is null`,
         gt(schema.messages.createdAt, new Date(thread.createdAt.getTime() - 24 * 3_600_000)),
         sql`${schema.messages.createdAt} <= ${thread.createdAt}`,
         sql`${schema.messages.deletedAt} is null`,
