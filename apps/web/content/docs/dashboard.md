@@ -89,6 +89,8 @@ The docs you are reading are built by a Vite plugin, [[apps/web/docs-plugin.ts#e
 2. Replace each `[[path#needle|label]]` outside fenced code with a `coderef:N` link, resolving the needle to the **first line containing it** in the repo ([[apps/web/docs-plugin.ts#function buildDocs|buildDocs()]]). Unresolved refs keep `line = null` and log a build warning.
 3. Record the commit being built (`RAILWAY_GIT_COMMIT_SHA`, else `git rev-parse HEAD`) so GitHub links open the exact line at that commit.
 
+The [journey](/docs/journey) is the one page that isn't engineering reference: it's the author's own account of building this, kept in their words. It has `order: -1`, so it sorts first, and the index gives any page with a negative order a full-width card ([[apps/web/src/docs/DocsApp.tsx#d.order < 0|DocsApp]]). **Change when:** a second non-reference page needs the top slot, or readers in the interview skip past it to the architecture more than they read it; then move it behind a "Start here" link on the overview instead.
+
 In dev the plugin watches the docs and every referenced file and reloads the page on change. [[apps/web/src/docs/DocsApp.tsx#export function DocsApp|DocsApp]] is a small pushState router; [[apps/web/src/docs/CodeRef.tsx#export function CodeRef|CodeRef]] renders chips (GitHub on the live site; VS Code, Cursor or GitHub in dev); [[apps/web/src/docs/SequenceDiagram.tsx#export function SequenceDiagram|SequenceDiagram]] draws fenced code blocks tagged `sequence` as SVG. [[apps/web/src/main.tsx#const DocsApp = lazy|main.tsx]] loads the docs bundle only on `/docs`, so the dashboard doesn't carry markdown or syntax highlighting.
 
 ## When to change this

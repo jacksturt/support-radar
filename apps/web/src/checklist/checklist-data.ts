@@ -715,6 +715,18 @@ export const CHECKLIST: ChecklistSection[] = [
         steps: ['Click "📖" in the dashboard header, open "Live streaming", then click "← Dashboard". Confirm you land back on a live dashboard.'],
       },
       {
+        id: "SR-103",
+        label: "The hand-written journey is the first doc on /docs, and its links work",
+        phase: "dashboard",
+        e2e: "covered",
+        e2eNote: "e2e/docs.spec.ts (first card, full width, page opens, every /docs link in it lands on a real heading)",
+        steps: [
+          "Open /docs. Confirm the first card, spanning the full width, is \"Sturt's Station: Building my interpretation of a Discord support ecosystem\".",
+          "Click it. Confirm the page opens with the journey text, starting \"Okay I am writing this off the cuff\".",
+          'Click a few links in it (for example "switching from websocket to SSE" and "Suggested talking points"). Confirm each lands on the named section of the right doc, and the PR links at the end open GitHub.',
+        ],
+      },
+      {
         id: "SR-029",
         label: "Docs fit a phone screen",
         phase: "dashboard",

@@ -62,3 +62,27 @@ test("SR-067 the glossary filters as you type and every row links to code", asyn
   await page.getByLabel("Filter table").fill("");
   await expect(rows.filter({ visible: true })).toHaveCount(total);
 });
+
+test("SR-103 the hand-written journey is the first doc, and its /docs links land on real headings", async ({ page }) => {
+  await page.goto("/docs");
+  const first = page.locator('a[href^="/docs/"]').first();
+  await expect(first).toHaveAttribute("href", "/docs/journey");
+  await expect(first).toContainText("Building my interpretation of a Discord support ecosystem");
+  await first.click();
+  await expect(page.locator("article")).toContainText("Okay I am writing this off the cuff");
+
+  const targets = await page
+    .locator('article a[href^="/docs"]')
+    .evaluateAll((as) => [...new Set(as.map((a) => a.getAttribute("href")!))]);
+  expect(targets.length).toBeGreaterThan(20);
+  for (const href of targets) {
+    const [path, hash] = href.split("#");
+    await page.goto(path);
+    if (path === "/docs") {
+      await expect(page.getByRole("heading", { name: "Engineering docs" })).toBeVisible();
+      continue;
+    }
+    await expect(page.locator("article h1"), href).toBeVisible();
+    if (hash) await expect(page.locator(`[id="${hash}"]`), href).toHaveCount(1);
+  }
+});
