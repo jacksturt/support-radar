@@ -1,5 +1,9 @@
 # 📡 Sturt's Station
 
+> **Read first: [my journey](https://web-production-53dfcafc.up.railway.app/docs/journey)**, a hand-written account of how and why I built this, in my own words.
+>
+> **Then the [QA checklist](https://web-production-53dfcafc.up.railway.app/checklist)**: every feature, with exact steps to test it by hand.
+>
 > **Start with the in-app docs: [web-production-53dfcafc.up.railway.app/docs](https://web-production-53dfcafc.up.railway.app/docs)** (locally http://localhost:5173/docs, or **📖 Docs** in the dashboard header). They're the full, current reference: architecture, every system with links to the exact lines of code, getting started, operations, decisions with "when to change them", a glossary and the changelog. A test checks that every code link still resolves. This README is the short version.
 
 A Discord bot streams a support community's messages into a live web dashboard, with AI triage on top. Each message shows up in the browser within about a second. A moment later it gains an intent tag, a sentiment bar and, when warranted, bad-actor labels. Questions become tickets, community answers get checked, and when several people report the same problem at once the dashboard raises a possible-incident banner. People reply; the AI never does.
