@@ -1,9 +1,10 @@
 import type { AuthorDTO, MessageDTO, ModActionDTO, TicketDTO, TicketReplyDTO } from "@radar/shared/dto";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { api } from "../api";
 import { Avatar, Button, cx, Empty, LabelChip, PriorityBadge, ProfileName, timeAgo, useTick } from "./ui";
 import { ReplyAssist } from "./ReplyAssist";
 import { HistoryLink } from "./MessageHistory";
+import { discordAppUrl } from "./TicketThread";
 
 const PRIORITY_ORDER: Record<string, number> = { urgent: 0, high: 1, medium: 2, low: 3 };
 /** Sort rank: the ticket's priority, raised to at least high when a scam is aimed at the asker. */
@@ -486,8 +487,11 @@ export function TicketDrawer({
   onOpenTicket,
   covered = false,
   linear = null,
+  thread = null,
 }: {
   ticket: TicketDTO;
+  /** The ticket's Discord thread section (TicketThread), when it has a thread. */
+  thread?: ReactNode;
   /** Every ticket in the store, for "also from this organisation". */
   tickets?: TicketDTO[];
   isAdmin: boolean;
@@ -588,8 +592,13 @@ export function TicketDrawer({
               <div className="text-xs text-ink-300">Project: {ticket.engineer.project || "not provided"}</div>
               <div className="flex flex-wrap gap-2 text-xs">
                 {ticket.engineer.threadUrl && (
-                  <a href={ticket.engineer.threadUrl} target="_blank" rel="noreferrer" className="rounded-md px-2 py-1 text-sky-200 ring-1 ring-sky-400/40 hover:bg-sky-500/10">
+                  <a href={discordAppUrl(ticket.engineer.threadUrl)} title="Open the thread in the Discord app" className="rounded-md px-2 py-1 text-sky-200 ring-1 ring-sky-400/40 hover:bg-sky-500/10">
                     Open the conversation ↗
+                  </a>
+                )}
+                {ticket.engineer.threadUrl && (
+                  <a href={ticket.engineer.threadUrl} target="_blank" rel="noreferrer" title="The same thread on discord.com" className="px-1 py-1 text-ink-500 hover:text-ink-300 hover:underline">
+                    in browser
                   </a>
                 )}
               </div>
@@ -602,7 +611,16 @@ export function TicketDrawer({
           {ticket.author.org && <SameOrg ticket={ticket} tickets={tickets} onOpenTicket={onOpenTicket} />}
 
           <div className="flex flex-wrap gap-2">
-            {ticket.discordThreadId ? (
+            {ticket.discordThreadId && ticket.threadUrl ? (
+              // Opens the thread in the Discord app (discord://), not the website.
+              <a
+                href={discordAppUrl(ticket.threadUrl)}
+                title="Open the thread in the Discord app"
+                className="rounded-md bg-emerald-500/10 px-2.5 py-1.5 text-xs text-emerald-300 ring-1 ring-emerald-500/30 hover:bg-emerald-500/20"
+              >
+                ✓ Thread open in Discord ↗
+              </a>
+            ) : ticket.discordThreadId ? (
               <span className="rounded-md bg-emerald-500/10 px-2.5 py-1.5 text-xs text-emerald-300 ring-1 ring-emerald-500/30">✓ Thread open in Discord</span>
             ) : (
               <Button variant="primary" disabled={!isAdmin || requested} onClick={openThread}>
@@ -665,6 +683,8 @@ export function TicketDrawer({
               ))}
             </ul>
           </section>
+
+          {thread}
 
           <section>
             <h3 className="mb-2 flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-ink-500">

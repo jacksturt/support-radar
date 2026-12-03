@@ -34,7 +34,7 @@ import type {
   TicketReplyDTO,
   TrendDTO,
 } from "@radar/shared/dto";
-import { and, asc, desc, eq, gt, inArray, lt, sql, type SQL, type SQLWrapper } from "drizzle-orm";
+import { and, asc, desc, eq, gt, inArray, isNull, lt, sql, type SQL, type SQLWrapper } from "drizzle-orm";
 
 const { messages, authors, analyses, tickets, ticketReplies, incidents, channels, modActions, simRuns, riskEvents, messageRevisions } = schema;
 
@@ -99,6 +99,22 @@ export async function messageById(id: number): Promise<MessageDTO | null> {
   return (await selectMessages(eq(messages.id, id), "asc", 1))[0] ?? null;
 }
 
+/**
+ * A message for the public stream: null for a ticket-thread message
+ * (parent_channel_id set), which only signed-in moderators may read.
+ */
+export async function publicMessageById(id: number): Promise<MessageDTO | null> {
+  return (await selectMessages(and(eq(messages.id, id), isNull(messages.parentChannelId)), "asc", 1))[0] ?? null;
+}
+
+/** Whether a channel id is a ticket's Discord thread (moderators only: GET /api/messages checks this). */
+export async function isThreadChannel(channelId: string): Promise<boolean> {
+  const result = await db.execute(sql`
+    select 1 where exists (select 1 from tickets where discord_thread_id = ${channelId})
+      or exists (select 1 from messages where channel_id = ${channelId} and parent_channel_id is not null)`);
+  return result.rows.length > 0;
+}
+
 export async function messagesByIds(ids: number[]): Promise<MessageDTO[]> {
   if (!ids.length) return [];
   return selectMessages(inArray(messages.id, ids), "asc", ids.length);
@@ -144,11 +160,13 @@ export async function authorById(id: string): Promise<AuthorDTO | null> {
 export async function authorProfile(id: string): Promise<AuthorProfileDTO | null> {
   const a = await db.query.authors.findFirst({ where: (t, { eq }) => eq(t.id, id) });
   if (!a) return null;
+  // Channel messages only: a ticket-thread message has no channel to jump to in the feed.
+  const own = and(eq(messages.authorId, id), isNull(messages.parentChannelId));
   const [msgs, events, actions, [count], helpfulness] = await Promise.all([
-    selectMessages(eq(messages.authorId, id), "desc", 200),
+    selectMessages(own, "desc", 200),
     db.select().from(riskEvents).where(eq(riskEvents.authorId, id)).orderBy(asc(riskEvents.createdAt), asc(riskEvents.id)).limit(1000),
     db.select().from(modActions).where(eq(modActions.targetAuthorId, id)).orderBy(desc(modActions.id)).limit(20),
-    db.select({ n: sql<number>`count(*)::int` }).from(messages).where(eq(messages.authorId, id)),
+    db.select({ n: sql<number>`count(*)::int` }).from(messages).where(own),
     helpfulnessFor(id),
   ]);
   return {
@@ -234,6 +252,7 @@ async function selectTickets(where: SQL | undefined, limit = 200): Promise<Ticke
     channelId: t.channelId,
     messageIds: t.messageIds,
     discordThreadId: t.discordThreadId,
+    threadUrl: discordUrl(t.discordThreadId),
     answerState: t.answerState,
     scamTargeted: Boolean(scamTargeted),
     engineer: t.engineerRequestedAt
@@ -340,8 +359,8 @@ export async function stats(): Promise<StatsDTO> {
   const [row] = (
     await db.execute<{ last_hour: number; last_10m: number; avg_sentiment: number | null; open_tickets: number }>(sql`
       select
-        (select count(*)::int from messages where created_at > now() - interval '1 hour' and deleted_at is null) as last_hour,
-        (select count(*)::int from messages where created_at > now() - interval '10 minutes' and deleted_at is null) as last_10m,
+        (select count(*)::int from messages where created_at > now() - interval '1 hour' and deleted_at is null and parent_channel_id is null) as last_hour,
+        (select count(*)::int from messages where created_at > now() - interval '10 minutes' and deleted_at is null and parent_channel_id is null) as last_10m,
         (select avg(a.sentiment)::float from analyses a join messages m on m.id = a.message_id
            where m.created_at > now() - interval '1 hour') as avg_sentiment,
         (select count(*)::int from tickets where status in ('suggested', 'open')) as open_tickets`)
@@ -504,8 +523,9 @@ export async function trends(): Promise<TrendDTO[]> {
 // ---------------------------------------------------------------------------
 // IOPS: "the IOPS between human interactions" (Support Engineering is
 // Engineering) as numbers. A human response is the earliest of a community
-// answer linked to the ticket or a staff thread opened on it; replies inside
-// Discord threads aren't ingested, so this undercounts staff work.
+// answer linked to the ticket or a staff thread opened on it. Replies inside
+// ticket threads are stored (messages.parent_channel_id) but not counted here
+// yet, so this undercounts staff work.
 
 export const IOPS_WINDOW_DAYS = 7;
 

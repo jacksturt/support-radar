@@ -40,7 +40,16 @@ export async function prefilter(msg: { id: number; authorId: string; content: st
   const recent = await db
     .select({ content: messages.content, createdAt: messages.createdAt })
     .from(messages)
-    .where(and(eq(messages.authorId, msg.authorId), gt(messages.createdAt, since), sql`${messages.id} <> ${msg.id}`, sql`${messages.createdAt} <= ${msg.createdAt}`));
+    // Chatting in your own ticket thread isn't flooding the channel: thread messages don't count.
+    .where(
+      and(
+        eq(messages.authorId, msg.authorId),
+        gt(messages.createdAt, since),
+        sql`${messages.id} <> ${msg.id}`,
+        sql`${messages.createdAt} <= ${msg.createdAt}`,
+        sql`${messages.parentChannelId} is null`,
+      ),
+    );
 
   const lastMinute = recent.filter((r) => msg.createdAt.getTime() - r.createdAt.getTime() < 60_000).length;
   const duplicates = recent.filter((r) => normalize(r.content) === normalize(msg.content)).length;
