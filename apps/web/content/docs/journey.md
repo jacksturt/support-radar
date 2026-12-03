@@ -102,6 +102,6 @@ Alright, as things tend to go, I found a lot of polish when going through the fi
 - [Ability to sort tickets by time created as well](https://github.com/jacksturt/support-radar/pull/13)
 - [Ticket attached threads show in the right side drawer](https://github.com/jacksturt/support-radar/pull/14)
 - [Clicking a linear/discord links open the app, not in browser](https://github.com/jacksturt/support-radar/pull/18)
-- [Updates to the README/changelog](https://github.com/jacksturt/support-radar/pull/12)
+- Updates to the [README](https://github.com/jacksturt/support-radar/pull/19)/[changelog](https://github.com/jacksturt/support-radar/pull/12)
 
 Now the last thing is to get this hand written stuff put into it's own page, ZIP this all up, and submit! I'm looking forward to sharing all this live!
