@@ -48,7 +48,7 @@ After `reset()`, ticket ids are fixed because identities restart: **#1** Connect
 | File | Covers |
 |---|---|
 | `feed.spec.ts` | SR-001–006, SR-031, SR-070, SR-104–105: load, live dot, channels, analysis on cards, ticket drawer, channel switch, live streaming, reconnect and resync, the "new messages" pill, unread dots |
-| `triage.spec.ts` | SR-007–011, SR-100: ticket order, Closed filter, bad actors, Unanswered filter, incident banner, Newest sort |
+| `triage.spec.ts` | SR-007–011, SR-098, SR-100: ticket order, Closed filter, bad actors, Unanswered filter (every "no reply" card in Active, any priority or thread), incident banner, Newest sort |
 | `admin.spec.ts` | SR-012–018: token, resolve, dismiss, incident resolve, thread and timeout queued + audited |
 | `mobile.spec.ts` | SR-019–023, SR-029, SR-064, SR-093, SR-100: phone layout, drawer, deep link, full-width ticket, docs fit, checklist steps fit, profile from a feed avatar, ticket sort fits |
 | `profile.spec.ts` | SR-093: anyone's profile from a feed avatar or name, a ticket card's name, names in the ticket drawer (stacked over it) and Audit; an org on an ordinary member |
@@ -64,6 +64,8 @@ After `reset()`, ticket ids are fixed because identities restart: **#1** Connect
 | `notify.spec.ts` | SR-075: browser notifications (with a stand-in for the Notification API) |
 | `preview.spec.ts` | SR-086: Discord and Linear stay off in PR environments unless `LIVE_INTEGRATIONS` overrides |
 | `selfserve.spec.ts` | SR-079–081: docs offered first, "still need help" and "that solved it", /ticket requests, organisations |
+| `thread.spec.ts` | SR-095: a ticket's Discord thread in the drawer's Thread section (calls the bot's real `backfillThread()`, `ingestMessage()` and `ticketThreadParent()` with stand-in Discord objects), moderators only (401 signed out, not on the public stream), Refresh and the 10 s poll, app links, not in the feed, not analyzed; SR-098: a Discord reply from anyone but the asker, in the thread or to the ticket's message in the channel, answers the ticket (live, and the boot sweep) |
+| `app-links.spec.ts` | SR-101: Discord and Linear links in the drawer are `discord://-/…` and `linear://…` with an "in browser" link to the website next to each; https and no "in browser" on an iPhone; "Open ticket thread in Discord" asks to open `discord://…` once the (simulated) bot sets the thread, read off a DevTools session (`Page.frameRequestedNavigation`), because the browser hands custom schemes to the OS; clicking an existing thread's links sends the join request, and the bot's real `runModAction()` with a stand-in thread adds a moderator who isn't in it and deletes the request (no Audit row) for one who is. "in browser" links are found by their accessible name, "<main link text> in browser" |
 | `checklist.spec.ts` | Checklist ↔ spec agreement; SR-064: the checklist page itself (steps open and close, expand all, search inside steps, marks, filters) |
 | `db.ts`, `prepare.ts`, `helpers.ts`, `constants.ts` | Database helpers, the reset, fixtures, shared constants |
 

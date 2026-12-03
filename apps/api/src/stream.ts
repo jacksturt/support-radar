@@ -9,7 +9,7 @@ import {
   authorById,
   channelList,
   incidentById,
-  messageById,
+  publicMessageById,
   modActionById,
   simRunById,
   ticketById,
@@ -42,7 +42,8 @@ async function hydrate(type: EventType, refId: string): Promise<Omit<Outgoing, "
     case "message.updated":
     case "message.deleted":
     case "analysis.done": {
-      const data = await messageById(Number(refId));
+      // The stream is public: ticket-thread messages are left out (moderators poll GET /api/messages for them).
+      const data = await publicMessageById(Number(refId));
       return data && { event: "message", data };
     }
     case "author.changed": {

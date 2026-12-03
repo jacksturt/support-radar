@@ -85,7 +85,7 @@ flowchart LR
 | What | Every Railway question becomes a ticket (title, category, priority, summary), including how-tos as low priority, so the queue shows what's being asked even when the community answers it. |
 | Merging | Follow-ups from the same person on the same topic join their existing ticket. |
 | Order | Priority first (urgent → low); a scam aimed at the asker counts as at least high. Within a priority: 🚨 scam, 🛠 engineer, 🙋 needs a human, ⚠️ wrong answer, then most recent activity. A **Newest** sort (most recently opened first) is one click away and remembered per browser. |
-| Filters | **Active**, **Unanswered** (still "no reply" and no thread opened) and **Closed**. |
+| Filters | **Active**, **Unanswered** (every active ticket still tagged "no reply", any priority, thread or not) and **Closed**. A Discord reply from anyone but the asker flips the card to "💬 replied". |
 | Actions | **Open ticket thread in Discord** (the bot opens a thread on the source message, or a private one for a `/ticket` request, tags the user, posts the summary and adds the moderator who clicked), **Resolve**, **Dismiss suggestion**, **◆ Create Linear issue**. |
 | Code | `apps/bot/src/tickets.ts`, `apps/bot/src/mod-actions.ts`, `apps/web/src/components/Panels.tsx`, `ticketSort.ts` |
 
@@ -110,7 +110,7 @@ flowchart LR
 
 ### Unanswered filter
 
-A filter in the Tickets tab, next to Active and Closed: tickets still tagged "no reply" (`answer_state` = `unanswered`) that no moderator has opened a thread for, in the usual ticket order. It reads the same tag as the cards, so the two can't disagree. Wrong-answer tickets aren't in it; they show ⚠️ on their cards under Active.
+A filter in the Tickets tab, next to Active and Closed: every Active ticket whose card says "no reply" (`answer_state` = `unanswered`), any priority, thread or not, in the usual ticket order. The card's tag and the filter share one predicate, so the two can't disagree. A Discord reply from anyone but the asker, in the ticket's thread or with Reply on its message, marks it "💬 replied" and takes it out. Wrong-answer tickets aren't in it; they show ⚠️ on their cards under Active.
 
 ### Reply assist
 
@@ -179,6 +179,8 @@ Seven persona bots (Founder Fred, newton-a-newcomer, powder-a-poweruser, fiona-a
 | Trends and IOPS | Per category: tickets in 30 days against a threshold ("🔁 Repeat issue"), weekly bars, recurring words. Above them, human contact over 7 days: first human reply, share answered within an hour, answers and resolutions per day. | [Decisions](https://web-production-53dfcafc.up.railway.app/docs/decisions) |
 | Message history | Every edit saves the replaced text with its verdict; moderators open "(edited)" or "message deleted" to see every version. | [Dashboard](https://web-production-53dfcafc.up.railway.app/docs/dashboard) |
 | Notifications | Browser notifications while the dashboard is open, per kind: possible incidents, urgent tickets, scams aimed at someone, engineer requests, wrong answers, docs that didn't help, bad actors, banned members rejoining. Clicking one opens the ticket or profile. | [Dashboard](https://web-production-53dfcafc.up.railway.app/docs/dashboard) |
+| Ticket threads in the drawer | Once a ticket has a Discord thread, signed-in moderators read it in the ticket drawer's **Thread** section (refreshed every 10 s). Thread messages are stored, never analyzed, and never in the feed or the public stream. | [Dashboard](https://web-production-53dfcafc.up.railway.app/docs/dashboard) |
+| Open in the apps | Discord and Linear links open the desktop or mobile apps (`discord://`, `linear://`), with an "in browser" link next to each; "Open ticket thread in Discord" opens the thread once the bot has made it, and following a thread link adds the moderator to it. | [Dashboard](https://web-production-53dfcafc.up.railway.app/docs/dashboard) |
 | Organisations | Moderators tag members with an organisation (picking an existing one keeps its spelling); tickets show "🏢 Acme Rockets" and list that organisation's other open tickets. Mocked until Railway accounts can be linked. | [Decisions](https://web-production-53dfcafc.up.railway.app/docs/decisions) |
 
 ### QA checklist (`/checklist`)
@@ -260,7 +262,7 @@ The in-app page [Decisions and when to change them](https://web-production-53dfc
 | Check | Result |
 |---|---|
 | Classifier eval (`npm run eval`, 41 fixtures + 9 Q/A pairs, ~$0.03) | Label F1 87–95%, intent 98–100%, tickets 98–100%, wrong answers caught 4/4, right answers passed 4/4. One known flake: a threat once labeled Mean instead of Violent. |
-| E2E (Playwright) | 78 tests in 18 spec files, desktop and an iPhone 13 viewport: feed and live streaming, reconnect and resync, triage, profiles, moderation, sign-in, self-serve help, insights, notifications, the Linear webhook and Connect Linear, the docs and the QA checklist. `npm run test:e2e:fast` runs 3 local shards (~2 min), `npm run test:e2e` one process (~4 min); CI runs 3 shards on separate runners. See [e2e/README.md](e2e/README.md). |
+| E2E (Playwright) | 84 tests in 20 spec files, desktop and an iPhone 13 viewport: feed and live streaming, reconnect and resync, triage, profiles, moderation, sign-in, self-serve help, insights, notifications, the Linear webhook and Connect Linear, ticket threads in the drawer, app links, the docs and the QA checklist. `npm run test:e2e:fast` runs 3 local shards (~2 min), `npm run test:e2e` one process (~4 min); CI runs 3 shards on separate runners. See [e2e/README.md](e2e/README.md). |
 | Linear live check | Against the real team: issue created once, priority Urgent, labels, follow-up comment, Resolve → Done; test issue deleted afterwards. |
 | QA checklist | [`/checklist`](https://web-production-53dfcafc.up.railway.app/checklist): one item per feature with steps, phase and e2e status (see above); `e2e/checklist.spec.ts` keeps the e2e status honest. |
 
@@ -274,7 +276,7 @@ The in-app page [Decisions and when to change them](https://web-production-53dfc
 - **The flood queue has no priority.** A raid delays analysis of real questions; this needs per-author fairness in claims.
 - **Answer checking only knows what the model knows about Railway.** Linking answers to questions is heuristic, and "Unanswered" depends on it.
 - **Moderator access is all or nothing.** Anyone who can moderate the Discord server can do everything; no finer roles.
-- **Threads aren't streamed**, including ticket threads and `/engineer` threads.
+- **Threads stay out of the feed.** A ticket's thread (including an `/engineer` thread once `/e-ticket` makes it a ticket) is stored, never analyzed, and shown only in the ticket drawer, to signed-in moderators (polled every 10 s); other threads aren't ingested.
 
 ## Roadmap
 

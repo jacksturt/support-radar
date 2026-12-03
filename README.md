@@ -30,7 +30,8 @@ Built for the Railway Senior Support Engineer take-home. The brief was a bot tha
 | **Live feed** | Every watched channel over SSE, grouped under its Discord categories. Edits and deletes update in place; replies show their parent; unread dots on other channels; a "N new messages ↓" pill when you've scrolled up. A reconnecting tab replays what it missed from the outbox, with no gaps or duplicates. |
 | **AI triage** | A regex pre-filter, then Claude Haiku, label each message: intent, sentiment from -1 to 1, and bad-actor labels (Mean, Harassment, Hate/racist, Scammer, Spammer, Self-promo, NSFW, Violent/extremist) with a confidence. The AI never sits in front of the feed: if Claude is slow, down or over budget, messages still stream. |
 | **Bad actors and profiles** | Each author has a risk score that halves every 24 hours; above 25 they're flagged. Any member's name opens their profile: risk over time, flagged messages first with the reason, every message, checked answers, moderator actions and their organisation. |
-| **Tickets** | Every question becomes a ticket (how-tos as low priority), and follow-ups merge into it. Sorted by priority (a scam aimed at the asker counts as high; within a priority 🚨 scam, 🛠 engineer, 🙋 needs a human, then a wrong answer) or by **Newest**. Filters: **Active**, **Unanswered** (no reply and no thread yet) and **Closed**. |
+| **Tickets** | Every question becomes a ticket (how-tos as low priority), and follow-ups merge into it. Sorted by priority (a scam aimed at the asker counts as high; within a priority 🚨 scam, 🛠 engineer, 🙋 needs a human, then a wrong answer) or by **Newest**. Filters: **Active**, **Unanswered** (every active ticket still tagged "no reply", any priority) and **Closed**. A Discord reply from anyone but the asker, in the ticket's thread or with Reply on its message, flips the card to "💬 replied". |
+| **Ticket threads in the drawer** | Once a ticket has a Discord thread, signed-in moderators read it in the ticket drawer's **Thread** section (refreshed every 10 s). Thread messages are stored but never analyzed and never shown in the feed. |
 | **Community answer checking** | An answer linked to a ticket is checked by Claude Sonnet: ✅ correct, ◐ partly right, ⚠️ looks wrong, ❔ can't verify. A confident wrong answer is worse than none, so it lifts its ticket within its priority and shows on an amber card. |
 | **Docs before a human** | The bot replies to a question with matching Railway docs pages and earlier answers that were checked correct. **✅ That solved it** closes the ticket; **🙋 I still need help** raises its priority and notifies the team. |
 | **Incident detection** | Three people reporting deploy, build or networking problems within 10 minutes raise a "Possible incident" banner. |
@@ -40,6 +41,7 @@ Built for the Railway Senior Support Engineer take-home. The brief was a bot tha
 | **Discord commands** | **`/engineer`** opens a private thread with the member and the engineer role (a conversation, no ticket). **`/ticket`** files a request straight onto the dashboard with a private reply offering docs. **`/e-ticket`**, inside an `/engineer` thread, has Claude write a 🛠 ticket from the conversation; running it again updates it. |
 | **Linear** | Urgent and high tickets become Linear issues automatically, and status syncs both ways through a signed webhook. A moderator can create an issue from any ticket, assigned to them once they've connected Linear. |
 | **Reply assist** | Talking points, then a "freshen up" pass on *your own* draft, shown as a diff. Copy-only: there is no send button. [Why](#why-reply-assist-and-not-auto-replies). |
+| **Open in the apps** | Discord and Linear links open the desktop or mobile apps, with an "in browser" link next to each. "Open ticket thread in Discord" opens the thread itself once the bot has made it. |
 | **Also** | Browser notifications by kind (incidents, urgent tickets, scams, wrong answers, bad actors), organisations on members and tickets, a phone layout with a bottom Feed / Triage bar and a channel drawer, and a persona simulator: seven bot accounts act out **Outage morning**, **Normal day** and **Raid** on demand. |
 
 ### Why reply assist and not auto-replies
@@ -88,7 +90,7 @@ The full setup (your own Discord server and bot, Claude, persona bots, Linear, S
 | Command | What |
 |---|---|
 | `npm run typecheck` | Every workspace |
-| `npm run test:e2e:fast` | The Playwright suite (78 tests in 18 spec files) as 3 shards side by side, about 2 minutes. Each shard (`E2E_SHARD=N`) gets its own API and web ports and its own database |
+| `npm run test:e2e:fast` | The Playwright suite (84 tests in 20 spec files) as 3 shards side by side, about 2 minutes. Each shard (`E2E_SHARD=N`) gets its own API and web ports and its own database |
 | `npm run test:e2e` | The same suite in one process, about 4 minutes. `npx playwright test -g SR-014` runs one check |
 | `npm run eval` | Classifier and answer-checker eval against labeled fixtures; needs `ANTHROPIC_API_KEY`, costs about $0.03 |
 
@@ -112,7 +114,8 @@ The project is defined as code in [`.railway/railway.ts`](.railway/railway.ts) (
 - **Answer checking only knows what the model knows about Railway,** and linking answers to questions is heuristic, so "Unanswered" depends on it.
 - **Moderator access is all or nothing,** and a session can't be revoked before its 12 hours are up.
 - **Privacy.** Message text goes to a third-party LLM and is soft-deleted, not erased. A real deployment needs retention rules and secret redaction.
-- **Threads aren't streamed into the feed.**
+- **"Unanswered" is a heuristic.** A ticket counts as answered when an answer is linked to it or someone other than the asker replies in Discord (in its thread, or with Reply on its message). A helpful message that does neither leaves it tagged "no reply".
+- **Threads stay out of the feed.** A ticket's thread shows only in its drawer, to signed-in moderators, polled every 10 s; other threads aren't ingested.
 
 What would change each of these, and when: [Decisions](https://web-production-53dfcafc.up.railway.app/docs/decisions).
 

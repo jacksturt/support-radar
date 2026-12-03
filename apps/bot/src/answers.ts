@@ -105,6 +105,50 @@ export async function linkAnswer(
   return row!.id;
 }
 
+/** Which tickets markReplies looks at: one thread, the ticket(s) holding one replied-to message, one ticket, or all. */
+export type ReplyScope = { threadId?: string; replyToDiscordId?: string; ticketId?: number };
+
+/**
+ * A human reply on Discord is an answer: the asker has heard from someone.
+ * "A reply" is either a message in the ticket's Discord thread, or a message
+ * in any channel whose Discord reply reference points at one of the ticket's
+ * messages (deleted or not), from a person other than the asker and not a bot
+ * (so never this bot's own posts). Marks matching active tickets still
+ * "unanswered" as "replied" and emits ticket.changed so the card updates
+ * live. It only ever moves "unanswered": a checked verdict from
+ * checkLinkedAnswer (answered, unverified, wrong_answer) is never overwritten,
+ * and a later one overrides "replied". No Claude call
+ * (see /docs/decisions#unanswered-is-a-ticket-filter). With no scope it sweeps
+ * every active ticket (boot) and leaves updated_at alone: updated_at drives
+ * loose answer linking, the merge window and the list order, so a sweep must
+ * not make old tickets look fresh. Returns the ticket ids it changed.
+ */
+export async function markReplies(tx: Tx, scope: ReplyScope = {}): Promise<number[]> {
+  const human = sql`r.author_id <> t.author_id and r.deleted_at is null and not exists (select 1 from authors a where a.id = r.author_id and a.is_bot)`;
+  const live = scope.ticketId != null || Boolean(scope.threadId) || Boolean(scope.replyToDiscordId);
+  const result = await tx.execute<{ id: number }>(sql`
+    update tickets t set answer_state = 'replied'${live ? sql`, updated_at = now()` : sql``}
+    where t.answer_state = 'unanswered'
+      and t.status in ('suggested', 'open')
+      ${scope.ticketId != null ? sql`and t.id = ${scope.ticketId}` : sql``}
+      ${scope.threadId ? sql`and t.discord_thread_id = ${scope.threadId}` : sql``}
+      ${scope.replyToDiscordId ? sql`and exists (select 1 from messages q where q.discord_id = ${scope.replyToDiscordId} and q.id = any(t.message_ids))` : sql``}
+      and (
+        exists (
+          select 1 from messages r
+          where t.discord_thread_id is not null and r.channel_id = t.discord_thread_id and r.parent_channel_id is not null and ${human}
+        )
+        or exists (
+          select 1 from messages r join messages q on q.discord_id = r.reply_to_discord_id
+          where q.id = any(t.message_ids) and ${human}
+        )
+      )
+    returning t.id`);
+  const ids = result.rows.map((r) => Number(r.id));
+  for (const id of ids) await emit("ticket.changed", id, tx);
+  return ids;
+}
+
 const STATE: Record<string, string> = { correct: "answered", partial: "unverified", unsure: "unverified", incorrect: "wrong_answer" };
 
 /** After commit: check the linked answer and update the ticket's answer state. */
@@ -139,7 +183,11 @@ export async function checkLinkedAnswer(replyId: number): Promise<void> {
         .update(ticketReplies)
         .set({ verdict: budget ? "unsure" : "failed", explanation: budget ? "Not checked: daily AI budget reached" : null, checkedAt: new Date() })
         .where(eq(ticketReplies.id, replyId));
-      await tx.update(tickets).set({ answerState: "unverified", updatedAt: new Date() }).where(eq(tickets.id, ticket.id));
+      // Only a ticket with no reply at all becomes "unverified": an unchecked answer shouldn't downgrade "replied" or an earlier verdict.
+      await tx
+        .update(tickets)
+        .set({ answerState: "unverified", updatedAt: new Date() })
+        .where(and(eq(tickets.id, ticket.id), eq(tickets.answerState, "unanswered")));
       await emit("ticket.changed", ticket.id, tx);
     });
     return;

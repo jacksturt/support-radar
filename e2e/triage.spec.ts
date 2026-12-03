@@ -49,7 +49,7 @@ test("SR-009 bad actors are ranked by risk and the scammer is flagged", async ({
   await expect(p.getByRole("button", { name: "Timeout 10m" }).first()).toBeDisabled();
 });
 
-test("SR-010 the Unanswered filter lists tickets tagged no reply without a thread, in ticket order, and a thread opening removes one", async ({ page }) => {
+test("SR-010 the Unanswered filter lists tickets tagged no reply, in ticket order, and an answer removes one live", async ({ page }) => {
   await openDashboard(page);
   const p = panel(page);
   // exact: short labels match as substrings otherwise (see e2e/README.md).
@@ -62,26 +62,51 @@ test("SR-010 the Unanswered filter lists tickets tagged no reply without a threa
   await expect(p.getByText("Connecting app to Postgres")).toHaveCount(0);
   await expect(p.getByText("no reply")).toHaveCount(4);
 
-  // A moderator opens a thread on #5: replies happen there, so it leaves the filter.
-  await sql("update tickets set status = 'open', discord_thread_id = 'e2e-thread-5', updated_at = now() where id = 5");
-  await sql("insert into events (type, ref_id) values ('ticket.changed', '5')");
-  await expect(rows).toHaveCount(3);
-  await expect(p.getByText("Healthchecks failing in us-west")).toHaveCount(0);
-
   // Someone answers #2: it leaves the filter live.
   await sql("update tickets set answer_state = 'answered', updated_at = now() where id = 2");
   await sql("insert into events (type, ref_id) values ('ticket.changed', '2')");
-  await expect(rows).toHaveCount(2);
+  await expect(rows).toHaveCount(3);
   await expect(p.getByText("Duplicate Pro plan charge")).toHaveCount(0);
 
-  // Every open ticket answered or threaded: the empty state.
-  await sql("update tickets set answer_state = 'unverified', updated_at = now() where id in (3, 4)");
-  await sql("insert into events (type, ref_id) values ('ticket.changed', '3'), ('ticket.changed', '4')");
-  await expect(p.getByText("Every open ticket has a reply or a thread.")).toBeVisible();
+  // Every active ticket answered: the empty state.
+  await sql("update tickets set answer_state = 'unverified', updated_at = now() where id in (3, 4, 5)");
+  await sql("insert into events (type, ref_id) values ('ticket.changed', '3'), ('ticket.changed', '4'), ('ticket.changed', '5')");
+  await expect(p.getByText("Every active ticket has a reply.")).toBeVisible();
 
   // The wrong answer still shows on its card under Active.
   await p.getByRole("button", { name: "Active", exact: true }).click();
   await expect(rows.filter({ hasText: "Connecting app to Postgres" })).toContainText("possibly wrong answer");
+});
+
+test("SR-098 every Active ticket tagged no reply is under Unanswered, whatever its priority or thread, and a replied-to one isn't", async ({ page }) => {
+  await openDashboard(page);
+  const p = panel(page);
+  const rows = p.getByRole("button").filter({ hasText: /#\d+/ });
+  // #1 (low) loses its wrong answer and is "no reply" again; a moderator opens a
+  // thread on #2 (medium) and nobody has replied there yet; #5 (high) gets an answer.
+  await sql("update tickets set answer_state = 'unanswered', updated_at = now() where id = 1");
+  await sql("update tickets set status = 'open', discord_thread_id = 'e2e-thread-2', updated_at = now() where id = 2");
+  await sql("update tickets set answer_state = 'answered', updated_at = now() where id = 5");
+  await sql("insert into events (type, ref_id) values ('ticket.changed', '1'), ('ticket.changed', '2'), ('ticket.changed', '5')");
+
+  // Active: five tickets, four of them tagged "no reply".
+  await expect(rows.filter({ hasText: "Healthchecks failing in us-west" })).toContainText("answered");
+  await expect(rows).toHaveCount(5);
+  await expect(rows.filter({ hasText: "no reply" })).toHaveCount(4);
+
+  // Unanswered: exactly those four, including the low and the threaded medium one.
+  await p.getByRole("button", { name: "Unanswered", exact: true }).click();
+  await expect(rows).toHaveCount(4);
+  await expect(rows.filter({ hasText: "no reply" })).toHaveCount(4);
+  await expect(rows.filter({ hasText: "Connecting app to Postgres" })).toContainText("LOW", { ignoreCase: true });
+  await expect(rows.filter({ hasText: "Duplicate Pro plan charge" })).toContainText("● thread open");
+  await expect(p.getByText("Healthchecks failing in us-west")).toHaveCount(0);
+
+  // A reply on the threaded ticket is linked and checked: it leaves Unanswered live.
+  await sql("update tickets set answer_state = 'unverified', updated_at = now() where id = 2");
+  await sql("insert into events (type, ref_id) values ('ticket.changed', '2')");
+  await expect(rows).toHaveCount(3);
+  await expect(p.getByText("Duplicate Pro plan charge")).toHaveCount(0);
 });
 
 test("SR-011 the incident banner shows when 3 people report deploy problems", async ({ page }) => {

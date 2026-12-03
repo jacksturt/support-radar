@@ -99,6 +99,26 @@ async function openThread(client: Client, ticketId: number, mod: Moderator): Pro
   return `opened thread ${thread.id}${added}`;
 }
 
+/**
+ * A moderator clicked the link of a ticket's existing thread: add them if they
+ * aren't in it yet. Returns null when there was nothing to do (already a member,
+ * or no Discord account to add), and the caller then drops the request so it
+ * never shows in Audit.
+ */
+async function joinThread(client: Client, ticketId: number, mod: Moderator): Promise<string | null> {
+  if (!isDiscordId(mod.id)) return null;
+  const ticket = await db.query.tickets.findFirst({ where: (t, { eq }) => eq(t.id, ticketId) });
+  if (!ticket?.discordThreadId) throw new Error(`ticket ${ticketId} has no thread`);
+  const thread = await client.channels.fetch(ticket.discordThreadId);
+  if (!thread?.isThread()) throw new Error("the ticket's thread is no longer a thread");
+  const member = thread.members.cache.has(mod.id) || (await thread.members.fetch({ member: mod.id }).then(() => true, () => false));
+  if (member) return null;
+  // Threads auto-archive after 24 h, and Discord refuses to add members to an archived one (50083).
+  if (thread.archived) await thread.setArchived(false, "Moderator joined ticket thread");
+  await thread.members.add(mod.id);
+  return `added ${modName(mod)} to the thread (${thread.id})`;
+}
+
 const DEFAULT_REASON = "Flagged by Sturt's Station";
 /** Discord's audit-log reason is capped at 512 characters. */
 const auditReason = (message: string | undefined, fallback: string) => (message || fallback).slice(0, 512);
@@ -181,7 +201,16 @@ export async function runModAction(client: Client, id: number): Promise<void> {
   const message = typeof action.params.message === "string" ? action.params.message : undefined;
   try {
     let result: string;
-    if (action.type === "open_thread" && action.ticketId) {
+    if (action.type === "join_thread" && action.ticketId) {
+      const joined = await joinThread(client, action.ticketId, { id: action.requestedBy, name: action.requestedByName });
+      if (!joined) {
+        // Nothing changed in Discord, so nothing for Audit: drop the hidden request.
+        await db.delete(modActions).where(eq(modActions.id, id));
+        console.log(`[mod] #${id} join_thread: nothing to do`);
+        return;
+      }
+      result = joined;
+    } else if (action.type === "open_thread" && action.ticketId) {
       result = await openThread(client, action.ticketId, { id: action.requestedBy, name: action.requestedByName });
     } else if (action.type === "timeout" && action.targetAuthorId) {
       const minutes = Number(action.params.minutes ?? 10);
