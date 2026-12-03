@@ -585,6 +585,8 @@ export function App() {
           onOpenAuthor={setProfileId}
           covered={Boolean(profileId) || historyId != null}
           onOpenHistory={setHistoryId}
+          actions={Object.values(state.modActions)}
+          act={memberActions}
           thread={
             ticket.discordThreadId ? (
               <TicketThread

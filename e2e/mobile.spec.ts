@@ -1,5 +1,6 @@
-// SR-019 – SR-023, SR-029, SR-093: the phone layout (iPhone 13 viewport, touch). See TESTING.md.
-import { expect, openDashboard, test } from "./helpers.js";
+// SR-019 – SR-023, SR-029, SR-093, SR-100: the phone layout (iPhone 13 viewport, touch). See TESTING.md.
+import { sql } from "./db.js";
+import { expect, openDashboard, panel, test } from "./helpers.js";
 
 test("SR-019 nothing overflows sideways and the bottom bar is shown", async ({ page }) => {
   await openDashboard(page);
@@ -81,6 +82,22 @@ test("SR-093 on a phone, a name in a ticket opens the profile over it, and closi
   await profile.getByRole("button", { name: "Close", exact: true }).click();
   await expect(profile).toHaveCount(0);
   await expect(drawer.getByRole("heading", { name: "Duplicate Pro plan charge" })).toBeInViewport();
+});
+
+test("SR-100 on a phone, the ticket sort fits beside the filters and Newest reorders the cards", async ({ page }) => {
+  await sql("update tickets set created_at = now() - (case id when 2 then 1 else 30 end) * interval '1 minute' where id <= 5");
+  await openDashboard(page, "/#triage");
+  const sort = page.getByLabel("Sort tickets");
+  await expect(sort).toBeInViewport();
+  await expect(page.getByRole("button", { name: "Closed", exact: true })).toBeInViewport();
+  const rows = panel(page).getByRole("button").filter({ hasText: /#\d+/ });
+  await expect(rows.first()).toContainText("Production 502s after deploy");
+  await sort.selectOption("Newest");
+  await expect(rows.first()).toContainText("Duplicate Pro plan charge");
+  await page.getByRole("button", { name: "Closed", exact: true }).click();
+  await expect(sort).toHaveValue("newest");
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  expect(overflow).toBeLessThanOrEqual(0);
 });
 
 test("SR-029 docs pages fit a phone screen", async ({ page }) => {

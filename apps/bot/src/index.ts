@@ -12,7 +12,7 @@ import {
   type Message,
   type TextChannel,
 } from "discord.js";
-import { db, emit, idleForever, listen, liveIntegrations, optionalEnv, railwayEnvironment, requireEnv, schema } from "@radar/shared";
+import { db, emit, idleForever, listen, liveIntegrations, optionalEnv, railwayEnvironment, requireEnv, schema, waitForMigrations } from "@radar/shared";
 import { notInArray } from "drizzle-orm";
 import { startAnalyzer } from "./analyzer.js";
 import { ENGINEER_CHANNEL, engineerCommand, handleEngineerCommand, handleEngineerModal } from "./engineer.js";
@@ -27,6 +27,11 @@ import { runModAction, runPendingModActions } from "./mod-actions.js";
 // Previews (PR environments) copy production's variables, including the
 // Discord token: logging in there would take over production's session.
 if (!liveIntegrations()) await idleForever(`bot stays offline in the ${railwayEnvironment()} environment (LIVE_INTEGRATIONS=on overrides)`);
+
+// The api's pre-deploy runs migrations; a bot that starts first would fail every
+// insert and claim against the old schema. Wait before logging in or claiming:
+// the boot backfill then catches up on what was posted meanwhile.
+await waitForMigrations({ label: "bot" });
 
 const GUILD_ID = requireEnv("GUILD_ID");
 const BACKFILL_LIMIT = 50;

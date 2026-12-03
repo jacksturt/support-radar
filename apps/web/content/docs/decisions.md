@@ -43,6 +43,7 @@ Each entry has the same parts:
 | Organisations | A moderator tags members with an org | Railway accounts can be linked | Org from the linked Railway team |
 | Ticket threads | Stored; shown in the ticket drawer to signed-in moderators only, polled every 10 s; never analyzed; links open the Discord app | ~10 moderators with drawers open, polling visible in API load, or scams inside ticket threads | A moderator-authenticated stream; analyze thread messages under the budget guard |
 | Unanswered | A Tickets filter: every Active ticket whose card says "no reply" (one shared predicate); any human Discord reply from someone other than the asker, in its thread or with Reply on its message, answers it (unchecked) | Moderators ask for oldest-first more than once a week; a ticket sits in Unanswered >1 h after a visible human reply more than 2×/week; or more than 3 tickets a week are reopened or re-asked after a reply marked them "💬 replied" | Sort by waiting time; a first-response timer on the card; count replies only from staff, or check them like community answers |
+| Ticket sort | Priority or Newest (by `createdAt`), one setting for all filters, in `localStorage` | Moderators ask for a different order per filter, or to share a sorted view by link, more than once a month | One setting per filter, or the sort in the URL hash |
 | Member profiles | Every member name on the dashboard opens their profile; from a ticket it stacks over it | Panels stack three deep often enough that people lose their place | A panel stack with a back button |
 | Incident rule | 3 people in 10 minutes | Three reports in ten minutes is normal on a busy day | A per-category baseline (alert on a jump above normal) |
 | Moderation | Suggest only; a person acts | Raids outpace moderators | Automatic timeouts only for conclusive floods, reversible and audited |
@@ -326,6 +327,15 @@ Each entry has the same parts:
 - **Move to:** sort the filter by time since the first message and show a waiting timer on the card; widen answer linking; count replies only from staff (the engineer role or a moderator) rather than anyone but the asker, or record them as `ticket_replies` and check them like community answers under the budget guard.
 - **Effort:** small.
 
+### Ticket sort: one setting in localStorage
+
+- **Today:** a "Sort tickets" dropdown next to the Tickets filters offers **Priority** (the triage order, the default) and **Newest** ([[apps/web/src/components/ticketSort.ts#export function applyTicketSort|applyTicketSort]]). Newest means most recently *opened*: the ticket's `createdAt`, which the bot sets when it files the ticket from the first message, so it's effectively the time of the question. Ties keep priority order. In Newest the card's time switches to "opened … ago"; in Priority it stays the last activity (`updatedAt`), which is what it showed before. One choice covers Active, Unanswered and Closed, and is kept in this browser's `localStorage` (`radar.ticketSort`, [[apps/web/src/components/ticketSort.ts#export function useTicketSort|useTicketSort]]), the same way the notification preferences and the code-link target are remembered. The filter itself isn't remembered; the sort is. Live updates keep the order because the list is re-sorted from the store on every render.
+- **Why:** "show me what just came in" is a different question from "what's most urgent", and moderators want to flip between them without losing their filter. Sorting by creation, not last activity, keeps a card from jumping to the top every time someone replies or a label changes, so the list doesn't reshuffle under the pointer. One setting is less to explain, and localStorage is how this dashboard already remembers per-viewer UI choices; the URL hash is reserved for which pane is open on a phone (`#triage`).
+- **What it costs:** in Newest an urgent outage can sit below newer low-priority questions (the URGENT badge and notifications still flag it); a sorted view can't be shared by link; each browser remembers its own choice; no oldest-first or "longest waiting" order.
+- **Change when:** moderators ask for a different order per filter (Newest in Unanswered but Priority in Active, say), or to send someone a link to a sorted view, more than once a month; or an urgent ticket goes unnoticed for more than 15 minutes while someone was on Newest.
+- **Move to:** one setting per filter (a `Record<TicketFilter, TicketSort>` under the same key), or the sort in the URL hash; pin urgent tickets above Newest.
+- **Effort:** small.
+
 ### Member profiles open from anywhere
 
 - **Today:** the rule is "if you can read a member's name, it opens their profile" ([[apps/web/src/components/AuthorProfile.tsx#export function AuthorProfile|AuthorProfile]]). One component, [[apps/web/src/components/ui.tsx#export function ProfileName|ProfileName]], renders the name everywhere: feed messages and their reply previews (plus the avatar, kept out of the tab order), ticket cards, the member acted on in Audit, and in the ticket drawer the asker, every message, every community answer and a scam poster. On ticket cards the open-ticket button fills the row and the name is a sibling button beside it, so buttons never nest and the card's button doesn't include the asker's name. From the drawer the profile stacks on top of the ticket: closing it (× or Escape) returns to the ticket, and Escape closes only the top panel. Not linked: moderators in Audit ("by …", not necessarily members), the author line inside message history, and names inside sentences in the drawer (the 🚨 banner's "aimed at …" and the asker in "📚 The bot offered"); the same names are linked a few lines away.
@@ -333,6 +343,15 @@ Each entry has the same parts:
 - **What it costs:** two panels can be open at once; on a phone the profile covers the ticket until it's closed. More tab stops per row (one per name), and a mis-click on a name opens the profile instead of the ticket.
 - **Change when:** panels get stacked three deep (a profile opening a ticket opening a profile) often enough that people lose their place, or keyboard users report the extra tab stops slow them down in long lists.
 - **Move to:** a panel stack with a back button instead of overlays; a roving tab index in long lists.
+- **Effort:** small.
+
+### Moderate a scammer from the 🚨 alert
+
+- **Today:** under each scam message in a 🚨 ticket's red banner, the profile's Moderate box ([[apps/web/src/components/ModPanel.tsx#kinds = ALL_KINDS|ModPanel]]) is aimed at the poster with only ⏱ Timeout and ⛔ Ban, once per poster. It's the same component and the same queued action as the profile, so the ban confirm, lengths, message and result states match. It reads the store's live moderator actions only, like Bad actors; the profile also merges the member's older actions from its own fetch.
+- **Why:** a scam aimed at someone asking for help is the moment to act; opening the profile first is an extra panel and a delay. Helper makes no sense for a scammer.
+- **What it costs:** a ban or timeout older than the store's moderator-action list doesn't show here; the profile still shows it. A duplicate ban is a no-op in Discord and adds a second Audit row; a timeout on a banned member fails with Unknown Member. The drawer gets taller when several people post scams.
+- **Change when:** moderators report timing out someone who was already banned from the alert, or a ticket regularly collects scams from three or more posters.
+- **Move to:** fetch the poster's profile actions in the drawer; collapse the boxes behind a "Moderate <name>" button per poster.
 - **Effort:** small.
 
 ### Moderation stays suggestion-only
