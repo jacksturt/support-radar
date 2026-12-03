@@ -1,52 +1,159 @@
 ---
 title: Changelog
-summary: What shipped, one entry per day it was built, in the spirit of Railway's weekly changelog.
+summary: What shipped, newest first. One entry per merged pull request, and one per day for the history before pull requests.
 order: 2
 ---
 
-In the spirit of [Railway's changelog](https://railway.com/changelog), but daily: one entry for each day something shipped, newest first. Each entry lists its commits at the bottom.
+In the spirit of [Railway's changelog](https://railway.com/changelog). Newest first, with two kinds of entry:
 
-## #0007: A thread you can find, and a team of agents
+- **PR #N: …** is one merged pull request, with a link to it on GitHub and the date it merged. Since PR #1 (2026-12-01), almost every change reaches `main` through a pull request, so each one gets its own entry (the one exception, Connect Linear, was pushed straight to `main` and sits in #0005), in the words of its title and description. A PR that was merged into another PR's branch instead of `main` (PR #15, PR #16) is told in the entry of the PR that brought it to `main`.
+- **#000N: …** is one day of commits made straight to `main`, before pull requests. Those changes have no PR to point at, so they're grouped by the day they were built.
 
-**2026-12-03**
+Every entry lists its commits at the bottom. Why the split, and when to change it: [Changelog entries](/docs/decisions#changelog-entries).
 
-The last day before the walkthrough: a bug found in Discord, the docs brought up to date, and a working setup for building with Claude Code. Let's get into it! 🚉
+## PR #18: Discord and Linear links open the apps
 
-### Open thread adds you
+**2026-12-03** · [Pull request #18](https://github.com/jacksturt/support-radar/pull/18)
 
-Pressing **Open ticket thread in Discord** on a ticket from #deployments opened a thread, but nobody told the moderator. Threads on a message added nobody, and private `/ticket` threads added only the member, so a thread in a channel you don't follow simply never showed up. Now the moderator who clicked is added in both cases, and an archived thread is reopened first, because Discord won't add anyone to one ([[apps/bot/src/mod-actions.ts#async function addModerator|addModerator()]]). The Audit row ends "; added Mia", or says why it couldn't. Signing in with the admin token adds nobody, because there's no Discord account behind it.
+**Open ticket thread in Discord** never opened Discord. The button only asks the bot to make the thread, and the thread doesn't exist until a moment later, so when it arrived the drawer just showed a plain "✓ Thread open in Discord" label. Now the drawer remembers your click (for that ticket, for 15 seconds) and opens the thread in the Discord app as soon as its link comes back. Every Discord and Linear link in the drawer now opens the app on a computer (`discord://`, `linear://`), with an "in browser" link next to it; on a phone it's a plain link, which the installed app picks up ([[apps/web/src/components/AppLinks.tsx#export function AppLink|AppLink]]). Clicking an existing thread's link also asks the bot to add you to that thread if you aren't in it yet, so a second moderator lands in it too. Why app links: [App links, not websites](/docs/decisions#app-links-not-websites).
 
-### Building with agents
+_Commits: `3b6442f`, `e0bfe65`, `287cacf`, `8268809`, `46b38d3`, `6036aca`_
 
-The repo now carries its own rules for Claude Code. [[CLAUDE.md]] has the hard rules (never run the bot on the production token, `main` is production) and the definition of done (code, checklist item, spec, docs with "when to change", env sync). Four agents work to them: **test-runner** runs the suites and never edits, **reviewer** checks a diff against the rules, **feature-builder** builds end to end on a branch, and **live-qa** checks production against the live checklist without touching it. `/feature <what>` chains them: build, then test and review in parallel, with up to two rounds of fixes. The thread fix above was the first thing built this way: the reviewer caught an archived-thread failure and a docs step nobody could follow before it shipped. A hook ([[.claude/hooks/guard.mjs]]) blocks starting the bot locally and pushing to `main`, however it's spelled; 42 test cases keep it honest.
+## PR #17: Any Discord reply marks a ticket replied
 
-### Fixes and improvements
+**2026-12-03** · [Pull request #17](https://github.com/jacksturt/support-radar/pull/17)
+
+A reply to a ticket in Discord now marks it "💬 replied" the moment it arrives, with no Claude call: a message in the ticket's thread, or a Reply to one of its messages in the channel, from anyone but the asker or a bot ([[apps/bot/src/answers.ts#export async function markReplies|markReplies()]]). Forwards don't count, and a checked verdict (✅, ❔ or wrong) still wins over "replied". When the bot starts, it applies the same rule to the messages it already has, so tickets answered before the deploy are fixed too.
+
+This re-lands PR #16. That PR was stacked on PR #14 and merged into PR #14's branch seconds after PR #14 reached `main`, so its commits never got there. PR #17 carries the same commits to `main`, plus an index for looking up replies.
+
+- We stopped the start-up sweep bumping a ticket's "updated" time, and it now keeps to the same Discord fetch limits as the thread backfill.
+- A failed or over-budget answer check no longer turns "replied" back into "no reply".
+
+_Commits: `2430b81`, `4d86f20`, `89a667b`_
+
+## PR #14: Ticket threads in the drawer
+
+**2026-12-03** · [Pull request #14](https://github.com/jacksturt/support-radar/pull/14)
+
+Moderators can read a ticket's Discord thread in the ticket drawer without opening Discord. A read-only **Thread** section shows it oldest first, re-reads it every 10 seconds and has a Refresh button ([[apps/web/src/components/TicketThread.tsx#export function TicketThread|TicketThread]]). The bot stores thread messages but never analyzes them, so there's no Claude call. When a ticket gets a thread, the bot reads its last 100 messages, and on start-up it re-reads the threads of tickets active in the last two weeks. Threads are for moderators only: anyone else gets a 401, and thread messages stay off the public live stream, the feed, counts and profiles. Why, and when to change it: [Ticket threads in the drawer](/docs/decisions#ticket-threads-in-the-drawer).
+
+This entry also covers PR #15, which was merged into PR #14's branch rather than `main`:
+
+- The **Unanswered** filter now uses the same check as the card's "no reply" tag ([[apps/web/src/components/Panels.tsx#export const showsNoReply|showsNoReply()]]), so the two always agree. Before, a ticket with an open thread dropped out of Unanswered while its card still said "no reply", so in practice only high-priority tickets showed up there.
+- A reply in a ticket's thread from anyone other than the asker marks the ticket "💬 answered in thread", live, including 🛠 `/e-ticket` tickets.
+
+_Commits: `4ecc881`, `7a56d31`, `15120b3`, `1426bef`, `b5dd163`, `cf4b7cc`, `58b5b4f`, `708e739`, `c273ad7`, `65d7fde`_
+
+## PR #13: Sort tickets by Newest
+
+**2026-12-03** · [Pull request #13](https://github.com/jacksturt/support-radar/pull/13)
+
+Tickets has a **Sort tickets** dropdown next to Active, Unanswered and Closed: **Priority** (the order until now, and still the default) or **Newest**, most recently opened first ([[apps/web/src/components/ticketSort.ts#export function applyTicketSort|applyTicketSort()]]). One setting covers every filter, it's remembered in this browser, and live updates keep the order. In Newest, a card's time reads "opened … ago" so it matches the order. Why it's per browser: [Ticket sort: one setting in localStorage](/docs/decisions#ticket-sort-one-setting-in-localstorage).
+
+- The filter row now wraps on narrow screens.
+
+_Commits: `27ac89f`, `0262625`_
+
+## PR #11: Unanswered is a filter in Tickets
+
+**2026-12-03** · [Pull request #11](https://github.com/jacksturt/support-radar/pull/11)
+
+The Unanswered tab used its own message-level guess at what nobody had answered, and in production it showed nothing while eight tickets were tagged "no reply". It's gone, along with `GET /api/unanswered` behind it. Tickets now has an **Unanswered** filter between Active and Closed: tickets tagged no reply that no moderator has opened a thread for ([[apps/web/src/components/Panels.tsx#const TICKET_FILTERS|TICKET_FILTERS]]). Wrong answers still show ⚠️ on Active cards. Why it's a filter, and when to change it: [Unanswered is a ticket filter](/docs/decisions#unanswered-is-a-ticket-filter).
+
+_Commits: `1556fff`_
+
+## PR #10: Moderate the scammer from the 🚨 alert
+
+**2026-12-03** · [Pull request #10](https://github.com/jacksturt/support-radar/pull/10)
+
+The 🚨 scam card in the ticket drawer now has the profile's Moderate box right under the scam message, aimed at whoever posted it, with ⏱ Timeout and ⛔ Ban only, no Helper ([[apps/web/src/components/ModPanel.tsx#export function ModPanel|ModPanel]]). A poster with several scam messages gets one box, under their last one. The profile's box is unchanged.
+
+- We stopped Escape closing the ticket drawer while you're typing in a text box.
+
+_Commits: `7135948`, `4dcb9d6`, `5823045`_
+
+## PR #9: Pick an existing organisation
+
+**2026-12-03** · [Pull request #9](https://github.com/jacksturt/support-radar/pull/9)
+
+Setting a member's organisation on their profile now shows the orgs already in use as chips under the box, most used first, filtered as you type. A click fills the box ([[apps/web/src/components/AuthorProfile.tsx#function OrgEditor|OrgEditor]]). Saving "acme rockets" when "Acme Rockets" exists keeps the existing spelling, so one customer doesn't split into two. The list comes from a new public [[apps/api/src/index.ts#app.get("/api/orgs"|GET /api/orgs]].
+
+_Commits: `8e065f2`_
+
+## PR #8: The test suite in three parts
+
+**2026-12-03** · [Pull request #8](https://github.com/jacksturt/support-radar/pull/8)
+
+CI now splits the e2e suite across three runners, each with its own Postgres. The required check is still called `e2e`: it's a small job that passes only if all three shards did, so branch protection and Railway's Wait for CI didn't change. Locally, `npm run test:e2e:fast` ([[scripts/e2e-parallel.ts]]) runs three shards side by side: 73 tests in about two minutes instead of four. `E2E_SHARD=N` gives a run its own ports and database ([[e2e/constants.ts#export const SHARD|SHARD]]), so a second checkout can run the suite at the same time.
+
+_Commits: `9c5125c`_
+
+## PR #7: Every member name opens their profile
+
+**2026-12-03** · [Pull request #7](https://github.com/jacksturt/support-radar/pull/7)
+
+If you can read a member's name, clicking it opens their profile: in the feed (names, avatars and reply previews), on ticket cards, in Audit, and everywhere in the ticket drawer. From a ticket, the profile opens on top of it, so closing it brings you back with your reply draft intact, and Escape closes one panel at a time. Ordinary members get a full profile too: messages, stats, Moderate and Organisation, with "Nothing flagged" instead of an empty risk chart. What stays unlinked, and why: [Member profiles open from anywhere](/docs/decisions#member-profiles-open-from-anywhere).
+
+_Commits: `4cb0324`_
+
+## PR #6: Docs brought up to date
+
+**2026-12-03** · [Pull request #6](https://github.com/jacksturt/support-radar/pull/6)
 
 - We brought the README and SUPPORT-RADAR.md up to date: moderators sign in with Discord (not a shared token), CI gates every deploy, and the deploy notes point at [Operations](/docs/operations) instead of keeping a second, older list of secrets.
 - We removed `handoff.md`, a status note from 2026-11-27 that no longer matched anything.
+- We added the changelog entries for CI and for building with agents (now PR #2 to PR #5 below).
 
-_Commits: `08986a8`, `3ceaf7a`_
+_Commits: `269a6cd`_
 
-## #0006: Nothing ships red
+## PR #5: Open thread adds you
 
-**2026-12-02**
+**2026-12-03** · [Pull request #5](https://github.com/jacksturt/support-radar/pull/5)
 
-Until today the test suite ran on a laptop, when someone remembered. Now it runs on every pull request and every push, and production won't take a build that failed it. Let's get into it! 🚉
+Pressing **Open ticket thread in Discord** on a ticket from #deployments opened a thread, but nobody told the moderator. Threads on a message added nobody, and private `/ticket` threads added only the member, so a thread in a channel you don't follow simply never showed up. Now the moderator who clicked is added in both cases, and an archived thread is reopened first, because Discord won't add anyone to one ([[apps/bot/src/mod-actions.ts#async function addModerator|addModerator()]]). The Audit row ends "; added Mia", or says why it couldn't. Signing in with the admin token adds nobody, because there's no Discord account behind it.
 
-### CI on every pull request
+_Commits: `3ceaf7a`_
 
-[[.github/workflows/ci.yml|ci.yml]] runs typecheck and all 66 end-to-end tests on GitHub Actions, about five minutes a run. Postgres runs as a service container on the same port and credentials as `npm run db`, so the tests have no CI-only code paths. A failed run uploads the Playwright report and traces. On its very first run it caught a real bug: one spec passed locally only because a real Discord server id was in the local `.env`, which CI doesn't have.
+## PR #4: Building with agents
 
-### Railway waits for green
+**2026-12-03** · [Pull request #4](https://github.com/jacksturt/support-radar/pull/4)
 
-Every service now has **Wait for CI** on ([[.railway/railway.ts#checkSuites|checkSuites]]). A push to `main` sits at "Waiting" until its checks pass and is skipped if they fail, so production keeps the last good version. And since the repo went public, `typecheck` and `e2e` are required checks on `main` too: a red pull request can't be merged. Two gates, one in front of the merge and one in front of production. Why both, and when to change them: [CI and merge gates](/docs/decisions#ci-and-merge-gates).
+The repo now carries its own rules for Claude Code. [[CLAUDE.md]] has the hard rules (never run the bot on the production token, `main` is production) and the definition of done (code, checklist item, spec, docs with "when to change", env sync). Four agents work to them: **test-runner** runs the suites and never edits, **reviewer** checks a diff against the rules, **feature-builder** builds end to end on a branch, and **live-qa** checks production against the live checklist without touching it. `/feature <what>` chains them: build, then test and review in parallel, with up to two rounds of fixes. PR #5 was the first thing built this way: the reviewer caught an archived-thread failure and a docs step nobody could follow before it shipped. A hook ([[.claude/hooks/guard.mjs]]) blocks starting the bot locally and pushing to `main`, from Bash or PowerShell; 42 test cases keep it honest.
 
-### Fixes and improvements
+_Commits: `08986a8`_
 
-- We moved the GitHub actions to their current major versions (Node 24).
+## PR #3: Required checks on main
+
+**2026-12-02** · [Pull request #3](https://github.com/jacksturt/support-radar/pull/3)
+
+Since the repo went public, `typecheck` and `e2e` are required checks on `main`: a red pull request can't be merged (admins can bypass in an emergency; Railway's Wait for CI still gates the deploy). With Railway's Wait for CI from PR #2, that's two gates, one in front of the merge and one in front of production. Why both, and when to change them: [CI and merge gates](/docs/decisions#ci-and-merge-gates). This was the first PR merged under the new protection.
+
 - We gave the docs sidebar's section links a little more room.
 
-_Commits: `65ce7d5`, `b9b2af1`, `48d30c1`, `fc7dbcd`, `9ff92a0`, `6619b68`_
+_Commits: `9ff92a0`, `6619b68`_
+
+## PR #2: Nothing ships red
+
+**2026-12-02** · [Pull request #2](https://github.com/jacksturt/support-radar/pull/2)
+
+Until now the test suite ran on a laptop, when someone remembered. [[.github/workflows/ci.yml|ci.yml]] runs typecheck and all 66 end-to-end tests on GitHub Actions for every pull request and every push to `main`, about five minutes a run. Postgres runs as a service container on the same port and credentials as `npm run db`, so the tests have no CI-only code paths. A failed run uploads the Playwright report and traces. On its very first run it caught a real bug: one spec passed locally only because a real Discord server id was in the local `.env`, which CI doesn't have.
+
+Every service now has **Wait for CI** on ([[.railway/railway.ts#checkSuites|checkSuites]]). A push to `main` sits at "Waiting" until its checks pass and is skipped if they fail, so production keeps the last good version.
+
+- We moved the GitHub actions to their current major versions (Node 24).
+
+_Commits: `65ce7d5`, `b9b2af1`, `48d30c1`, `fc7dbcd`_
+
+## PR #1: Bans follow Discord
+
+**2026-12-01** · [Pull request #1](https://github.com/jacksturt/support-radar/pull/1)
+
+"⛔ Banned" used to stay forever, even after someone was unbanned in Discord. Now unban someone there (or they rejoin) and it clears, with an Audit entry by Discord ([[apps/bot/src/bans.ts#export async function recordUnban|recordUnban()]]). When the bot starts, it re-checks everyone shown as banned against Discord's ban list, which catches unbans made while it was offline. A banned member rejoining sends a notification under Bad actors.
+
+- We hid **Sign in with Discord** in PR environments, where Discord doesn't know their address; previews use the admin token.
+
+_Commits: `ff59c9d`, `537526c`_
 
 ## #0005: Helpers, repeat issues, edit history, and notifications
 
@@ -76,7 +183,7 @@ Click 🔕 in the header to get browser notifications for possible incidents, ur
 
 ### Ban, timeout lengths, and a message to the member
 
-Bad actors now has a **Ban** button next to Timeout. It asks "Confirm ban?" first, because a ban doesn't wear off. Every profile has a **Moderate** box: pick ⏱ Timeout, ⛔ Ban or ⭐ Helper, choose how long a timeout lasts (1 minute to 1 week), optionally write the member a message, and Send ([[apps/web/src/components/ModPanel.tsx#export function ModPanel|ModPanel]]). The bot DMs the message to them and saves it as the reason in Discord's audit log. When Discord refuses with its usual bare "Missing Permissions", the Audit tab now says why, for example `"Helper" is above the bot's highest role`. Bans now follow Discord: unban someone there (or they rejoin) and "⛔ Banned" clears, with an Audit entry, and a banned member rejoining sends a notification.
+Bad actors now has a **Ban** button next to Timeout. It asks "Confirm ban?" first, because a ban doesn't wear off. Every profile has a **Moderate** box: pick ⏱ Timeout, ⛔ Ban or ⭐ Helper, choose how long a timeout lasts (1 minute to 1 week), optionally write the member a message, and Send ([[apps/web/src/components/ModPanel.tsx#export function ModPanel|ModPanel]]). The bot DMs the message to them and saves it as the reason in Discord's audit log. When Discord refuses with its usual bare "Missing Permissions", the Audit tab now says why, for example `"Helper" is above the bot's highest role`.
 
 ### Docs before a human, /ticket, and organisations
 
@@ -100,6 +207,8 @@ Members can be tagged with their **organisation** from their profile. Tickets sh
 - We moved every risk change into one function ([[apps/bot/src/risk.ts#export async function addRisk|addRisk()]]), so the score, its history and the live update can't drift apart.
 - We widened the triage panel on large screens so all six tabs fit.
 - The demo seed now has eight weeks of history.
+
+_Commits: `1ce1237`, `a45e310`, `b2f6521`, `f033e79`, `99260fe`, `5c48283`_
 
 ## #0004: Bad actor profiles, a stream that always comes back, Sturt's Station
 

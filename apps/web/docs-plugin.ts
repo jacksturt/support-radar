@@ -66,6 +66,14 @@ export function slugifyHeading(text: string): string {
     .replace(/\s+/g, "-");
 }
 
+/** GitHub-style de-duplication: a repeated heading gets -1, -2, ... so ids (and React keys) stay unique. */
+export function uniqueSlug(base: string, seen: Set<string>): string {
+  let id = base;
+  for (let i = 1; seen.has(id); i++) id = `${base}-${i}`;
+  seen.add(id);
+  return id;
+}
+
 function commitSha(): string {
   if (process.env.RAILWAY_GIT_COMMIT_SHA) return process.env.RAILWAY_GIT_COMMIT_SHA;
   try {
@@ -139,11 +147,12 @@ function buildDocs(watched: Set<string>): { docs: DocPage[]; unresolved: string[
             )
             .join("");
           const headings: DocPage["headings"] = [];
+          const seenIds = new Set<string>();
           for (const part of parts) {
             if (part.startsWith("```")) continue;
             for (const m of part.matchAll(/^(##|###) (.+)$/gm)) {
               const text = m[2]!.replace(/\[\[[^\]]+\]\]/g, "").replace(/`/g, "").trim();
-              headings.push({ depth: m[1] === "##" ? 2 : 3, text, id: slugifyHeading(text) });
+              headings.push({ depth: m[1] === "##" ? 2 : 3, text, id: uniqueSlug(slugifyHeading(text), seenIds) });
             }
           }
           const words = body.split(/\s+/).filter(Boolean).length;
