@@ -84,7 +84,7 @@ flowchart LR
 | What | Every Railway question becomes a ticket (title, category, priority, summary), including how-tos as low priority, so the queue shows what's being asked even when the community answers it. |
 | Merging | Follow-ups from the same person on the same topic join their existing ticket. |
 | Order | Possibly-wrong-answer tickets first, then urgent → low, then most recently updated. |
-| Actions | **Open ticket thread** (the bot opens a Discord thread on the source message, tags the user and posts the summary), **Resolve**, **Dismiss suggestion**. |
+| Actions | **Open ticket thread** (the bot opens a Discord thread on the source message, tags the user, posts the summary and adds the moderator who clicked), **Resolve**, **Dismiss suggestion**. |
 | Code | `apps/bot/src/tickets.ts`, `apps/bot/src/mod-actions.ts` |
 
 ### Incident detection
@@ -127,7 +127,7 @@ People who asked for help and have had no reply, mention or answer, oldest first
 |---|---|
 | Inspiration | Railway's [Talk to an Engineer](https://railway.com/changelog/2023-02-10-talk-to-an-engineer) and its [June 2023 upgrade](https://railway.com/changelog/2023-06-09-talk-to-an-engineer-upgrades). |
 | `/engineer` | A **conversation**. Form: topic, optional details, optional project. Opens **one private thread** with the member in the channel they asked from and mentions `ENGINEER_ROLE_ID`, which adds engineers. No ticket; the thread is recorded in `engineer_threads`. |
-| `/ticket` | A **ticket**. Form: category ▾, urgency ▾ (worded by impact), summary, details. Creates a `suggested` ticket with no thread and posts nothing publicly; the member's private reply confirms it and offers matching docs with ✅/🙋 buttons. Staff "Open ticket thread" makes a private thread with the member. |
+| `/ticket` | A **ticket**. Form: category ▾, urgency ▾ (worded by impact), summary, details. Creates a `suggested` ticket with no thread and posts nothing publicly; the member's private reply confirms it and offers matching docs with ✅/🙋 buttons. Staff "Open ticket thread" makes a private thread with the member and the moderator who clicked. |
 | `/e-ticket` | **Conversation → ticket.** Run inside an `/engineer` thread. Claude Sonnet reads the thread plus the member's messages from the 24 h before it and writes title, category, priority, summary and a write-up (zod schema, budget guard). Creates an open 🛠 ticket linked to the thread, or updates the one it made. Without Claude it uses the topic. |
 | On the dashboard | 🛠 tickets lead their priority level; the drawer shows "From an /engineer conversation", the write-up, project and a link to the thread. Urgent/high go to Linear. |
 | Code | `apps/bot/src/engineer.ts`, `apps/bot/src/requests.ts`, `apps/bot/src/e-ticket.ts` |
