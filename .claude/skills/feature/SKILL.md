@@ -14,7 +14,7 @@ The request is the text after `/feature`. If it's empty, ask what to build and s
 
 If the current branch is `main`, create `feat/<short-kebab-name>` from an up-to-date `main` (`git pull --ff-only` first). If you're already on a feature branch, stay on it.
 
-**`--worktree`:** run the builder with `isolation: "worktree"` so the main checkout stays free. Only one worktree at a time can run e2e, because the suite uses fixed ports (8788, 5174) and one `radar_e2e` database. A new worktree also needs `npm ci` and has no `.env`, which is fine for e2e (`playwright.config.ts` sets what it needs). Without the flag, work in place.
+**`--worktree`:** run the builder with `isolation: "worktree"` so the main checkout stays free. Two checkouts can run e2e at once if they use different shards: tell the worktree builder to run its specs with `E2E_SHARD=7` (or any number above 3), which gives it its own ports and `radar_e2e_7` database. A new worktree also needs `npm ci` and has no `.env`, which is fine for e2e (`playwright.config.ts` sets what it needs). Without the flag, work in place.
 
 ## 2. Build
 

@@ -22,7 +22,7 @@ Project config for [Claude Code](https://claude.com/claude-code), committed so e
 3. Failures and block/should-fix findings go back to the same feature-builder, for at most 2 rounds.
 4. It reports and asks before committing. You open the PR; CI runs the same checks; you merge.
 
-Add `--worktree` to build in a separate git worktree while you keep using the main checkout. Only one checkout at a time can run e2e: fixed ports (8788, 5174) and one `radar_e2e` database.
+Add `--worktree` to build in a separate git worktree while you keep using the main checkout. Two checkouts can run e2e at once if they use different shards (`E2E_SHARD=7` in the worktree gets its own ports and database). `npm run test:e2e:fast` uses shards 1-3.
 
 You can also call any agent by name: "have test-runner run everything", "run reviewer on this branch", "live-qa: is production OK?" (after a deploy or before a demo).
 
