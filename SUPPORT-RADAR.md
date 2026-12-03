@@ -286,12 +286,26 @@ See [FUTURE.md](FUTURE.md): customer and organisation timelines with Plain, link
 
 ## Changelog
 
-In the spirit of Railway's weekly changelog. The full entries, and anything newer than this table, live in the app at [/docs/changelog](https://web-production-53dfcafc.up.railway.app/docs/changelog) ([source](apps/web/content/docs/changelog.md)).
+In the spirit of Railway's changelog: one entry per merged pull request since PR #1, and one per day for the history before that (below). The full entries live in the app at [/docs/changelog](https://web-production-53dfcafc.up.railway.app/docs/changelog) ([source](apps/web/content/docs/changelog.md)).
 
 | # | Date | Headline |
 |---|---|---|
-| #0007 | 2026-12-03 | Open thread adds you, building with agents |
-| #0006 | 2026-12-02 | Nothing ships red: CI on every pull request, Railway waits for green |
+| PR #19 | 2026-12-03 | README points to /docs; every feature on /checklist with steps |
+| PR #18 | 2026-12-03 | Discord and Linear links open the apps |
+| PR #17 | 2026-12-03 | Any Discord reply marks a ticket replied (re-lands #16) |
+| PR #14 | 2026-12-03 | Ticket threads in the drawer (with #15: Unanswered matches "no reply") |
+| PR #13 | 2026-12-03 | Sort tickets by Newest |
+| PR #11 | 2026-12-03 | Unanswered is a filter in Tickets |
+| PR #10 | 2026-12-03 | Moderate the scammer from the 🚨 alert |
+| PR #9 | 2026-12-03 | Pick an existing organisation |
+| PR #8 | 2026-12-03 | The test suite in three parts |
+| PR #7 | 2026-12-03 | Every member name opens their profile |
+| PR #6 | 2026-12-03 | Docs brought up to date |
+| PR #5 | 2026-12-03 | Open thread adds you |
+| PR #4 | 2026-12-03 | Building with agents |
+| PR #3 | 2026-12-02 | Required checks on main |
+| PR #2 | 2026-12-02 | Nothing ships red |
+| PR #1 | 2026-12-01 | Bans follow Discord |
 | #0005 | 2026-12-01 | Helpers, repeat issues (Trends), IOPS, edit history, notifications, resync |
 | #0004 | 2026-11-30 | Bad actor profiles, a stream that always comes back, Sturt's Station |
 | #0003 | 2026-11-28 | Talk to an Engineer, Linear sync, a dashboard for your phone, docs in the app |

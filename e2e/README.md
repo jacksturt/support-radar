@@ -53,7 +53,7 @@ After `reset()`, ticket ids are fixed because identities restart: **#1** Connect
 | `mobile.spec.ts` | SR-019–023, SR-029, SR-064, SR-093, SR-100: phone layout, drawer, deep link, full-width ticket, docs fit, checklist steps fit, profile from a feed avatar, ticket sort fits |
 | `profile.spec.ts` | SR-093: anyone's profile from a feed avatar or name, a ticket card's name, names in the ticket drawer (stacked over it) and Audit; an org on an ordinary member |
 | `linear.spec.ts` | SR-024–026: issue link, signed webhook resolves and reopens live, bad signature and replay rejected |
-| `docs.spec.ts` | SR-027–028: every `/docs` page renders with all code refs resolved; navigation |
+| `docs.spec.ts` | SR-027–028, SR-067, SR-097: every `/docs` page renders with all code refs resolved; navigation; the glossary filter; the changelog (one entry per PR, earlier days by day) and unique heading anchors |
 | `engineer.spec.ts` | SR-066: a /engineer request becomes a 🛠 ticket (calls the bot's real `upsertEngineerTicket()`), merges into an open ticket, leads its priority |
 | `auth.spec.ts` | SR-084: who counts as a moderator, signed sessions, sign-in from the URL fragment, a refused sign-in |
 | `bans.spec.ts` | SR-088: an unban or rejoin in Discord clears ⛔ Banned (calls the bot's real handlers) |

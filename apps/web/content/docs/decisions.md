@@ -53,6 +53,8 @@ Each entry has the same parts:
 | Linear | Automatic for urgent/high; a moderator can create any ticket's issue, assigned to them via Connect Linear | More teams, or a different triage workflow | Route by category; ticket edits synced |
 | CI | GitHub Actions runs typecheck + the e2e suite on every PR; both are required to merge, and Railway won't deploy `main` until they pass | A second contributor, or the suite passes ~10 minutes | Required reviews; shard the suite |
 | QA checklist | One item per feature; steps behind a labelled "Steps (N)" button, with "Expand all steps" | Testers ask for a link to one item more than once a month, or the list passes ~200 items | `#SR-0NN` deep links; group or split the page |
+| Changelog | One entry per merged PR; the days before PRs stay one entry per day | Several PRs a day make the page hard to scan, or most PRs are one-line fixes | A weekly digest grouping PRs, like Railway's |
+| Docs anchors | A repeated heading gets `-1`, `-2` like GitHub | A shared link lands on the wrong entry, or a page passes ~10 repeats of one heading | Ids prefixed with their entry (`0005-fixes-and-improvements`) |
 
 ## Transport and events
 
@@ -426,4 +428,22 @@ Each entry has the same parts:
 - **What it costs:** two clicks per item, or one long page with everything expanded; no deep link to a single item; open/closed state is lost on reload.
 - **Change when:** testers ask for a link to one item more than once a month (then open the item named in the URL hash), the list passes ~200 items (then group by area within sections, or split live and dashboard into separate pages), or an item's steps routinely run past ~8 (then split the item).
 - **Move to:** `#SR-0NN` deep links that open and scroll to the item; per-section expand; remembered open state alongside the marks.
+- **Effort:** small.
+
+### Changelog entries
+
+- **Today:** the [Changelog](/docs/changelog) has two kinds of entry, newest first. Each merged pull request gets one, headed `PR #N: …`, with the merge date, a link to the PR on GitHub, and its commits; the text comes from the PR's title and description. The history from before PR #1 (2026-11-24 to 2026-12-01, committed straight to `main`) stays as one entry per day, headed `#000N: …` with the date and `###` sections. A change that skips a PR (an admin push) goes into a daily entry for its day. A PR merged into another PR's branch rather than `main` (stacked PRs, like PR #15 and PR #16) has no entry of its own: it's described in the entry of the PR that brought its commits to `main` (PR #14, PR #17), because that's when it shipped.
+- **Why:** since PR #1 every change has a PR that already says what it does and why, has been reviewed and passed CI, so one entry per PR is the unit a reader can follow back to the code, the discussion and the checks. The early commits have no PR to point at, and many of them are small, so a day is the natural unit for them. Different headings ("PR #11" against "#0005") make it clear which kind you're reading, and the PR links are what makes the newer entries checkable.
+- **What it costs:** an entry per PR is written when the PR merges, and small PRs make thin entries (PR #3 is one paragraph). Several PRs on one day spread a day's story over several entries, which reads less like Railway's narrative style. The entry text is a second copy of the PR description and can drift from it.
+- **Change when:** more than ~5 PRs merge on a typical day (the page gets hard to scan; group them into a daily or weekly digest), most PRs are one-line fixes (fold those into a "Fixes and improvements" list under a digest), or someone else starts writing the changelog (then generate the PR entries from the PR descriptions rather than copying by hand).
+- **Move to:** a weekly digest like Railway's: a headline section per notable PR, with smaller PRs as bullets, each linking its PR. Generate a draft from `gh pr list --state merged`.
+- **Effort:** small.
+
+### Docs heading anchors
+
+- **Today:** the [Changelog](/docs/changelog)'s daily entries each repeat the same `###` headings ("Fixes and improvements" on every day). A repeated heading gets `-1`, `-2` in page order, the way GitHub does it, both in the build ([[apps/web/docs-plugin.ts#export function uniqueSlug|uniqueSlug()]]) and on the rendered page ([[apps/web/src/docs/DocMarkdown.tsx#function rehypeHeadingIds|rehypeHeadingIds()]]), so "On this page" links land on the right entry and React keys stay unique. PR entries have no `###` headings, and their `##` heading carries the PR number, so they never repeat.
+- **Why:** before this, every "Fixes and improvements" had the same id: the links all jumped to the first one, and React warned about duplicate keys. The repeated headings are what makes the daily entries read like Railway's, so the ids adapt to the page rather than the page to the ids. GitHub's scheme is the one readers already know, and it needs no changes to the markdown.
+- **What it costs:** ids depend on order: if a section with a repeated heading is added above an old one, every id below shifts by one, and a link shared to `#fixes-and-improvements-1` points at a different day. The daily entries are closed history now, so that only happens if a new daily entry is written (an admin push) or an entry gains a section. The same rule lives in two places (the build and the browser), and SR-097 checks they agree.
+- **Change when:** someone needs a stable link to an older entry's section (a shared link landing on the wrong entry once is enough), or a page passes ~10 repeats of one heading (the "On this page" list becomes a column of identical names).
+- **Move to:** prefix repeated headings with their `##` entry (`0005-fixes-and-improvements`), and collapse each entry's subsections in "On this page" so only the day titles show.
 - **Effort:** small.
