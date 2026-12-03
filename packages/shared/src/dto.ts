@@ -207,8 +207,6 @@ export type StatsDTO = {
   llmBudget: number;
 };
 
-export type UnansweredDTO = { message: MessageDTO; waitingMinutes: number };
-
 export type SnapshotDTO = {
   lastEventId: number;
   channels: ChannelDTO[];

@@ -102,13 +102,13 @@ flowchart LR
 | Why | A confident wrong answer is worse than no answer: the asker thanks the person, stops waiting, and commits their database password. |
 | Linking | An "answer" message is linked to a ticket if it replies to the question, mentions the asker, or lands in the same channel within 15 minutes of an open question. |
 | Checking | Claude Sonnet, with a primer of Railway facts, gives one of four verdicts: ✅ correct, ◐ partial, ⚠️ looks wrong, ❔ can't verify. "Can't verify" is allowed so the model isn't pushed to guess. |
-| Effect | The ticket's `answer_state` follows the latest verdict. A wrong answer moves its ticket to the top of its own priority level, leads the Unanswered tab, and adds a gentle-correction bullet to reply assist. |
+| Effect | The ticket's `answer_state` follows the latest verdict. A wrong answer moves its ticket to the top of its own priority level, shows "⚠️ possibly wrong answer" on an amber card, and adds a gentle-correction bullet to reply assist. |
 | Scams | A scam-labeled message that replies to or mentions the asker during the ticket's conversation marks the ticket 🚨 and ranks it as at least high priority: harm in progress, but still below an urgent outage. |
 | Code | `apps/bot/src/answers.ts` |
 
-### Unanswered queue
+### Unanswered filter
 
-People who asked for help and have had no reply, mention or answer, oldest first, with a waiting time that turns amber at 5 minutes and red at 15. It works as a live first-response-time view. Wrong-answer tickets sit above it. *(Heuristic: see Known problems.)*
+A filter in the Tickets tab, next to Active and Closed: tickets still tagged "no reply" (`answer_state` = `unanswered`) that no moderator has opened a thread for, in the usual ticket order. It reads the same tag as the cards, so the two can't disagree. Wrong-answer tickets aren't in it; they show ⚠️ on their cards under Active.
 
 ### Reply assist
 
@@ -149,7 +149,7 @@ People who asked for help and have had no reply, mention or answer, oldest first
 
 | Surface | Detail |
 |---|---|
-| Desktop | Discord-like three columns: channels · feed · triage (Tickets, Bad actors, Unanswered, Audit). Header stats: msgs/min, mood over 1h, open tickets, flagged, AI spend today. |
+| Desktop | Discord-like three columns: channels · feed · triage (Tickets with Active / Unanswered / Closed filters, Bad actors, Helpers, Trends, Audit). Header stats: msgs/min, mood over 1h, open tickets, flagged, AI spend today. |
 | Mobile | One pane at a time with a bottom **Feed / Triage** bar (open-ticket count, red dot for flagged users or wrong answers). A Discord-style **left channel drawer** opened by ☰ or a swipe from the left edge. The stats row scrolls sideways, and the layout leaves room for the notch and home bar. `/#triage` deep-links to triage. |
 | Admin | **Sign in with Discord**: anyone who can moderate the Discord server can act, and the Audit tab records who. The `ADMIN_TOKEN` remains for scripts and previews. Anyone can watch; only moderators act. |
 
@@ -249,7 +249,7 @@ The in-app page [Decisions and when to change them](https://web-production-53dfc
 - **Prompt injection is mitigated, not solved.** But nothing happens automatically.
 - **Privacy.** Content goes to a third-party LLM and is soft-deleted, not erased. A real deployment needs retention rules, a privacy notice and secret redaction.
 - **The flood queue has no priority.** A raid delays analysis of real questions; this needs per-author fairness in claims.
-- **Answer checking only knows what the model knows about Railway.** Linking answers to questions is heuristic, and so is "Unanswered".
+- **Answer checking only knows what the model knows about Railway.** Linking answers to questions is heuristic, and "Unanswered" depends on it.
 - **Moderator access is all or nothing.** Anyone who can moderate the Discord server can do everything; no finer roles.
 - **Threads aren't streamed**, including ticket threads and `/engineer` threads.
 

@@ -26,7 +26,7 @@ Layout: npm workspaces `apps/api` (Hono, SSE), `apps/bot` (discord.js, analyzer)
 - `npm run typecheck`: all workspaces.
 - `npm run db` (embedded Postgres on :5433, leave running), then `npx playwright test` (the whole suite, ~4 min, one test at a time; `--list` for the count). One check: `npx playwright test -g SR-014`. One file: `npx playwright test e2e/docs.spec.ts`.
 - The suite sets its own env in `playwright.config.ts` (CI has no `.env`): anything a spec needs must be set there.
-- Gotchas (strict-mode "Close" vs "Closed", reply previews, debounced Unanswered tab) are in `e2e/README.md`. Read it before writing a spec.
+- Gotchas (strict-mode "Close" vs "Closed" and other short filter labels, reply previews) are in `e2e/README.md`. Read it before writing a spec.
 - `npm run eval` costs real money (~$0.03); only run it for classifier or prompt changes.
 
 ## Railway

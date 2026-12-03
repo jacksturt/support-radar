@@ -28,7 +28,7 @@ export type State = {
   sim: SimRunDTO | null;
   stats: StatsDTO | null;
   scenarios: SnapshotDTO["scenarios"];
-  /** Bumped on events that can change the unanswered list. */
+  /** Bumped on message and ticket events; tabs that fetch their own data (Helpers, Trends) refetch on change. */
   version: number;
   /** Message ids that arrived live this session (for the flash animation). */
   fresh: Record<number, true>;

@@ -1,4 +1,4 @@
-import type { AuthorDTO, ChannelDTO, MessageDTO, ModActionDTO, TicketDTO, TicketReplyDTO, UnansweredDTO } from "@radar/shared/dto";
+import type { AuthorDTO, MessageDTO, ModActionDTO, TicketDTO, TicketReplyDTO } from "@radar/shared/dto";
 import { useEffect, useState } from "react";
 import { api } from "../api";
 import { Avatar, Button, cx, Empty, LabelChip, PriorityBadge, ProfileName, timeAgo, useTick } from "./ui";
@@ -35,14 +35,31 @@ const VERDICT: Record<string, { label: string; className: string }> = {
   failed: { label: "check failed", className: "bg-ink-700 text-ink-500" },
 };
 
-/** A row's main button covers the whole row (stretched link), so a sibling name button can sit inside the row without nesting buttons. Only for rows with no title tooltips: the overlay hides them. */
-const STRETCH = "after:absolute after:inset-0 after:content-['']";
+const isActive = (t: TicketDTO) => t.status === "suggested" || t.status === "open";
+
+/**
+ * The Tickets tab's filters. "Unanswered" is the tag the cards show as "no reply"
+ * (answer_state = unanswered) on a ticket no moderator has picked up yet: once a
+ * thread is open (status "open"), replies happen there and aren't linked as
+ * answers, so the tag would never clear.
+ */
+type TicketFilter = "active" | "unanswered" | "closed";
+const TICKET_FILTERS: Record<TicketFilter, { label: string; title?: string; empty: string; match: (t: TicketDTO) => boolean }> = {
+  active: { label: "Active", empty: "No tickets yet. They appear when someone asks for help.", match: isActive },
+  unanswered: {
+    label: "Unanswered",
+    title: "Active tickets nobody has replied to yet, and no moderator has opened a thread",
+    empty: "Every open ticket has a reply or a thread.",
+    match: (t) => t.status === "suggested" && t.answerState === "unanswered",
+  },
+  closed: { label: "Closed", empty: "No closed tickets.", match: (t) => t.status === "resolved" || t.status === "dismissed" },
+};
 
 export function TicketList({ tickets, onOpen, onOpenAuthor }: { tickets: TicketDTO[]; onOpen: (id: number) => void; onOpenAuthor?: (authorId: string) => void }) {
   useTick();
-  const [showClosed, setShowClosed] = useState(false);
+  const [filter, setFilter] = useState<TicketFilter>("active");
   const visible = tickets
-    .filter((t) => (showClosed ? t.status === "resolved" || t.status === "dismissed" : t.status === "suggested" || t.status === "open"))
+    .filter((t) => TICKET_FILTERS[filter].match(t))
     // 1. Priority first, so an urgent outage (P0) is never buried. A ticket
     //    where a scammer is working the asker counts as at least high (P1):
     //    harm in progress, but not above a production outage.
@@ -62,17 +79,18 @@ export function TicketList({ tickets, onOpen, onOpenAuthor }: { tickets: TicketD
   return (
     <div>
       <div className="flex gap-1 px-3 py-2 text-xs">
-        {[false, true].map((closed) => (
+        {(Object.keys(TICKET_FILTERS) as TicketFilter[]).map((f) => (
           <button
-            key={String(closed)}
-            onClick={() => setShowClosed(closed)}
-            className={cx("rounded px-2 py-1", showClosed === closed ? "bg-ink-800 text-ink-100" : "text-ink-500 hover:text-ink-300")}
+            key={f}
+            onClick={() => setFilter(f)}
+            title={TICKET_FILTERS[f].title}
+            className={cx("rounded px-2 py-1", filter === f ? "bg-ink-800 text-ink-100" : "text-ink-500 hover:text-ink-300")}
           >
-            {closed ? "Closed" : "Active"}
+            {TICKET_FILTERS[f].label}
           </button>
         ))}
       </div>
-      {visible.length === 0 && <Empty>{showClosed ? "No closed tickets." : "No tickets yet. They appear when someone asks for help."}</Empty>}
+      {visible.length === 0 && <Empty>{TICKET_FILTERS[filter].empty}</Empty>}
       <ul>
       {visible.map((t) => (
         <li key={t.id} className={cx("flex items-start border-b border-ink-800/70 hover:bg-ink-850", t.answerState === "wrong_answer" && "bg-amber-500/5")}>
@@ -386,78 +404,6 @@ function SameOrg({ ticket, tickets, onOpenTicket }: { ticket: TicketDTO; tickets
         <p className="text-xs text-ink-500">No other open tickets from {org}.</p>
       )}
     </section>
-  );
-}
-
-export function Unanswered({
-  version,
-  channels,
-  tickets,
-  onJump,
-  onOpenTicket,
-  onOpenAuthor,
-}: {
-  version: number;
-  channels: ChannelDTO[];
-  tickets: TicketDTO[];
-  onJump: (channelId: string) => void;
-  onOpenTicket: (id: number) => void;
-  onOpenAuthor?: (authorId: string) => void;
-}) {
-  const wrong = tickets.filter((t) => t.answerState === "wrong_answer" && (t.status === "suggested" || t.status === "open"));
-  const [items, setItems] = useState<UnansweredDTO[] | null>(null);
-  useEffect(() => {
-    const load = () => api<UnansweredDTO[]>("/api/unanswered").then(setItems).catch(() => {});
-    const debounce = setTimeout(load, 1500);
-    const poll = setInterval(load, 30_000);
-    return () => {
-      clearTimeout(debounce);
-      clearInterval(poll);
-    };
-  }, [version]);
-  const name = (id: string) => channels.find((c) => c.id === id)?.name ?? "unknown";
-  if (!items) return <Empty>Loading…</Empty>;
-  const wrongSection = wrong.length > 0 && (
-    <div className="border-b border-amber-500/30 bg-amber-500/5">
-      <p className="px-3 pt-2 text-[11px] font-semibold text-amber-300">⚠️ Answered, but the answer looks wrong. Worse than no answer.</p>
-      {wrong.map((t) => (
-        <div key={t.id} className="relative px-3 py-2 hover:bg-ink-850">
-          <button onClick={() => onOpenTicket(t.id)} className={cx("block w-full text-left text-sm font-medium", STRETCH)}>
-            {t.title}
-          </button>
-          <div className="text-[11px] text-ink-500">
-            #{t.id} · <ProfileName author={t.author} onOpen={onOpenAuthor} className="relative z-[1]" />
-          </div>
-        </div>
-      ))}
-    </div>
-  );
-  if (!items.length)
-    return (
-      <div>
-        {wrongSection}
-        <Empty>Everyone who asked for help has had a reply.</Empty>
-      </div>
-    );
-  return (
-    <div>
-      {wrongSection}
-      <p className="px-3 pt-2 text-[11px] text-ink-500">Questions with no reply, mention or answer from anyone else, oldest first.</p>
-      {items.map(({ message, waitingMinutes }) => (
-        <div key={message.id} className="relative border-b border-ink-800/70 px-3 py-2.5 hover:bg-ink-850">
-          <div className="flex items-center gap-2 text-xs">
-            <ProfileName author={message.author} onOpen={onOpenAuthor} className="relative z-[1] font-medium text-ink-100" />
-            <span className="text-ink-500">in #{name(message.channelId)}</span>
-            <span className={cx("ml-auto font-semibold tabular-nums", waitingMinutes >= 15 ? "text-red-300" : waitingMinutes >= 5 ? "text-amber-300" : "text-ink-300")}>
-              waiting {waitingMinutes}m
-            </span>
-          </div>
-          <button onClick={() => onJump(message.channelId)} title="Show this channel in the feed" className={cx("mt-1 line-clamp-2 w-full text-left text-sm text-ink-300", STRETCH)}>
-            {message.content}
-          </button>
-        </div>
-      ))}
-    </div>
   );
 }
 

@@ -47,10 +47,10 @@ After `reset()`, ticket ids are fixed because identities restart: **#1** Connect
 | File | Covers |
 |---|---|
 | `feed.spec.ts` | SR-001–006: load, live dot, channels, analysis on cards, ticket drawer, channel switch, live streaming |
-| `triage.spec.ts` | SR-007–011: ticket order, Closed filter, bad actors, Unanswered, incident banner |
+| `triage.spec.ts` | SR-007–011: ticket order, Closed filter, bad actors, Unanswered filter, incident banner |
 | `admin.spec.ts` | SR-012–018: token, resolve, dismiss, incident resolve, thread and timeout queued + audited |
 | `mobile.spec.ts` | SR-019–023, SR-029, SR-093: phone layout, drawer, deep link, full-width ticket, docs fit, profile from a feed avatar |
-| `profile.spec.ts` | SR-093: anyone's profile from a feed avatar or name, a ticket card's name, names in the ticket drawer (stacked over it), Unanswered and Audit; an org on an ordinary member |
+| `profile.spec.ts` | SR-093: anyone's profile from a feed avatar or name, a ticket card's name, names in the ticket drawer (stacked over it) and Audit; an org on an ordinary member |
 | `linear.spec.ts` | SR-024–026: issue link, signed webhook resolves and reopens live, bad signature and replay rejected |
 | `docs.spec.ts` | SR-027–028: every `/docs` page renders with all code refs resolved; navigation |
 | `engineer.spec.ts` | SR-066: a /engineer request becomes a 🛠 ticket (calls the bot's real `upsertEngineerTicket()`), merges into an open ticket, leads its priority |
@@ -68,7 +68,7 @@ Prefer role and label locators (`getByRole("button", { name: "Resolve" })`) over
 
 ## Gotcha: "Close" also matches "Closed"
 
-`getByRole("button", { name: "Close" })` is a substring match, and the Tickets tab has a "Closed" filter button. Playwright's strict mode then fails the click with "resolved to 2 elements". Every close-the-drawer click uses `{ name: "Close", exact: true }`. The same applies to any short label that's a prefix of another (`Active`, `Admin`).
+`getByRole("button", { name: "Close" })` is a substring match, and the Tickets tab has a "Closed" filter button. Playwright's strict mode then fails the click with "resolved to 2 elements". Every close-the-drawer click uses `{ name: "Close", exact: true }`. The same applies to any short label that's a prefix of another (`Active`, `Admin`), and the Tickets filters (`Active`, `Unanswered`, `Closed`) are clicked with `exact: true`.
 
 ## Gotcha: message text also appears in reply previews
 
@@ -87,10 +87,6 @@ Playwright launches `webServer` entries before running `globalSetup`, so prepari
 Every service loads the repo `.env` with `process.loadEnvFile`, which never overwrites a variable that's already set, and an empty string counts as set. That's how the test API turns Linear off (`LINEAR_API_KEY: ""` in `playwright.config.ts`) while your `.env` still holds a real key. Don't "fix" an empty override by deleting it: the real key would come back and the suite would create real Linear issues from seeded urgent tickets.
 
 The other direction matters too: anything a spec relies on must be set in `playwright.config.ts`, not just your `.env`, because CI has no `.env`. CI caught this once: Discord thread links need `GUILD_ID`, and the engineer spec passed locally only because the real id was in `.env`. The config now sets a fake one.
-
-## Gotcha: the Unanswered tab is debounced
-
-`Unanswered` refetches 1.5 s after a change (and every 30 s), so its content lags the rest of the dashboard. The default 8 s `expect` timeout covers it; don't shorten it for that tab.
 
 ## Gotcha: docs references are resolved at build time
 
