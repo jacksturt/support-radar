@@ -337,6 +337,23 @@ export const CHECKLIST: ChecklistSection[] = [
         ],
       },
       {
+        id: "SR-100",
+        label: "Tickets can be sorted by Newest (most recently opened first) in every filter; the choice is remembered",
+        phase: "dashboard",
+        e2e: "covered",
+        e2eNote: "e2e/triage.spec.ts (reorder, card shows \"opened\", live update and a new ticket, Unanswered keeps it, reload) and e2e/mobile.spec.ts (phone fit)",
+        steps: [
+          OPEN,
+          SEED,
+          'In the Tickets tab with "Active" selected, find the sort dropdown at the right of the "Active / Unanswered / Closed" row. It says "Priority" and the urgent ticket is at the top.',
+          'Choose "Newest". Confirm the cards reorder so the most recently opened ticket is first, and each card\'s time now reads "opened … ago" (when the ticket was opened) instead of the last-activity time.',
+          'Click "Unanswered", then "Closed". Confirm the dropdown still says "Newest" and both lists are newest first.',
+          "Reload the page. Confirm the dropdown still says \"Newest\" (it's remembered in this browser).",
+          'Choose "Priority" to go back: the urgent ticket is first again.',
+          'On a phone, tap "Triage": the dropdown fits on the same row as the filters, with nothing scrolling sideways.',
+        ],
+      },
+      {
         id: "SR-011",
         label: "Incident banner appears when 3 people report deploy problems",
         phase: "dashboard",
