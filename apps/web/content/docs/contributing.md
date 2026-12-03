@@ -30,7 +30,7 @@ Events are part of the contract too. Add new types to [[packages/shared/src/even
 | E2E | `npm run test:e2e:fast` (3 parallel shards, ~2 min) or `npm run test:e2e` (needs `npm run db`) | Real browser + web + API + Postgres; desktop and phone; feed, live streaming, triage, admin actions, Linear webhook, docs |
 | Eval | `npm run eval` (~$0.03) | Classifier and answer-checker quality against thresholds |
 | Typecheck | `npm run typecheck` | All workspaces |
-| QA checklist | `/dev/checklist` ([[apps/web/src/checklist/checklist-data.ts#export const CHECKLIST|checklist-data.ts]]) | Every check worth clicking through, with newcomer-proof steps and pass / fail / weird marks per browser. Items have stable `SR-` ids, a phase (dashboard or live) and an e2e status; [[e2e/checklist.spec.ts#checklist and e2e specs agree on coverage|checklist.spec.ts]] fails if the checklist and the specs disagree |
+| QA checklist | `/checklist` or `/dev/checklist` ([[apps/web/src/checklist/checklist-data.ts#export const CHECKLIST|checklist-data.ts]]) | One item per user-facing feature, with newcomer-proof steps (click an item or its "Steps (N)" button; "Expand all steps" opens them all) and pass / fail / weird marks per browser. Ship a feature, add its item. Items have stable `SR-` ids, a phase (dashboard or live) and an e2e status; [[e2e/checklist.spec.ts#checklist and e2e specs agree on coverage|checklist.spec.ts]] fails if the checklist and the specs disagree |
 
 The full testing guide, including the gotchas hit while writing the suite, is [`e2e/README.md`](https://github.com/jacksturt/support-radar/blob/main/e2e/README.md). How the e2e suite stays fast and isolated ([[playwright.config.ts#export default defineConfig|playwright.config.ts]]):
 

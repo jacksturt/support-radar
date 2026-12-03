@@ -47,17 +47,26 @@ After `reset()`, ticket ids are fixed because identities restart: **#1** Connect
 
 | File | Covers |
 |---|---|
-| `feed.spec.ts` | SR-001–006: load, live dot, channels, analysis on cards, ticket drawer, channel switch, live streaming |
+| `feed.spec.ts` | SR-001–006, SR-031, SR-070, SR-104–105: load, live dot, channels, analysis on cards, ticket drawer, channel switch, live streaming, reconnect and resync, the "new messages" pill, unread dots |
 | `triage.spec.ts` | SR-007–011, SR-098, SR-100: ticket order, Closed filter, bad actors, Unanswered filter (every "no reply" card in Active, any priority or thread), incident banner, Newest sort |
 | `admin.spec.ts` | SR-012–018: token, resolve, dismiss, incident resolve, thread and timeout queued + audited |
-| `mobile.spec.ts` | SR-019–023, SR-029, SR-093, SR-100: phone layout, drawer, deep link, full-width ticket, docs fit, profile from a feed avatar, ticket sort fits |
+| `mobile.spec.ts` | SR-019–023, SR-029, SR-064, SR-093, SR-100: phone layout, drawer, deep link, full-width ticket, docs fit, checklist steps fit, profile from a feed avatar, ticket sort fits |
 | `profile.spec.ts` | SR-093: anyone's profile from a feed avatar or name, a ticket card's name, names in the ticket drawer (stacked over it) and Audit; an org on an ordinary member |
 | `linear.spec.ts` | SR-024–026: issue link, signed webhook resolves and reopens live, bad signature and replay rejected |
 | `docs.spec.ts` | SR-027–028, SR-067, SR-097: every `/docs` page renders with all code refs resolved; navigation; the glossary filter; the changelog (one entry per PR, earlier days by day) and unique heading anchors |
 | `engineer.spec.ts` | SR-066: a /engineer request becomes a 🛠 ticket (calls the bot's real `upsertEngineerTicket()`), merges into an open ticket, leads its priority |
+| `auth.spec.ts` | SR-084: who counts as a moderator, signed sessions, sign-in from the URL fragment, a refused sign-in |
+| `bans.spec.ts` | SR-088: an unban or rejoin in Discord clears ⛔ Banned (calls the bot's real handlers) |
+| `history.spec.ts` | SR-071: edit and delete history with each version's verdict; risk for editing after a flag |
+| `insights.spec.ts` | SR-072–074: Helpers, Trends, human contact (IOPS) |
+| `linear-auth.spec.ts` | SR-090: Connect Linear, the sealed OAuth state, Create Linear issue where Linear is off |
+| `moderate.spec.ts` | SR-018, SR-076–077, SR-094: Ban, the profile's Moderate box, the 🚨 alert's Moderate box, timeout countdown |
+| `notify.spec.ts` | SR-075: browser notifications (with a stand-in for the Notification API) |
+| `preview.spec.ts` | SR-086: Discord and Linear stay off in PR environments unless `LIVE_INTEGRATIONS` overrides |
+| `selfserve.spec.ts` | SR-079–081: docs offered first, "still need help" and "that solved it", /ticket requests, organisations |
 | `thread.spec.ts` | SR-095: a ticket's Discord thread in the drawer's Thread section (calls the bot's real `backfillThread()`, `ingestMessage()` and `ticketThreadParent()` with stand-in Discord objects), moderators only (401 signed out, not on the public stream), Refresh and the 10 s poll, app links, not in the feed, not analyzed; SR-098: a Discord reply from anyone but the asker, in the thread or to the ticket's message in the channel, answers the ticket (live, and the boot sweep) |
 | `app-links.spec.ts` | SR-101: Discord and Linear links in the drawer are `discord://-/…` and `linear://…` with an "in browser" link to the website next to each; https and no "in browser" on an iPhone; "Open ticket thread in Discord" asks to open `discord://…` once the (simulated) bot sets the thread, read off a DevTools session (`Page.frameRequestedNavigation`), because the browser hands custom schemes to the OS; clicking an existing thread's links sends the join request, and the bot's real `runModAction()` with a stand-in thread adds a moderator who isn't in it and deletes the request (no Audit row) for one who is. "in browser" links are found by their accessible name, "<main link text> in browser" |
-| `checklist.spec.ts` | Checklist ↔ spec agreement; SR-064: the checklist page itself |
+| `checklist.spec.ts` | Checklist ↔ spec agreement; SR-064: the checklist page itself (steps open and close, expand all, search inside steps, marks, filters) |
 | `db.ts`, `prepare.ts`, `helpers.ts`, `constants.ts` | Database helpers, the reset, fixtures, shared constants |
 
 ## Adding a spec

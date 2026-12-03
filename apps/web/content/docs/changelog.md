@@ -11,6 +11,16 @@ In the spirit of [Railway's changelog](https://railway.com/changelog). Newest fi
 
 Every entry lists its commits at the bottom. Why the split, and when to change it: [Changelog entries](/docs/decisions#changelog-entries).
 
+## PR #19: The README points to /docs, and /checklist covers every feature
+
+**2026-12-03** · [Pull request #19](https://github.com/jacksturt/support-radar/pull/19)
+
+The README now opens by sending you to these docs, and is the short version: what Sturt's Station does, how to run the dashboard locally without touching the production bot, the tests, the deploy and the agents. The long Discord setup and the architecture write-up moved behind links to [Getting started](/docs/getting-started) and the [Architecture overview](/docs/overview). SUPPORT-RADAR.md, TESTING.md and the e2e README caught up with the code too.
+
+The [QA checklist](/checklist) now has an item for every user-facing feature. Thirteen new items (SR-104 to SR-116) cover the "new messages" pill, unread dots, the details on a message card, the Audit tab, code chips in these docs, `npm run seed`, the Simulator panel, channel sync, the rules pre-filter, `setup-server`, scenario fallbacks, watch patterns and migrations. Vague or out-of-date steps were rewritten with the exact buttons to press and what you should see. Each item has a **Steps (N)** button (or click its title), **Expand all steps** opens them all, the search box looks inside the steps, and the steps fit a phone screen ([[apps/web/src/checklist/ChecklistApp.tsx#function Row|Row]]). Why it works this way: [The QA checklist](/docs/decisions#the-qa-checklist-one-item-per-feature-steps-one-click-away).
+
+_Commits: `fc0f4a2`, `7902f79`_
+
 ## PR #18: Discord and Linear links open the apps
 
 **2026-12-03** · [Pull request #18](https://github.com/jacksturt/support-radar/pull/18)

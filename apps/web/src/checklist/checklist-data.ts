@@ -49,7 +49,7 @@ export interface ChecklistSection {
   items: ChecklistItem[];
 }
 
-const OPEN = "Open the dashboard: https://web-production-53dfcafc.up.railway.app (or http://localhost:5173 when running `npm run dev`).";
+const OPEN = "Open the dashboard: https://web-production-53dfcafc.up.railway.app (or http://localhost:5173 locally, after `npm run dev -w @radar/api` and `npm run dev -w @radar/web`).";
 const UNLOCK = 'Sign in as a moderator: click "🔑 Admin" (top right), then "Sign in with Discord" (or, where that is not set up, open "Use the admin token instead", paste the ADMIN_TOKEN and click "Save"). Confirm "Signed in as …" appears, then close the drawer with ×.';
 const SEED = "Locally, `npm run seed` fills the dashboard with demo data (an outage, a scam, a troll, a spammer, a billing problem) if you have no Discord traffic.";
 
@@ -115,7 +115,11 @@ export const CHECKLIST: ChecklistSection[] = [
         phase: "dashboard",
         e2e: "covered",
         e2eNote: "e2e/feed.spec.ts (writes the message row + outbox event directly, like the bot)",
-        steps: [OPEN, "In Discord, post a message in #help (or have someone else post one).", 'Without reloading, confirm it appears at the bottom of the feed within ~2 seconds with a brief purple flash, shows "analyzing…", then gains its intent tag.'],
+        steps: [
+          OPEN,
+          "In Discord, post a message in #help (or have someone else post one). Without Discord, `npx playwright test -g SR-006` plays the bot's part.",
+          'Without reloading, confirm it appears at the bottom of the feed within ~2 seconds with a brief purple flash, shows "analyzing…", then gains its intent tag.',
+        ],
       },
       {
         id: "SR-030",
@@ -163,6 +167,51 @@ export const CHECKLIST: ChecklistSection[] = [
           'Open that person\'s profile and confirm "Edited after flag" and "Deleted after flag" chips on the message, and that their risk went up by 8 for each (once per message, however many edits).',
         ],
       },
+      {
+        id: "SR-104",
+        label: "Scrolled up to read? The feed stays put and offers \"N new messages ↓\" instead of jumping to the bottom",
+        phase: "dashboard",
+        e2e: "covered",
+        e2eNote: "e2e/feed.spec.ts (messages written like the bot's ingest)",
+        steps: [
+          OPEN,
+          "In #help, scroll the feed up a screen or more, so the newest message is out of view.",
+          'Have a message arrive in #help (post one in Discord, or run "▶ Normal day" from the Admin drawer). Confirm the feed does not move, and a purple "1 new message ↓" pill appears at the bottom of the feed (the number counts up with each new one).',
+          'Click the pill: the feed jumps to the newest message and the pill disappears. From now on new messages scroll into view on their own again.',
+          "Scroll up, then scroll back to the bottom yourself: the pill disappears too.",
+        ],
+      },
+      {
+        id: "SR-105",
+        label: "A channel you've opened shows a purple unread dot when new messages arrive while you're elsewhere",
+        phase: "dashboard",
+        e2e: "covered",
+        e2eNote: "e2e/feed.spec.ts",
+        detail: "Only channels opened since the page loaded get a dot: the dashboard compares each channel's message count with the count when you last looked.",
+        steps: [
+          OPEN,
+          'Click "# general" in the left column, then click "# help" to go back.',
+          'Have a message arrive in #general (post one in Discord, or run "▶ Raid" from the Admin drawer, whose spammer posts there). Confirm a small purple dot appears at the right of "# general" (hover it: "New messages").',
+          'Click "# general": the dot disappears and the new message is in the feed.',
+          'On a phone, confirm the "☰" button beside the channel name also shows a dot while any channel has unread messages.',
+        ],
+      },
+      {
+        id: "SR-106",
+        label: "Message card details: reply preview, BOT tag, ⚑ flagged, \"⚡ rules\" marker, and hover text for the sentiment, the AI's reason and the exact time",
+        phase: "dashboard",
+        e2e: "none",
+        e2eNote: "SR-003 covers the intent tag, labels and ticket link; these smaller details aren't asserted.",
+        steps: [
+          OPEN,
+          SEED,
+          'In #help, find a reply: confirm a "↪ <name> <first words of the message it replies to>" line above it.',
+          'Confirm messages from persona bots show a small "BOT" tag after the name (in the seeded demo every member is a persona bot; a human\'s messages have no tag), and scallywag-a-scammer\'s name is red with "⚑ flagged" after it (hover: "Risk score N").',
+          'Hover the coloured bar on a card\'s left edge: "sentiment 0.42" (or similar). Hover the intent and label chips: the AI\'s one-line reason ("seeded demo data" for seeded messages). Hover the time ("3m ago"): the full date and time.',
+          'Open #general and find sparticus-a-spammer\'s copy-pasted spam: confirm "⚡ rules + AI" next to its labels (a flood the rules settle on their own shows "⚡ rules", with no AI call); hover it for "Deterministic pre-filter signals (rate, duplicates, scam patterns)".',
+          'A message whose analysis gave up after retries shows "analysis failed" instead of tags (rare; seen live when Claude is down).',
+        ],
+      },
     ],
   },
   {
@@ -175,7 +224,7 @@ export const CHECKLIST: ChecklistSection[] = [
         phase: "dashboard",
         e2e: "covered",
         e2eNote: "e2e/triage.spec.ts",
-        steps: [OPEN, SEED, 'In the right column, make sure the "Tickets" tab and "Active" filter are selected.', 'Confirm URGENT tickets are at the top, then HIGH, MEDIUM, LOW.', 'Confirm a ticket marked "🚨 SCAM" (someone posted a scam aimed at that person) sits at the top of the HIGH group even if its own badge is lower, but below any URGENT ticket.', 'Within one priority, confirm 🚨 SCAM comes first, then "🛠 ENGINEER", then "⚠ possibly wrong answer", and that none of them jumps above a higher priority.'],
+        steps: [OPEN, SEED, 'In the right column, make sure the "Tickets" tab and "Active" filter are selected.', 'Confirm URGENT tickets are at the top, then HIGH, MEDIUM, LOW.', 'Confirm a ticket marked "🚨 SCAM" (someone posted a scam aimed at that person) sits at the top of the HIGH group even if its own badge is lower, but below any URGENT ticket.', 'Within one priority, confirm 🚨 SCAM comes first, then "🛠 ENGINEER", then "🙋 needs a human", then "⚠️ possibly wrong answer", then the rest by latest activity, and that none of them jumps above a higher priority.'],
       },
       {
         id: "SR-008",
@@ -423,7 +472,12 @@ export const CHECKLIST: ChecklistSection[] = [
         phase: "dashboard",
         e2e: "covered",
         e2eNote: "e2e/triage.spec.ts (seeded incident); the live trigger is SR-050",
-        steps: [SEED, 'Confirm a red banner under the header: "Possible incident: deploy — 3 people reported deploy problems within minutes".', 'Without the token, "Mark resolved" is greyed out.'],
+        steps: [
+          OPEN,
+          SEED,
+          'Confirm a red banner under the header reading "Possible incident: deploy", then "3 people reported deploy problems within minutes · 3 tickets · started … ago".',
+          'Without signing in, confirm "Mark resolved" on the banner is greyed out. (Resolving it is SR-016.)',
+        ],
       },
       {
         id: "SR-032",
@@ -431,7 +485,29 @@ export const CHECKLIST: ChecklistSection[] = [
         phase: "dashboard",
         e2e: "none",
         e2eNote: "Values depend on wall-clock windows; not asserted yet.",
-        steps: ['On desktop, read the header: "msgs / min", "mood (1h)", "open tickets", "flagged", "AI spend today".', "Confirm open tickets matches the Tickets tab count and flagged matches the FLAGGED count in Bad actors.", "Post a few messages and confirm msgs/min rises within ~10 seconds."],
+        steps: [
+          OPEN,
+          'On desktop, read the stats in the header: "msgs / min", "mood (1h)" (😊 / 😐 / 😠 and a number), "open tickets", "flagged" and "AI spend today" ("$0.012 / $1.00": spent today / the daily budget). On a phone they scroll sideways under the header.',
+          'Confirm "open tickets" matches the number on the "Tickets" tab and "flagged" matches the number on the "Bad actors" tab (the people marked FLAGGED).',
+          'Post a few messages in Discord and confirm "msgs / min" rises within ~10 seconds (the stats refresh every 10 s).',
+          'When today\'s spend reaches the budget, confirm "AI spend today" turns red (SR-063).',
+        ],
+      },
+      {
+        id: "SR-107",
+        label: "Audit tab: every moderator action, newest first, with its status (pending / done / failed), who asked and the bot's result",
+        phase: "dashboard",
+        e2e: "none",
+        e2eNote: "Single audit rows are asserted inside the SR-017, SR-018, SR-076 and SR-088 specs (e2e/admin.spec.ts, e2e/moderate.spec.ts, e2e/bans.spec.ts); the tab as a whole (order, empty state, colours) isn't.",
+        steps: [
+          OPEN,
+          SEED,
+          'In the right column, click the "Audit" tab. On a freshly seeded local database it says "No moderator actions yet."; production lists everything moderators have done.',
+          UNLOCK,
+          'In "Bad actors", click "Timeout 10m" on trinny-a-troll. In "Audit", confirm a new row at the top: amber "pending", "Timeout trinny-a-troll", "just now", and "by Admin token" (or "by <your name>" when signed in with Discord).',
+          'With the bot running (production), confirm the row turns green "done" with the bot\'s result (e.g. "timed out trinny-a-troll for 10m"), or red "failed" with Discord\'s reason. Locally there is no bot, so it stays "pending".',
+          'Confirm the other kinds read as they should: "Open thread for ticket #N", "Ban <name>", "Helper role for <name>", and the Discord-side "Unbanned: <name>" and "Rejoined after a ban: <name>".',
+        ],
       },
     ],
   },
@@ -445,7 +521,12 @@ export const CHECKLIST: ChecklistSection[] = [
         phase: "dashboard",
         e2e: "covered",
         e2eNote: "e2e/admin.spec.ts",
-        steps: ['Click "🔑 Admin", type any wrong value into "ADMIN_TOKEN", click "Save".', 'Confirm a red error toast appears and the help text still says "Unlocks ticket threads, timeouts, reply assist and the simulator…".'],
+        steps: [
+          OPEN,
+          'Click "🔑 Admin" (top right). If you see "Sign in with Discord", open "Use the admin token instead" below it; locally the token box is already open.',
+          'Type any wrong value into the "ADMIN_TOKEN" box and click "Save".',
+          'Confirm a red error toast appears at the bottom of the screen, the drawer does not say "Signed in as …", and the header button still reads "🔑 Admin".',
+        ],
       },
       {
         id: "SR-013",
@@ -453,7 +534,11 @@ export const CHECKLIST: ChecklistSection[] = [
         phase: "dashboard",
         e2e: "covered",
         e2eNote: "e2e/admin.spec.ts",
-        steps: [UNLOCK, 'Reload the page. Confirm the header button now reads "⚙ Admin" and "Mark resolved" / "Timeout 10m" are clickable.'],
+        steps: [
+          UNLOCK,
+          'Reload the page. Confirm the header button now reads "⚙ Admin", and that "Mark resolved" on the incident banner and "Timeout 10m" in "Bad actors" are clickable.',
+          'Open "⚙ Admin" and click "Sign out". Confirm the button goes back to "🔑 Admin" and those buttons are greyed out again.',
+        ],
       },
       {
         id: "SR-084",
@@ -473,7 +558,12 @@ export const CHECKLIST: ChecklistSection[] = [
         phase: "dashboard",
         e2e: "covered",
         e2eNote: "e2e/bans.spec.ts (the bot's recordUnban and recordRejoin against the e2e database; the Discord events are SR-089)",
-        steps: ["Covered by the e2e test; check it against Discord with SR-089."],
+        steps: [
+          "Without Discord: run `npx playwright test -g SR-088`. It plays the bot's part (an unban in Discord, then a banned member rejoining) against a real dashboard; confirm it passes.",
+          'What it checks, and what to look for live: a member banned from the dashboard shows "⛔ Banned" in their profile\'s Moderate box. When they are unbanned in Discord, that clears without a reload and the "Audit" tab shows "Unbanned: <name>" by Discord.',
+          'When a banned member rejoins, "Rejoined after a ban: <name>" appears in "Audit", and with notifications on (🔕 → "Turn on notifications") a "⛔ <name> rejoined after a ban" notification fires.',
+          "To check it against the real Discord server, follow SR-089.",
+        ],
       },
       {
         id: "SR-090",
@@ -481,7 +571,14 @@ export const CHECKLIST: ChecklistSection[] = [
         phase: "dashboard",
         e2e: "covered",
         e2eNote: "e2e/linear-auth.spec.ts (Linear is off in e2e; the real OAuth and issue creation are SR-091)",
-        steps: ["Covered by the e2e test; check against real Linear with SR-091."],
+        steps: [
+          "Locally, where Linear and Discord sign-in are off by default:",
+          UNLOCK,
+          'Open "⚙ Admin" again: confirm there is no "Connect Linear" row (it is only offered to moderators who signed in with Discord, where Connect Linear is set up).',
+          'Open any ticket with no "◆ RAI-…" link: confirm there is no "◆ Create Linear issue" button, because Linear isn\'t connected in this environment.',
+          'On production, signed in with "Sign in with Discord": the Admin drawer shows "◆ Connect Linear so issues you create are assigned to you". Once connected it reads "Linear: <your name> · issues you create are assigned to you" with "Disconnect"; clicking "Disconnect" brings back "Connect Linear". The full round trip is SR-091.',
+          "`npx playwright test -g SR-090` checks all of this, plus a tampered or expired Linear sign-in being refused.",
+        ],
       },
       {
         id: "SR-086",
@@ -489,7 +586,11 @@ export const CHECKLIST: ChecklistSection[] = [
         phase: "dashboard",
         e2e: "covered",
         e2eNote: "e2e/preview.spec.ts (liveIntegrations across environment names; the real PR environment is SR-087)",
-        steps: ["Covered by the e2e test; check a real PR environment with SR-087."],
+        steps: [
+          "Run `npx playwright test -g SR-086`: it checks the rule for each environment name (unset or production: on; a PR environment: off; LIVE_INTEGRATIONS=on/off wins). Confirm it passes.",
+          'Locally, start the API with RAILWAY_ENVIRONMENT_NAME=pr-1 and any non-empty LINEAR_API_KEY and LINEAR_TEAM_KEY (`npm run dev -w @radar/api`). Confirm its log says "[linear] off in the pr-1 environment (previews don\'t file issues; LIVE_INTEGRATIONS=on overrides)". Stop it afterwards.',
+          "To check a real PR environment (bot offline, no Linear issues), follow SR-087.",
+        ],
       },
       {
         id: "SR-014",
@@ -497,7 +598,12 @@ export const CHECKLIST: ChecklistSection[] = [
         phase: "dashboard",
         e2e: "covered",
         e2eNote: "e2e/admin.spec.ts",
-        steps: [UNLOCK, "In the Tickets tab, click any ticket.", 'Click "Resolve". Confirm the header line changes to "· resolved".', 'Close the panel; the ticket is gone from "Active" and listed under "Closed".'],
+        steps: [
+          UNLOCK,
+          'In the "Tickets" tab (filter "Active"), click a ticket, e.g. "Duplicate Pro plan charge".',
+          'Click "Resolve". Confirm the line above the title (ticket number, priority, category) now ends "· Resolved" and the "Resolve" button is gone.',
+          'Close the panel with ×. Confirm the ticket is gone from "Active" and listed under "Closed".',
+        ],
       },
       {
         id: "SR-015",
@@ -505,7 +611,11 @@ export const CHECKLIST: ChecklistSection[] = [
         phase: "dashboard",
         e2e: "covered",
         e2eNote: "e2e/admin.spec.ts",
-        steps: [UNLOCK, "Open a ticket whose status is suggested (no thread yet).", 'Click "Dismiss suggestion". Confirm "· dismissed".'],
+        steps: [
+          UNLOCK,
+          'Open a ticket whose header line ends "· Suggested" (a suggestion nobody has acted on yet), e.g. "502 errors after deploy".',
+          'Click "Dismiss suggestion". Confirm the header line now ends "· Dismissed" and the ticket moves to "Closed".',
+        ],
       },
       {
         id: "SR-016",
@@ -513,7 +623,11 @@ export const CHECKLIST: ChecklistSection[] = [
         phase: "dashboard",
         e2e: "covered",
         e2eNote: "e2e/admin.spec.ts",
-        steps: [UNLOCK, 'On the red incident banner, click "Mark resolved". Confirm the banner disappears for every open dashboard.'],
+        steps: [
+          "Open the dashboard in two browser tabs.",
+          UNLOCK,
+          'In one tab, click "Mark resolved" on the red "Possible incident: deploy" banner. Confirm the banner disappears in both tabs without reloading.',
+        ],
       },
       {
         id: "SR-017",
@@ -645,7 +759,10 @@ export const CHECKLIST: ChecklistSection[] = [
         phase: "dashboard",
         e2e: "covered",
         e2eNote: "e2e/mobile.spec.ts",
-        steps: ["Open https://web-production-53dfcafc.up.railway.app/#triage on a phone. Confirm it opens on the Tickets list."],
+        steps: [
+          "On a phone (or a phone-sized browser window), open https://web-production-53dfcafc.up.railway.app/#triage (locally http://localhost:5173/#triage). Confirm it opens on the Tickets list with \"🎫 Triage\" selected in the bottom bar.",
+          'Tap "💬 Feed": confirm the address loses "#triage". Tap "🎫 Triage": it comes back.',
+        ],
       },
       {
         id: "SR-023",
@@ -683,7 +800,12 @@ export const CHECKLIST: ChecklistSection[] = [
         phase: "dashboard",
         e2e: "covered",
         e2eNote: "e2e/linear.spec.ts (correctly signed simulated webhooks)",
-        steps: ["Move a synced issue to Done in Linear.", 'Within a few seconds, without reloading, confirm the ticket leaves "Active" and appears under "Closed".', 'Move it back to In Progress; the ticket returns to "Active".'],
+        steps: [
+          'Move a synced issue (one whose ticket shows "◆ RAI-n") to Done in Linear.',
+          'Within a few seconds, without reloading, confirm the ticket leaves "Active" and appears under "Closed".',
+          'Move it back to In Progress; the ticket returns to "Active".',
+          "Without Linear: `npx playwright test -g SR-025` sends correctly signed webhooks the way Linear does and checks the same thing.",
+        ],
       },
       {
         id: "SR-026",
@@ -756,6 +878,19 @@ export const CHECKLIST: ChecklistSection[] = [
         e2eNote: "e2e/mobile.spec.ts",
         steps: ['On a phone, open /docs/streaming. Confirm no sideways scrolling of the page; the diagram scrolls inside its box; "On this page" opens the section list.'],
       },
+      {
+        id: "SR-108",
+        label: "Code chips in the docs: GitHub at the built commit on the live site; VS Code, Cursor or GitHub in dev; ⧉ copies path:line",
+        phase: "dashboard",
+        e2e: "none",
+        e2eNote: "e2e/docs.spec.ts checks every chip resolves (SR-027), not where it opens or the copy button.",
+        steps: [
+          "Open https://web-production-53dfcafc.up.railway.app/docs/overview.",
+          'Hover a chip such as "⌘ startHub:NN": the tooltip shows the file, line and the text it matched. Click it: GitHub opens in a new tab at that line, on the commit named at the top of /docs ("resolved against <commit>").',
+          'Click the ⧉ right after a chip: it briefly turns into ✓, and pasting gives "path/to/file.ts:NN".',
+          'Locally (`npm run dev -w @radar/web`, then http://localhost:5173/docs/overview), confirm an "Open refs in" switch with "VS Code", "Cursor" and "GitHub". Pick "VS Code" and click a chip: VS Code opens the file at that line. Reload: your choice is remembered.',
+        ],
+      },
     ],
   },
   {
@@ -764,18 +899,35 @@ export const CHECKLIST: ChecklistSection[] = [
     items: [
       {
         id: "SR-064",
-        label: "QA checklist: marks persist, filters work (including Untested), Clear all resets",
+        label: "QA checklist: each item opens its steps, marks persist, filters and search work (including Untested), Clear all resets",
         phase: "dashboard",
         e2e: "covered",
-        e2eNote: "e2e/checklist.spec.ts",
-        detail: "Available in `vite dev`, and in a build only with VITE_DEV_TOOLS=true; otherwise /dev/checklist shows Not found.",
+        e2eNote: "e2e/checklist.spec.ts and e2e/mobile.spec.ts (steps fit a phone)",
+        detail: "Available in `vite dev`, and in a build only with VITE_DEV_TOOLS=true (production's web service sets it); otherwise /dev/checklist shows Not found.",
         steps: [
-          "Open /dev/checklist (or /checklist).",
+          "Open https://web-production-53dfcafc.up.railway.app/checklist (or /dev/checklist; locally http://localhost:5173/checklist).",
+          'On SR-004, click "Steps (4)" at the right of the row. Confirm numbered steps open underneath, across the full width of the row, and the button now reads "Hide". Click the item\'s title instead: the steps close again.',
+          'Click "Expand all steps" (next to "Clear all"): every visible item opens and the button reads "Collapse all steps". Click it to close them all.',
           "On any item, click ✓, then ✕ and ! on another. Confirm the counters under the title update.",
           "Reload: the marks are still there.",
-          'Set the phase filter to "Live systems": only items tagged LIVE remain. Type "linear" in "Filter items…": only Linear items remain.',
+          'Set the phase filter to "Live systems": only items tagged LIVE remain. Set it back to "All phases" and type "linear" in "Filter items…": only items that mention Linear (in the title or the steps) remain.',
           'Clear the search and set "Result" to "Untested": only items with no ✓, ✕ or ! remain. Set it to "Failed": only the ✕ items remain.',
           'Click "Clear all" and confirm: every mark is gone.',
+          "On a phone, open an item's steps: they wrap inside the screen (long URLs and commands included), with nothing scrolling sideways.",
+        ],
+      },
+      {
+        id: "SR-109",
+        label: "`npm run seed` fills a local dashboard with the demo (no Discord or Claude needed), and can be run again",
+        phase: "dashboard",
+        e2e: "none",
+        e2eNote: "Not a spec of its own, but every spec starts from this seed (reset() in e2e/db.ts runs scripts/seed-demo.ts), so a broken seed fails the whole suite.",
+        steps: [
+          "In a fresh clone: `npm install`, `cp .env.example .env`, then `npm run db` in its own terminal (leave it running) and `npm run migrate`.",
+          "Run `npm run seed`, then `npm run dev -w @radar/api` and `npm run dev -w @radar/web` in two more terminals, and open http://localhost:5173.",
+          'Confirm #help shows newton-a-newcomer\'s "hi all! how do i connect my node app…" question, the Tickets tab lists "Production 502s after deploy" (urgent) first, the red "Possible incident: deploy" banner shows, and scallywag-a-scammer is FLAGGED in "Bad actors".',
+          'Click "Trends": confirm weekly bars going back eight weeks.',
+          "Run `npm run seed` again and reload: it succeeds and adds another round of the demo traffic (each run uses fresh message ids), without touching anything that isn't demo data.",
         ],
       },
     ],
@@ -970,6 +1122,43 @@ export const CHECKLIST: ChecklistSection[] = [
         detail: "npm run eval; about $0.03.",
         steps: ["Run `npm run eval` with ANTHROPIC_API_KEY set.", 'Confirm it ends with "PASS" (label F1 ≥ 75%, intent ≥ 80%, tickets ≥ 85%, every wrong answer caught).'],
       },
+      {
+        id: "SR-110",
+        label: "Channels created, renamed, moved or deleted in Discord update the dashboard's channel list without a reload",
+        phase: "live",
+        detail: "Needs Manage Channels in the Discord server. Do it in a throwaway channel.",
+        steps: [
+          "Open the live dashboard next to Discord.",
+          'In Discord, create a text channel "qa-test" under the "💬 Community" category. Within a few seconds, without reloading, confirm "# qa-test" appears under "💬 COMMUNITY" in the dashboard\'s left column.',
+          'Rename it to "qa-renamed" and drag it to the top of the category: the dashboard follows both.',
+          "Post a message in it: it shows in its feed like any other channel.",
+          "Delete the channel: it disappears from the dashboard's list.",
+        ],
+      },
+      {
+        id: "SR-111",
+        label: "The rules pre-filter labels a flood or copy-paste spam as Spammer, and settles it without asking Claude",
+        phase: "live",
+        detail: "From a test account you don't mind getting a spam label (it raises that account's risk).",
+        steps: [
+          'In #off-topic, post the same sentence of more than 15 characters three times within a few minutes (e.g. "check out my new channel for free tips").',
+          'On the dashboard, confirm the second copy gets a "Spammer" chip with "⚡ rules + AI", and the third gets "Spammer 90%" with "⚡ rules" only (hover the chip: "same message posted 3 times in 10 minutes"): no Claude call for that one.',
+          'Post six short messages within one minute: confirm the sixth is labelled Spammer with "⚡ rules" ("6 messages in the last minute").',
+          'Open the account\'s profile from "Bad actors": the risk went up with each flagged message.',
+        ],
+      },
+      {
+        id: "SR-112",
+        label: "`npm run setup-server` builds the demo server: three categories, eight channels, the rules post; safe to run again",
+        phase: "live",
+        detail: "Run it against your own test server (GUILD_ID and DISCORD_TOKEN of your own bot), not the demo server, unless you mean to.",
+        steps: [
+          "With your own bot invited to an empty test server (Getting started → Discord), run `npm run setup-server`.",
+          'In Discord, confirm "📌 Info" (#announcements, #rules), "🛟 Support" (#help, #deployments, #billing) and "💬 Community" (#general, #feature-requests, #off-topic), each channel with a topic, and a "Welcome to the Railway Support Sim" rules post in #rules saying staff never DM first.',
+          "Confirm it printed the channel ids (for WATCH_CHANNEL_IDS if you want to limit what's watched).",
+          "Run it again: no duplicate categories, channels or rules posts.",
+        ],
+      },
     ],
   },
   {
@@ -993,6 +1182,34 @@ export const CHECKLIST: ChecklistSection[] = [
         label: "Normal day: the scripted wrong answer gets ⚠️",
         phase: "live",
         steps: [UNLOCK, 'Run "▶ Normal day".', "Open the newcomer's database ticket: confirm a ✅ answer, then a ⚠️ one, and the ticket at the top of Tickets."],
+      },
+      {
+        id: "SR-113",
+        label: "The Admin drawer's Simulator: scenarios are locked until you sign in and while one runs; the run's status and progress show",
+        phase: "dashboard",
+        e2e: "none",
+        e2eNote: "Not automated: queuing a run is a single POST, and what the personas then do is SR-050 – SR-052.",
+        steps: [
+          OPEN,
+          'Click "🔑 Admin". Under "Simulator", confirm three scenarios, "▶ Outage morning", "▶ Normal day" and "▶ Raid", each with a one-line description, all greyed out.',
+          UNLOCK,
+          'Open "⚙ Admin" again: the scenarios are clickable. Click "▶ Raid".',
+          'Confirm a box above the scenarios with "Raid", a status ("pending" in amber until the simulator picks it up, then "running") and a progress bar, and that all three scenario buttons are greyed out while it runs.',
+          'Live, with the simulator running: the bar fills as the personas post and the status turns green "done", then the buttons unlock. Locally, with no simulator, it stays "pending".',
+        ],
+      },
+      {
+        id: "SR-114",
+        label: "Scenarios still run with scripted lines when Claude can't write them (no key, over budget, or a refusal), and a persona with no token is skipped",
+        phase: "live",
+        detail: "Changing the budget on the simulator service redeploys it; put it back afterwards.",
+        steps: [
+          "On the simulator service, set DAILY_LLM_BUDGET_USD=0 (or test locally with your own persona tokens and no ANTHROPIC_API_KEY).",
+          UNLOCK,
+          'Run "▶ Normal day". Confirm every step still posts: the personas use their scripted fallback lines (the same text every run), and the run ends "done".',
+          'Restore the budget and run it again: the lines now differ between runs (Claude writes them in character from the channel history). The scammer\'s lines and the wrong answer stay scripted either way.',
+          'Locally, set one persona\'s token to "" in PERSONA_TOKENS and run a scenario: confirm that persona\'s steps are skipped and the rest of the run completes.',
+        ],
       },
     ],
   },
@@ -1024,9 +1241,31 @@ export const CHECKLIST: ChecklistSection[] = [
         label: "The daily LLM budget stops spending at the cap",
         phase: "live",
         steps: [
-          "Locally, set DAILY_LLM_BUDGET_USD=0.001 and run the bot and API.",
-          'Post messages: confirm they still stream and get rule-based labels only (the "⚡ rules" marker), never AI ones.',
-          'Click "✨ Suggest talking points": confirm an error about the daily budget.',
+          "Locally, set DAILY_LLM_BUDGET_USD=0 (a budget already used up) and run the API and web (`npm run dev -w @radar/api`, `npm run dev -w @radar/web`), plus the bot only if you have your own test bot token. Never run the bot locally with the production DISCORD_TOKEN.",
+          'With the bot: post messages in your test server and confirm they still stream and get rule-based labels only (the "⚡ rules" marker under the card), never AI ones.',
+          UNLOCK,
+          'Open a ticket and click "✨ Suggest talking points": confirm an error saying the daily LLM budget is exhausted, and that "AI spend today" in the header is red.',
+        ],
+      },
+      {
+        id: "SR-115",
+        label: "Watch patterns: a merge that only changes the dashboard redeploys web, not the bot (so Discord stays connected)",
+        phase: "live",
+        detail: "Patterns are in .railway/railway.ts: each service watches its own apps/<name>/** plus packages/shared and the lockfile; web watches all code, because the docs resolve code references at build time.",
+        steps: [
+          "Merge a PR that only touches files under apps/web (or wait for one).",
+          'In Railway, open the project\'s production environment: confirm a new deployment for "web" only. "api", "bot" and "simulator" keep their previous deployment, and the bot\'s logs show no restart.',
+          'For a PR that touches packages/shared, confirm all four services redeploy. For one that only touches README.md or other docs outside apps/, confirm nothing redeploys.',
+        ],
+      },
+      {
+        id: "SR-116",
+        label: "Migrations run before the api deploys; a failed migration blocks the deploy and the previous version keeps serving",
+        phase: "live",
+        steps: [
+          'After a merge that adds a migration (packages/shared/drizzle/00NN_….sql), open the api\'s new deployment in Railway and its "Pre-deploy" logs: confirm `npm run migrate && npm run seed:preview` ran and finished before the new version started.',
+          "Confirm https://api-production-ea6c4345.up.railway.app/healthz answers {\"ok\":true,…} throughout.",
+          "Only in a PR environment that has already deployed once, never production: push a commit that breaks a migration on purpose (e.g. a syntax error). Confirm the api deployment fails at pre-deploy and the previous deployment keeps serving. Revert it.",
         ],
       },
     ],

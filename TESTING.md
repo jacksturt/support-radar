@@ -4,7 +4,7 @@ Testing has two halves. This file is only a signpost.
 
 | What | Where |
 |---|---|
-| **QA checklist**: every check worth clicking through, with steps for someone new to the app, pass / fail / weird marks saved in your browser, and e2e coverage per item | `/dev/checklist` in the dashboard (`npm run dev` → http://localhost:5173/dev/checklist; live at https://web-production-53dfcafc.up.railway.app/dev/checklist). Data: [`apps/web/src/checklist/checklist-data.ts`](apps/web/src/checklist/checklist-data.ts) |
+| **QA checklist**: every user-facing feature, with steps for someone new to the app (click an item or its "Steps" button), pass / fail / weird marks saved in your browser, and e2e coverage per item | `/checklist` (or `/dev/checklist`) in the dashboard: live at https://web-production-53dfcafc.up.railway.app/checklist, locally http://localhost:5173/checklist after `npm run dev -w @radar/web`. Data: [`apps/web/src/checklist/checklist-data.ts`](apps/web/src/checklist/checklist-data.ts) |
 | **Automated e2e** (Playwright): how to run it, how it's isolated, how to add a spec, and the gotchas | [`e2e/README.md`](e2e/README.md) |
 | **Classifier and answer-checker eval** | `npm run eval` (~$0.03), see [`/docs/simulator-and-eval`](https://web-production-53dfcafc.up.railway.app/docs/simulator-and-eval) |
 
