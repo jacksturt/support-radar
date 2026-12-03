@@ -13,7 +13,7 @@ const KEY = "radar.ticketSort";
 function load(): TicketSort {
   try {
     const v = localStorage.getItem(KEY);
-    if (v && v in TICKET_SORTS) return v as TicketSort;
+    if (v && Object.hasOwn(TICKET_SORTS, v)) return v as TicketSort;
   } catch {
     // storage unavailable
   }

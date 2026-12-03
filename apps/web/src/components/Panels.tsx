@@ -82,7 +82,7 @@ export function TicketList({ tickets, onOpen, onOpenAuthor }: { tickets: TicketD
   const visible = applyTicketSort(sorted, sort);
   return (
     <div>
-      <div className="flex gap-1 px-3 py-2 text-xs">
+      <div className="flex flex-wrap gap-1 px-3 py-2 text-xs">
         {(Object.keys(TICKET_FILTERS) as TicketFilter[]).map((f) => (
           <button
             key={f}
