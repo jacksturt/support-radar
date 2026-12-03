@@ -292,7 +292,7 @@ The variables that aren't secret are declared in the file as references: `DATABA
 - **The answer checker only knows what the model knows about Railway.** The prompt includes a short primer of Railway facts, but new or obscure features can be judged wrong when they're right, or the other way around. That's why "can't verify" exists, why nothing is ever removed or hidden automatically, and why a person decides what to do. Linking answers to tickets is also heuristic: an answer to a different question nearby can attach to the wrong ticket.
 - **"Unanswered" is a heuristic.** It counts replies, mentions and messages classified as answers within 15 minutes. A helpful reply that doesn't reference the person is missed, and an unrelated mention counts as an answer.
 - **Moderator access is all or nothing.** Anyone who can moderate the Discord server (owner, Administrator, Manage Server or Timeout Members) can do everything on the dashboard; there are no finer roles. The admin token still exists for scripts and previews, and an action taken with it isn't tied to a person.
-- **Threads aren't streamed** (ticket threads included). That's a small change in `isWatchable`, left out to keep the feed focused.
+- **Threads stay out of the feed.** A ticket's Discord thread shows in the ticket drawer's Thread section for signed-in moderators (stored, never analyzed, refreshed every 10 s); other threads aren't ingested at all, to keep the feed focused.
 - **Message Content is a privileged intent.** Bots in more than 100 servers need Discord's approval.
 
 ## Repo tour

@@ -6,6 +6,7 @@ import {
   MessageFlags,
   Partials,
   PermissionFlagsBits,
+  type Channel,
   type Guild,
   type GuildBasedChannel,
   type Message,
@@ -20,6 +21,7 @@ import { eTicketCommand, handleETicketCommand } from "./e-ticket.js";
 import { handleTicketCommand, handleTicketModal, ticketCommand } from "./requests.js";
 import { handleHelpButton, offerHelp } from "./self-serve.js";
 import { ingestDelete, ingestEdit, ingestMessage } from "./ingest.js";
+import { backfillTicketThreads, onTicketChanged, ticketThreadParent } from "./threads.js";
 import { runModAction, runPendingModActions } from "./mod-actions.js";
 
 // Previews (PR environments) copy production's variables, including the
@@ -54,6 +56,10 @@ function isWatchable(channel: GuildBasedChannel | null | undefined): channel is 
 
 const watched = (msg: { guildId: string | null; channel: unknown }) =>
   msg.guildId === GUILD_ID && isWatchable(msg.channel as GuildBasedChannel);
+
+/** The parent channel's id when the message is in a ticket's thread under a watched channel. */
+const threadParent = async (msg: { guildId: string | null; channel: Channel | null }) =>
+  msg.guildId === GUILD_ID ? ticketThreadParent(msg.channel, isWatchable) : null;
 
 async function syncChannels(guild: Guild): Promise<void> {
   const all = await guild.channels.fetch();
@@ -112,6 +118,8 @@ client.once(Events.ClientReady, async (c) => {
   await runPendingModActions(c);
   await reconcileBans(guild).catch((err) => console.error("[bans] reconcile failed:", (err as Error).message));
   analyzer.wake();
+  // Last: up to 100 Discord fetches, and nothing above waits on thread history.
+  await backfillTicketThreads(c, isWatchable).catch((err) => console.error("[threads] backfill failed:", (err as Error).message));
 });
 
 const safe =
@@ -122,15 +130,20 @@ const safe =
 client.on(
   Events.MessageCreate,
   safe("messageCreate", async (msg: Message) => {
-    if (!watched(msg)) return;
-    await ingestMessage(msg, { selfId: client.user!.id });
+    if (watched(msg)) {
+      await ingestMessage(msg, { selfId: client.user!.id });
+      return;
+    }
+    // A ticket's thread: stored for the ticket drawer, never analyzed (threads.ts).
+    const parentChannelId = await threadParent(msg);
+    if (parentChannelId) await ingestMessage(msg, { selfId: client.user!.id, parentChannelId });
   }),
 );
 
 client.on(
   Events.MessageUpdate,
   safe("messageUpdate", async (_old, msg) => {
-    if (!watched(msg)) return;
+    if (!watched(msg) && !(await threadParent(msg))) return;
     const full = msg.partial ? await msg.fetch() : msg;
     // Embed unfurls also fire updates; only real content edits matter.
     if (!full.editedTimestamp) return;
@@ -195,6 +208,10 @@ for (const event of [Events.ChannelCreate, Events.ChannelUpdate, Events.ChannelD
 listen(
   (event) => {
     if (event.type === "message.created" || event.type === "message.updated") analyzer.wake();
+    // A ticket that just got its thread (dashboard, /engineer, /e-ticket): read what's already in it.
+    if (event.type === "ticket.changed" && client.isReady()) {
+      void onTicketChanged(client, Number(event.refId), isWatchable).catch((err) => console.error("[threads]", (err as Error).message));
+    }
     if (event.type === "mod_action.requested") void runModAction(client, Number(event.refId));
   },
   { label: "bot", onReconnect: () => void runPendingModActions(client) },

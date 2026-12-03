@@ -135,6 +135,8 @@ export type TicketDTO = {
   channelId: string;
   messageIds: number[];
   discordThreadId: string | null;
+  /** Link to the ticket's Discord thread (null without a thread or GUILD_ID). Its messages load with GET /api/messages?channel=<discordThreadId>. */
+  threadUrl: string | null;
   /** unanswered | answered | wrong_answer | unverified */
   answerState: string;
   /**

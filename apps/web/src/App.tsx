@@ -6,6 +6,7 @@ import { AuthorProfile } from "./components/AuthorProfile";
 import { MessageHistory } from "./components/MessageHistory";
 import { Helpers, Trends } from "./components/Insights";
 import { AuditLog, BadActors, TicketDrawer, TicketList, Unanswered, useAuthorActions } from "./components/Panels";
+import { TicketThread } from "./components/TicketThread";
 import { Button, cx, timeAgo } from "./components/ui";
 import { NOTIFY_KINDS, notificationsSupported, useNotifications, useNotifyPrefs, type NotifyKind } from "./notify";
 import { useRadar } from "./store";
@@ -587,6 +588,16 @@ export function App() {
           onOpenAuthor={setProfileId}
           covered={Boolean(profileId) || historyId != null}
           onOpenHistory={setHistoryId}
+          thread={
+            ticket.discordThreadId ? (
+              <TicketThread
+                ticket={{ ...ticket, discordThreadId: ticket.discordThreadId }}
+                isAdmin={isAdmin}
+                onOpenAuthor={setProfileId}
+                onOpenHistory={setHistoryId}
+              />
+            ) : null
+          }
         />}
       {profileId && (
         <AuthorProfile

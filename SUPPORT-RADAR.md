@@ -251,7 +251,7 @@ The in-app page [Decisions and when to change them](https://web-production-53dfc
 - **The flood queue has no priority.** A raid delays analysis of real questions; this needs per-author fairness in claims.
 - **Answer checking only knows what the model knows about Railway.** Linking answers to questions is heuristic, and so is "Unanswered".
 - **Moderator access is all or nothing.** Anyone who can moderate the Discord server can do everything; no finer roles.
-- **Threads aren't streamed**, including ticket threads and `/engineer` threads.
+- **Threads stay out of the feed.** A ticket's thread (including an `/engineer` thread once `/e-ticket` makes it a ticket) is stored, never analyzed, and shown only in the ticket drawer, to signed-in moderators (polled every 10 s); other threads aren't ingested.
 
 ## Roadmap
 
