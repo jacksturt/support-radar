@@ -15,12 +15,22 @@ const rank = (t: TicketDTO) => Math.min(PRIORITY_ORDER[t.priority] ?? 9, t.scamT
 const ANSWER_STATE: Record<string, { label: string; className: string; title: string }> = {
   unanswered: { label: "no reply", className: "text-ink-500", title: "Nobody has answered yet" },
   answered: { label: "✅ answered", className: "text-emerald-400", title: "A community answer was checked and looks correct" },
+  replied: { label: "💬 answered in thread", className: "text-emerald-300", title: "Someone other than the asker replied in the ticket's Discord thread (thread replies aren't checked)" },
   unverified: { label: "❔ answered, unverified", className: "text-sky-300", title: "Answered, but the answer is incomplete or couldn't be verified" },
   wrong_answer: { label: "⚠️ possibly wrong answer", className: "text-amber-300 font-semibold", title: "A community answer looks incorrect; support should step in" },
 };
 
+/** The tag a ticket's answer state shows as. Anything unrecognised shows as "no reply". */
+const answerTag = (state: string) => (Object.hasOwn(ANSWER_STATE, state) ? state : "unanswered");
+
+/**
+ * Whether a ticket shows the "no reply" tag. The tag (AnswerState) and the
+ * Unanswered filter both decide through this, so they can't drift apart.
+ */
+export const showsNoReply = (t: Pick<TicketDTO, "answerState">) => answerTag(t.answerState) === "unanswered";
+
 export function AnswerState({ state }: { state: string }) {
-  const s = ANSWER_STATE[state] ?? ANSWER_STATE.unanswered!;
+  const s = ANSWER_STATE[answerTag(state)]!;
   return (
     <span className={s.className} title={s.title}>
       {s.label}
@@ -40,19 +50,18 @@ const VERDICT: Record<string, { label: string; className: string }> = {
 const isActive = (t: TicketDTO) => t.status === "suggested" || t.status === "open";
 
 /**
- * The Tickets tab's filters. "Unanswered" is the tag the cards show as "no reply"
- * (answer_state = unanswered) on a ticket no moderator has picked up yet: once a
- * thread is open (status "open"), replies happen there and aren't linked as
- * answers, so the tag would never clear.
+ * The Tickets tab's filters. "Unanswered" is every Active ticket whose card
+ * shows "no reply" (showsNoReply), whatever its priority, kind or whether a
+ * thread is open: what a card says and what the filter lists must agree.
  */
 type TicketFilter = "active" | "unanswered" | "closed";
 const TICKET_FILTERS: Record<TicketFilter, { label: string; title?: string; empty: string; match: (t: TicketDTO) => boolean }> = {
   active: { label: "Active", empty: "No tickets yet. They appear when someone asks for help.", match: isActive },
   unanswered: {
     label: "Unanswered",
-    title: "Active tickets nobody has replied to yet, and no moderator has opened a thread",
-    empty: "Every open ticket has a reply or a thread.",
-    match: (t) => t.status === "suggested" && t.answerState === "unanswered",
+    title: "Active tickets tagged \"no reply\": nobody's answer has been linked to them yet",
+    empty: "Every active ticket has a reply.",
+    match: (t) => isActive(t) && showsNoReply(t),
   },
   closed: { label: "Closed", empty: "No closed tickets.", match: (t) => t.status === "resolved" || t.status === "dismissed" },
 };

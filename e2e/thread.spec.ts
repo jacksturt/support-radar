@@ -179,3 +179,58 @@ test("SR-095 a ticket thread with no messages yet says so", async ({ page }) => 
   await expect(other).toBeVisible();
   await expect(other.getByRole("region", { name: "Thread" })).toHaveCount(0);
 });
+
+test("SR-098 a reply in a ticket's thread from anyone but the asker answers it: the card says so and it leaves Unanswered, live and on boot", async ({ page }) => {
+  const { ingestMessage } = await import("../apps/bot/src/ingest.js");
+  const { markThreadReplies } = await import("../apps/bot/src/answers.js");
+  const { db } = await import("@radar/shared");
+  const [{ author_id: asker }] = await sql<{ author_id: string }>("select author_id from tickets where id = 2");
+  const ASKER = { id: asker!, username: "fiona-a-feature-fan", name: "fiona-a-feature-fan" };
+  const T2 = "e2e-thread-2";
+
+  // #2 (medium) gets a thread; #4 (high) has one whose reply was stored before this rule existed.
+  await sql("update tickets set discord_thread_id = $1, status = 'open', updated_at = now() where id = 2", [T2]);
+  await sql("update tickets set discord_thread_id = 'e2e-thread-4', status = 'open', updated_at = now() where id = 4");
+  // A person (the seed's personas are simulator bots, which never count).
+  await sql("insert into authors (id, username, display_name) values ('e2e-mia', 'mia-mod', 'Mia from Railway')");
+  await sql(
+    `insert into messages (discord_id, channel_id, parent_channel_id, author_id, content, created_at, analysis_status)
+     values ('e2e-old-thread-reply', 'e2e-thread-4', 'demo-deployments', 'e2e-mia', 'try redeploying from the last green build', now() - interval '1 hour', 'skipped')`,
+  );
+  await sql("insert into events (type, ref_id) values ('ticket.changed', '2'), ('ticket.changed', '4')");
+
+  await openDashboard(page);
+  const p = panel(page);
+  const rows = p.getByRole("button").filter({ hasText: /#\d+/ });
+  await p.getByRole("button", { name: "Unanswered", exact: true }).click();
+  await expect(rows).toHaveCount(4);
+
+  // The bot's own post and the asker's message aren't answers.
+  const opts = { selfId: SELF, parentChannelId: "demo-billing" };
+  expect(await ingestMessage({ ...discordMessage(BOT, "🎫 Ticket #2 picked up", 3), channelId: T2 } as never, opts)).toBe(true);
+  expect(await ingestMessage({ ...discordMessage(ASKER, "thanks, I was charged twice on the 1st", 2), channelId: T2 } as never, opts)).toBe(true);
+  await page.waitForTimeout(500);
+  await expect(rows.filter({ hasText: "Duplicate Pro plan charge" })).toContainText("no reply");
+
+  // Staff replies in the thread: the card flips live and leaves Unanswered.
+  expect(await ingestMessage({ ...discordMessage(STAFF, "refunding the duplicate now", 1), channelId: T2 } as never, opts)).toBe(true);
+  await expect(rows).toHaveCount(3);
+  await expect(p.getByText("Duplicate Pro plan charge")).toHaveCount(0);
+  // Only that ticket: #4's thread reply isn't looked at until the sweep.
+  expect(await sql("select id, answer_state from tickets where id in (2, 4) order by id")).toEqual([
+    { id: 2, answer_state: "replied" },
+    { id: 4, answer_state: "unanswered" },
+  ]);
+
+  // Boot: the sweep fixes #4 from the reply already stored.
+  expect(await db.transaction((tx) => markThreadReplies(tx))).toEqual([4]);
+  await expect(rows).toHaveCount(2);
+  await expect(p.getByText("502 errors after deploy")).toHaveCount(0);
+
+  // Under Active both show "💬 answered in thread".
+  await p.getByRole("button", { name: "Active", exact: true }).click();
+  await expect(rows.filter({ hasText: "Duplicate Pro plan charge" })).toContainText("💬 answered in thread");
+  await expect(rows.filter({ hasText: "502 errors after deploy" })).toContainText("💬 answered in thread");
+  // Running the sweep again changes nothing.
+  expect(await db.transaction((tx) => markThreadReplies(tx))).toEqual([]);
+});
