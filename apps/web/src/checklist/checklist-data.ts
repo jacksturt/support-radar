@@ -236,12 +236,12 @@ export const CHECKLIST: ChecklistSection[] = [
         e2eNote: "e2e/thread.spec.ts (the bot's real backfillThread, ingestMessage and ticketThreadParent with stand-in Discord objects; 401 signed out; the public stream leaves thread rows out; history, Refresh and the 10 s poll signed in; not in the feed; not analyzed; empty state)",
         steps: [
           OPEN,
-          'Signed out, in the Tickets tab, open a ticket that shows "✓ Thread open in Discord ↗" (with demo data none has one: open a thread with SR-017 against the live dashboard first). Below "From <name>", confirm a "Thread" section that says "Sign in to read the thread…", with no messages, and "Open in Discord ↗" and "in browser" at the right of the heading.',
+          'Signed out, in the Tickets tab, open a ticket that shows "✓ Thread open in Discord ↗" (with demo data none has one: open a thread with SR-033 against the live dashboard first). Below "From <name>", confirm a "Thread" section that says "Sign in to read the thread…", with no messages, and "Open in Discord ↗" and "in browser" at the right of the heading.',
           UNLOCK,
           'Open the same ticket. Confirm the Thread section now lists the thread\'s messages oldest first, each with its author and how long ago, the bot\'s greeting marked "BOT", and a "Refresh" button next to the heading.',
           'Hover "Open in Discord ↗" and the green "✓ Thread open in Discord ↗" badge: both link to discord://-/channels/… (the Discord app); "in browser" links to https://discord.com/channels/….',
           "Click an author's name in the Thread section: their profile opens on top of the ticket. Close it with ×: the ticket is still open.",
-          'Post a message in that thread in Discord. Click "Refresh": it appears at the bottom. Post another and wait: it appears by itself within about 10 seconds, without closing the drawer.',
+          '(live: see SR-096) Post a message in that thread in Discord. Click "Refresh": it appears at the bottom. Post another and wait: it appears by itself within about 10 seconds, without closing the drawer.',
           'Close the drawer and open the channel the ticket came from in the channel list: the thread\'s messages are not in the feed, and the thread has no entry in the channel list.',
           'Open a ticket whose thread nobody has written in yet: the Thread section says "No messages in the thread yet. New ones show up here within 10 seconds." A ticket with no thread has no Thread section.',
         ],
@@ -488,6 +488,19 @@ export const CHECKLIST: ChecklistSection[] = [
           'Click a name in "Bad actors". In the profile, confirm a "Moderate" box with three options: ⏱ Timeout, ⛔ Ban, ⭐ Helper, and "Send" greyed out.',
           'Pick ⏱ Timeout. Confirm a length dropdown (1m, 5m, 10m, 30m, 1h, 6h, 24h, 1 week) and a "Message to <name> (optional)" box. Pick 1h, type a message, click "Time out for 1h".',
           'Pick ⛔ Ban and confirm Send asks "Confirm: ban <name>?" before sending.',
+        ],
+      },
+      {
+        id: "SR-094",
+        label: "A 🚨 SCAM ticket's alert has a Moderate box under the scam message: timeout or ban the poster, no Helper option",
+        phase: "dashboard",
+        e2e: "partial",
+        e2eNote: "e2e/moderate.spec.ts checks the box shows in the 🚨 ticket's drawer, has no Helper option, is off when signed out, and queues a timeout with its length, message and target; the Discord side is SR-078.",
+        steps: [
+          'Without unlocking Admin, open the ticket marked "🚨 SCAM" (in the demo, "Connecting app to Postgres"). Under the scam message in the red banner, confirm a "Moderate" box with only ⏱ Timeout and ⛔ Ban (no ⭐ Helper), both greyed out, and "Unlock with the admin token to moderate."',
+          UNLOCK,
+          'Open the ticket again. In the box under the scam message, pick ⛔ Ban, click "Ban <poster>" and confirm it changes to "Confirm: ban <poster>?" (don\'t click it). Pick ⛔ Ban again to deselect it.',
+          'Pick ⏱ Timeout, leave the length at 10m, type a message in "Message to <poster> (optional)" and click "Time out for 10m". Confirm the button shows "Timing out…" (without the bot it stays there). Once the bot does it, the button goes back to "Send" and a "⏱ Timed out · N left" chip appears at the top right of the box.',
         ],
       },
       {
@@ -839,7 +852,7 @@ export const CHECKLIST: ChecklistSection[] = [
         phase: "live",
         detail: "Needs the bot redeployed with this change and the parent channel watched. Thread messages are never analyzed, so nothing here uses LLM budget.",
         steps: [
-          "After merging, confirm the api deploy (it runs migration 0012, which adds messages.parent_channel_id) finished before the bot's. If `railway logs --service bot` shows 'column \"parent_channel_id\" does not exist', restart the bot once (Railway → bot → Restart).",
+          "After merging, open `railway logs --service bot`. If the bot started before the api's deploy ran migration 0012 (which adds messages.parent_channel_id), it logs \"[bot] waiting for migration 0012_thread_messages\" and then \"[bot] migration 0012_thread_messages is in, starting\" once the api is up; either way it logs in after that. Confirm there's no 'column \"parent_channel_id\" does not exist' error, and that messages posted during the deploy show in the feed (the boot backfill).",
           'Signed in, open a ticket and click "Open ticket thread in Discord" (SR-033). As soon as "✓ Thread open in Discord ↗" shows, confirm the drawer\'s Thread section shows the bot\'s greeting ("BOT") within about 10 seconds (or click "Refresh"): the bot read the thread when the ticket got it.',
           "Reply in the thread in Discord as yourself and as a persona: each reply appears in the Thread section within about 10 seconds. Edit one: it shows (edited). Delete one: it shows \"message deleted\".",
           'Sign out (or open the dashboard in a private window): the same ticket\'s Thread section says "Sign in to read the thread…" and shows none of the replies.',
