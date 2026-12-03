@@ -6,10 +6,54 @@ order: 2
 
 In the spirit of [Railway's changelog](https://railway.com/changelog). Newest first, with two kinds of entry:
 
-- **PR #N: …** is one merged pull request, with a link to it on GitHub and the date it merged. Since PR #1 (2026-12-01), almost every change reaches `main` through a pull request, so each one gets its own entry (the one exception, Connect Linear, was pushed straight to `main` and sits in #0005), in the words of its title and description.
+- **PR #N: …** is one merged pull request, with a link to it on GitHub and the date it merged. Since PR #1 (2026-12-01), almost every change reaches `main` through a pull request, so each one gets its own entry (the one exception, Connect Linear, was pushed straight to `main` and sits in #0005), in the words of its title and description. A PR that was merged into another PR's branch instead of `main` (PR #15, PR #16) is told in the entry of the PR that brought it to `main`.
 - **#000N: …** is one day of commits made straight to `main`, before pull requests. Those changes have no PR to point at, so they're grouped by the day they were built.
 
 Every entry lists its commits at the bottom. Why the split, and when to change it: [Changelog entries](/docs/decisions#changelog-entries).
+
+## PR #18: Discord and Linear links open the apps
+
+**2026-12-03** · [Pull request #18](https://github.com/jacksturt/support-radar/pull/18)
+
+**Open ticket thread in Discord** never opened Discord. The button only asks the bot to make the thread, and the thread doesn't exist until a moment later, so when it arrived the drawer just showed a plain "✓ Thread open in Discord" label. Now the drawer remembers your click (for that ticket, for 15 seconds) and opens the thread in the Discord app as soon as its link comes back. Every Discord and Linear link in the drawer now opens the app on a computer (`discord://`, `linear://`), with an "in browser" link next to it; on a phone it's a plain link, which the installed app picks up ([[apps/web/src/components/AppLinks.tsx#export function AppLink|AppLink]]). Clicking an existing thread's link also asks the bot to add you to that thread if you aren't in it yet, so a second moderator lands in it too. Why app links: [App links, not websites](/docs/decisions#app-links-not-websites).
+
+_Commits: `3b6442f`, `e0bfe65`, `287cacf`, `8268809`, `46b38d3`, `6036aca`_
+
+## PR #17: Any Discord reply marks a ticket replied
+
+**2026-12-03** · [Pull request #17](https://github.com/jacksturt/support-radar/pull/17)
+
+A reply to a ticket in Discord now marks it "💬 replied" the moment it arrives, with no Claude call: a message in the ticket's thread, or a Reply to one of its messages in the channel, from anyone but the asker or a bot ([[apps/bot/src/answers.ts#export async function markReplies|markReplies()]]). Forwards don't count, and a checked verdict (✅, ❔ or wrong) still wins over "replied". When the bot starts, it applies the same rule to the messages it already has, so tickets answered before the deploy are fixed too.
+
+This re-lands PR #16. That PR was stacked on PR #14 and merged into PR #14's branch seconds after PR #14 reached `main`, so its commits never got there. PR #17 carries the same commits to `main`, plus an index for looking up replies.
+
+- We stopped the start-up sweep bumping a ticket's "updated" time, and it now keeps to the same Discord fetch limits as the thread backfill.
+- A failed or over-budget answer check no longer turns "replied" back into "no reply".
+
+_Commits: `2430b81`, `4d86f20`, `89a667b`_
+
+## PR #14: Ticket threads in the drawer
+
+**2026-12-03** · [Pull request #14](https://github.com/jacksturt/support-radar/pull/14)
+
+Moderators can read a ticket's Discord thread in the ticket drawer without opening Discord. A read-only **Thread** section shows it oldest first, re-reads it every 10 seconds and has a Refresh button ([[apps/web/src/components/TicketThread.tsx#export function TicketThread|TicketThread]]). The bot stores thread messages but never analyzes them, so there's no Claude call. When a ticket gets a thread, the bot reads its last 100 messages, and on start-up it re-reads the threads of tickets active in the last two weeks. Threads are for moderators only: anyone else gets a 401, and thread messages stay off the public live stream, the feed, counts and profiles. Why, and when to change it: [Ticket threads in the drawer](/docs/decisions#ticket-threads-in-the-drawer).
+
+This entry also covers PR #15, which was merged into PR #14's branch rather than `main`:
+
+- The **Unanswered** filter now uses the same check as the card's "no reply" tag ([[apps/web/src/components/Panels.tsx#export const showsNoReply|showsNoReply()]]), so the two always agree. Before, a ticket with an open thread dropped out of Unanswered while its card still said "no reply", so in practice only high-priority tickets showed up there.
+- A reply in a ticket's thread from anyone other than the asker marks the ticket "💬 answered in thread", live, including 🛠 `/e-ticket` tickets.
+
+_Commits: `4ecc881`, `7a56d31`, `15120b3`, `1426bef`, `b5dd163`, `cf4b7cc`, `58b5b4f`, `708e739`, `c273ad7`, `65d7fde`_
+
+## PR #13: Sort tickets by Newest
+
+**2026-12-03** · [Pull request #13](https://github.com/jacksturt/support-radar/pull/13)
+
+Tickets has a **Sort tickets** dropdown next to Active, Unanswered and Closed: **Priority** (the order until now, and still the default) or **Newest**, most recently opened first ([[apps/web/src/components/ticketSort.ts#export function applyTicketSort|applyTicketSort()]]). One setting covers every filter, it's remembered in this browser, and live updates keep the order. In Newest, a card's time reads "opened … ago" so it matches the order. Why it's per browser: [Ticket sort: one setting in localStorage](/docs/decisions#ticket-sort-one-setting-in-localstorage).
+
+- The filter row now wraps on narrow screens.
+
+_Commits: `27ac89f`, `0262625`_
 
 ## PR #11: Unanswered is a filter in Tickets
 

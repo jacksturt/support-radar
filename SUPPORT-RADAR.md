@@ -265,6 +265,10 @@ In the spirit of Railway's changelog: one entry per merged pull request since PR
 
 | # | Date | Headline |
 |---|---|---|
+| PR #18 | 2026-12-03 | Discord and Linear links open the apps |
+| PR #17 | 2026-12-03 | Any Discord reply marks a ticket replied (re-lands #16) |
+| PR #14 | 2026-12-03 | Ticket threads in the drawer (with #15: Unanswered matches "no reply") |
+| PR #13 | 2026-12-03 | Sort tickets by Newest |
 | PR #11 | 2026-12-03 | Unanswered is a filter in Tickets |
 | PR #10 | 2026-12-03 | Moderate the scammer from the 🚨 alert |
 | PR #9 | 2026-12-03 | Pick an existing organisation |
