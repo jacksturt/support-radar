@@ -4,8 +4,10 @@
 // few extra rows for the wrong-answer checks.
 import { execSync } from "node:child_process";
 import pg from "pg";
+import { E2E_DB_NAME } from "./constants.js";
 
-export const E2E_DB = "postgres://postgres:postgres@localhost:5433/radar_e2e";
+/** radar_e2e, or radar_e2e_N for local shard N (see constants.ts). */
+export const E2E_DB = `postgres://postgres:postgres@localhost:5433/${E2E_DB_NAME}`;
 const ADMIN_DB = "postgres://postgres:postgres@localhost:5433/postgres";
 const env = { ...process.env, DATABASE_URL: E2E_DB };
 
@@ -27,8 +29,8 @@ export async function prepare(): Promise<void> {
   } catch (err) {
     throw new Error(`Can't reach Postgres on :5433. Start it with \`npm run db\` first. (${(err as Error).message})`);
   }
-  const exists = await admin.query("select 1 from pg_database where datname = 'radar_e2e'");
-  if (!exists.rowCount) await admin.query("create database radar_e2e");
+  const exists = await admin.query("select 1 from pg_database where datname = $1", [E2E_DB_NAME]);
+  if (!exists.rowCount) await admin.query(`create database "${E2E_DB_NAME}"`);
   await admin.end();
   execSync("npm run migrate", { env, stdio: "ignore" });
 }

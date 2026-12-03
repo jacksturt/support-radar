@@ -4,7 +4,7 @@
 // Linear issue" refuses cleanly (and is hidden) where Linear isn't connected.
 // Creating and assigning a real issue is SR-091 (live).
 import { sql, E2E_DB } from "./db.js";
-import { API_URL, SESSION_SECRET } from "./constants.js";
+import { API_URL, SESSION_SECRET, WEB_URL } from "./constants.js";
 import { expect, openDashboard, panel, test } from "./helpers.js";
 
 process.env.DATABASE_URL = E2E_DB;
@@ -30,10 +30,10 @@ test("SR-090 a linked Linear account shows on the moderator and Disconnect remov
 
 test("SR-090 the OAuth state is sealed: tampered or expired state is refused", async ({ request }) => {
   const { seal, unseal } = await import("../apps/api/src/auth.js");
-  const state = seal({ sub: "111", back: "http://localhost:5174" }, 60_000);
+  const state = seal({ sub: "111", back: WEB_URL }, 60_000);
   expect(unseal<{ sub: string }>(state)?.sub).toBe("111");
   const [payload, mac] = state.split(".");
-  const forged = Buffer.from(JSON.stringify({ sub: "999", back: "http://localhost:5174", exp: Date.now() + 60_000 })).toString("base64url");
+  const forged = Buffer.from(JSON.stringify({ sub: "999", back: WEB_URL, exp: Date.now() + 60_000 })).toString("base64url");
   expect(unseal(`${forged}.${mac}`)).toBeNull();
   expect(unseal(`${payload}.x${mac}`)).toBeNull();
   expect(unseal(seal({ sub: "111" }, 60_000, Date.now() - 120_000))).toBeNull();
@@ -48,7 +48,7 @@ test("SR-090 where Linear isn't connected: no button, start and create refuse wi
   const auth = { Authorization: `Bearer ${session}` };
 
   expect(await (await request.get(`${API_URL}/api/auth/config`)).json()).toEqual({ discord: false, linearLogin: false, linear: false });
-  const start = await request.post(`${API_URL}/api/auth/linear/start`, { headers: auth, data: { return: "http://localhost:5174" } });
+  const start = await request.post(`${API_URL}/api/auth/linear/start`, { headers: auth, data: { return: WEB_URL } });
   expect(start.status()).toBe(503);
   const create = await request.post(`${API_URL}/api/tickets/1/linear`, { headers: auth });
   expect(create.status()).toBe(409);

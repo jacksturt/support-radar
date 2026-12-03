@@ -37,8 +37,7 @@ export function Avatar({ author, size = 36 }: { author: AuthorDTO; size?: number
 /**
  * A member's name that opens their profile ("if you can read the name, it links").
  * Uses title, not aria-label, so the name stays the accessible name and a
- * heading around it keeps its text. Inside a stretched-link row, pass
- * "relative z-[1]" so it sits above the row's overlay.
+ * heading around it keeps its text.
  */
 export function ProfileName({ author, onOpen, className }: { author: Pick<AuthorDTO, "id" | "displayName">; onOpen?: (authorId: string) => void; className?: string }) {
   if (!onOpen) return <span className={className}>{author.displayName}</span>;

@@ -5,13 +5,13 @@ import { Feed } from "./components/Feed";
 import { AuthorProfile } from "./components/AuthorProfile";
 import { MessageHistory } from "./components/MessageHistory";
 import { Helpers, Trends } from "./components/Insights";
-import { AuditLog, BadActors, TicketDrawer, TicketList, Unanswered, useAuthorActions } from "./components/Panels";
+import { AuditLog, BadActors, TicketDrawer, TicketList, useAuthorActions } from "./components/Panels";
 import { TicketThread } from "./components/TicketThread";
 import { Button, cx, timeAgo } from "./components/ui";
 import { NOTIFY_KINDS, notificationsSupported, useNotifications, useNotifyPrefs, type NotifyKind } from "./notify";
 import { useRadar } from "./store";
 
-type Tab = "tickets" | "actors" | "helpers" | "unanswered" | "trends" | "audit";
+type Tab = "tickets" | "actors" | "helpers" | "trends" | "audit";
 
 function Stat({ label, value, tone }: { label: string; value: string; tone?: string }) {
   return (
@@ -387,7 +387,8 @@ export function App() {
     );
   }
 
-  const unansweredWrong = tickets.filter((t) => t.answerState === "wrong_answer" && (t.status === "suggested" || t.status === "open")).length;
+  // Wrong community answers: shown on the ticket cards (⚠️, sorted up) and they light the phone's Triage tab.
+  const wrongAnswers = tickets.filter((t) => t.answerState === "wrong_answer" && (t.status === "suggested" || t.status === "open")).length;
   // Refetch an open history when its message changes live (another edit, a delete).
   const historyVersion = (id: number) => {
     for (const feed of Object.values(state.feeds)) {
@@ -436,7 +437,6 @@ export function App() {
     { id: "tickets", label: "Tickets", count: activeTickets },
     { id: "actors", label: "Bad actors", count: flagged },
     { id: "helpers", label: "Helpers" },
-    { id: "unanswered", label: "Unanswered", count: unansweredWrong },
     { id: "trends", label: "Trends" },
     { id: "audit", label: "Audit" },
   ];
@@ -545,9 +545,6 @@ export function App() {
             {tab === "actors" && <BadActors authors={authors} actions={Object.values(state.modActions)} isAdmin={isAdmin} act={memberActions} onOpen={setProfileId} />}
             {tab === "helpers" && <Helpers version={state.version} actions={Object.values(state.modActions)} isAdmin={isAdmin} onOpen={setProfileId} onError={notify} />}
             {tab === "trends" && <Trends version={state.version} onOpenTicket={setTicketId} />}
-            {tab === "unanswered" && (
-              <Unanswered version={state.version} channels={state.channels} tickets={tickets} onJump={jumpToChannel} onOpenTicket={setTicketId} onOpenAuthor={setProfileId} />
-            )}
             {tab === "audit" && <AuditLog actions={Object.values(state.modActions)} authors={state.authors} onOpenAuthor={setProfileId} />}
           </div>
         </aside>
@@ -557,7 +554,7 @@ export function App() {
         {(
           [
             { id: "feed", label: "Feed", icon: "💬", count: 0, alert: false },
-            { id: "triage", label: "Triage", icon: "🎫", count: activeTickets, alert: flagged + unansweredWrong > 0 },
+            { id: "triage", label: "Triage", icon: "🎫", count: activeTickets, alert: flagged + wrongAnswers > 0 },
           ] as const
         ).map((p) => (
           <button

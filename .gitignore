@@ -5,7 +5,7 @@ dist
 !.env.example
 .pgdata
 *.log
-e2e/.output
+e2e/.output*
 playwright-report
 test-results
 .shots/

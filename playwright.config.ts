@@ -9,14 +9,18 @@ import { defineConfig, devices } from "@playwright/test";
 // Prerequisite: `npm run db` (embedded Postgres on :5433) running.
 // The API and web servers below start automatically on spare ports, so a
 // running `npm run dev` doesn't interfere.
+//
+// Sharding: CI splits the suite across runners with `--shard=i/n`, each with
+// its own Postgres. Locally, `npm run test:e2e:fast` runs shards side by side,
+// and E2E_SHARD gives each its own ports, database and output folder (see
+// e2e/constants.ts).
+import { ADMIN_TOKEN, API_PORT, E2E_DB_NAME, LINEAR_WEBHOOK_SECRET, SESSION_SECRET, SHARD, WEB_PORT } from "./e2e/constants";
 
-const API_PORT = 8788;
-const WEB_PORT = 5174;
-import { ADMIN_TOKEN, LINEAR_WEBHOOK_SECRET, SESSION_SECRET } from "./e2e/constants";
+const suffix = SHARD ? `-${SHARD}` : "";
 
 export default defineConfig({
   testDir: "./e2e",
-  outputDir: "./e2e/.output",
+  outputDir: `./e2e/.output${suffix}`,
   // Specs share one database and reset it, so run them one at a time.
   fullyParallel: false,
   workers: 1,
@@ -43,7 +47,7 @@ export default defineConfig({
       reuseExistingServer: false,
       timeout: 120_000,
       env: {
-        DATABASE_URL: "postgres://postgres:postgres@localhost:5433/radar_e2e",
+        DATABASE_URL: `postgres://postgres:postgres@localhost:5433/${E2E_DB_NAME}`,
         PORT: String(API_PORT),
         ADMIN_TOKEN,
         // Sessions verify, but Discord sign-in itself stays off (no client id), so the token box is shown.

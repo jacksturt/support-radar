@@ -12,13 +12,14 @@ Nothing beyond the normal repo setup (`npm install`, a `.env`). The suite drives
 
 ```bash
 npm run db           # embedded Postgres on :5433; leave it running
-npm run test:e2e     # headless, CLI output (~2.5 min)
+npm run test:e2e:fast # the whole suite in 3 parallel shards (~2 min); -- --shards=4 to change
+npm run test:e2e     # headless, one process (~4 min)
 npm run test:e2e:ui  # Playwright UI mode, best for writing and debugging specs
 npx playwright test -g SR-014        # one check by id
 npx playwright test e2e/docs.spec.ts # one file
 ```
 
-Playwright starts its own API (port **8788**) and web dev server (port **5174**) and tears them down afterwards, so a running `npm run dev` (8787 / 5173) doesn't interfere.
+Playwright starts its own API (port **8788**) and web dev server (port **5174**); in `test:e2e:fast`, shard N uses 8788+N×10 and 5174+N×10, and tears them down afterwards, so a running `npm run dev` (8787 / 5173) doesn't interfere.
 
 On failure, a trace and screenshot land in `e2e/.output/`; open the trace with `npx playwright show-trace <path>`.
 
@@ -31,7 +32,7 @@ On failure, a trace and screenshot land in `e2e/.output/`; open the trace with `
 | Claude | `DAILY_LLM_BUDGET_USD=0` on the test API. Nothing in the specs calls Claude, and if something regressed into doing so, the budget guard would refuse. |
 | Linear | `LINEAR_API_KEY=""` on the test API, so issue creation is off; `LINEAR_WEBHOOK_SECRET` is a test value so the webhook path can be exercised with real signatures. |
 | Discord | Not involved. [`postMessage()`](db.ts) inserts a message, its analysis and the outbox events, like the bot's ingest and analyzer would. |
-| Parallelism | `workers: 1`, `fullyParallel: false`: specs share one database and reset it. |
+| Parallelism | Inside one run: `workers: 1`, `fullyParallel: false`, because specs share one database and reset it. Across runs: shards. `E2E_SHARD=N` gives a run its own ports and its own `radar_e2e_N` database ([`constants.ts`](constants.ts)), so `npm run test:e2e:fast` runs 3 shards side by side ([`scripts/e2e-parallel.ts`](../scripts/e2e-parallel.ts)) and CI runs 3 on separate runners. Shards split by spec file, so they're uneven; a very long spec file slows its shard. |
 
 After `reset()`, ticket ids are fixed because identities restart: **#1** Connecting app to Postgres (low, has the wrong answer), **#2** Duplicate Pro plan charge (medium), **#3** Production 502s after deploy (urgent), **#4** 502 errors after deploy (high), **#5** Healthchecks failing in us-west (high). There's an active deploy incident over #3–#5, and "scallywag-a-scammer" (the scammer) is the only flagged author. Specs may rely on this; if you change the seed, update the comment on `reset()` and this paragraph.
 
@@ -47,10 +48,10 @@ After `reset()`, ticket ids are fixed because identities restart: **#1** Connect
 | File | Covers |
 |---|---|
 | `feed.spec.ts` | SR-001–006: load, live dot, channels, analysis on cards, ticket drawer, channel switch, live streaming |
-| `triage.spec.ts` | SR-007–011: ticket order, Closed filter, bad actors, Unanswered, incident banner |
+| `triage.spec.ts` | SR-007–011: ticket order, Closed filter, bad actors, Unanswered filter, incident banner |
 | `admin.spec.ts` | SR-012–018: token, resolve, dismiss, incident resolve, thread and timeout queued + audited |
 | `mobile.spec.ts` | SR-019–023, SR-029, SR-093: phone layout, drawer, deep link, full-width ticket, docs fit, profile from a feed avatar |
-| `profile.spec.ts` | SR-093: anyone's profile from a feed avatar or name, a ticket card's name, names in the ticket drawer (stacked over it), Unanswered and Audit; an org on an ordinary member |
+| `profile.spec.ts` | SR-093: anyone's profile from a feed avatar or name, a ticket card's name, names in the ticket drawer (stacked over it) and Audit; an org on an ordinary member |
 | `linear.spec.ts` | SR-024–026: issue link, signed webhook resolves and reopens live, bad signature and replay rejected |
 | `docs.spec.ts` | SR-027–028: every `/docs` page renders with all code refs resolved; navigation |
 | `engineer.spec.ts` | SR-066: a /engineer request becomes a 🛠 ticket (calls the bot's real `upsertEngineerTicket()`), merges into an open ticket, leads its priority |
@@ -69,7 +70,7 @@ Prefer role and label locators (`getByRole("button", { name: "Resolve" })`) over
 
 ## Gotcha: "Close" also matches "Closed"
 
-`getByRole("button", { name: "Close" })` is a substring match, and the Tickets tab has a "Closed" filter button. Playwright's strict mode then fails the click with "resolved to 2 elements". Every close-the-drawer click uses `{ name: "Close", exact: true }`. The same applies to any short label that's a prefix of another (`Active`, `Admin`).
+`getByRole("button", { name: "Close" })` is a substring match, and the Tickets tab has a "Closed" filter button. Playwright's strict mode then fails the click with "resolved to 2 elements". Every close-the-drawer click uses `{ name: "Close", exact: true }`. The same applies to any short label that's a prefix of another (`Active`, `Admin`), and the Tickets filters (`Active`, `Unanswered`, `Closed`) are clicked with `exact: true`.
 
 ## Gotcha: message text also appears in reply previews
 
@@ -88,10 +89,6 @@ Playwright launches `webServer` entries before running `globalSetup`, so prepari
 Every service loads the repo `.env` with `process.loadEnvFile`, which never overwrites a variable that's already set, and an empty string counts as set. That's how the test API turns Linear off (`LINEAR_API_KEY: ""` in `playwright.config.ts`) while your `.env` still holds a real key. Don't "fix" an empty override by deleting it: the real key would come back and the suite would create real Linear issues from seeded urgent tickets.
 
 The other direction matters too: anything a spec relies on must be set in `playwright.config.ts`, not just your `.env`, because CI has no `.env`. CI caught this once: Discord thread links need `GUILD_ID`, and the engineer spec passed locally only because the real id was in `.env`. The config now sets a fake one.
-
-## Gotcha: the Unanswered tab is debounced
-
-`Unanswered` refetches 1.5 s after a change (and every 30 s), so its content lags the rest of the dashboard. The default 8 s `expect` timeout covers it; don't shorten it for that tab.
 
 ## Gotcha: docs references are resolved at build time
 
