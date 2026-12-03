@@ -42,6 +42,7 @@ Each entry has the same parts:
 | Self-serve help | Keyword match on a hand-picked docs index + earlier correct answers | Questions often get no match or the wrong page | Search Railway's docs (or embeddings) with Claude picking the best links |
 | Organisations | A moderator tags members with an org | Railway accounts can be linked | Org from the linked Railway team |
 | Unanswered | A Tickets filter: "no reply" tag (`answer_state`) and no thread opened | Moderators ask for oldest-first more than once a week, or a ticket sits in Unanswered >1 h after a visible human reply in its channel more than 2×/week | Sort by waiting time; a first-response timer on the card; wider answer linking |
+| Ticket sort | Priority or Newest (by `createdAt`), one setting for all filters, in `localStorage` | Moderators ask for a different order per filter, or to share a sorted view by link, more than once a month | One setting per filter, or the sort in the URL hash |
 | Member profiles | Every member name on the dashboard opens their profile; from a ticket it stacks over it | Panels stack three deep often enough that people lose their place | A panel stack with a back button |
 | Incident rule | 3 people in 10 minutes | Three reports in ten minutes is normal on a busy day | A per-category baseline (alert on a jump above normal) |
 | Moderation | Suggest only; a person acts | Raids outpace moderators | Automatic timeouts only for conclusive floods, reversible and audited |
@@ -311,6 +312,15 @@ Each entry has the same parts:
 - **What it costs:** no "waiting Nm" timer and no oldest-first order; a question that never became a ticket can't appear (every question becomes one today, see [Ticket scope](#ticket-scope)); a reply the answer linker doesn't attach leaves the ticket "no reply"; a ticket with a thread drops out even if nobody has replied in it yet.
 - **Change when:** moderators ask for oldest-first more than once a week, or a ticket sits in Unanswered more than 1 hour after a visible human reply in its channel more than twice a week (answers going unlinked).
 - **Move to:** sort the filter by time since the first message and show a waiting timer on the card; widen answer linking.
+- **Effort:** small.
+
+### Ticket sort: one setting in localStorage
+
+- **Today:** a "Sort tickets" dropdown next to the Tickets filters offers **Priority** (the triage order, the default) and **Newest** ([[apps/web/src/components/ticketSort.ts#export function applyTicketSort|applyTicketSort]]). Newest means most recently *opened*: the ticket's `createdAt`, which the bot sets when it files the ticket from the first message, so it's effectively the time of the question. Ties keep priority order. In Newest the card's time switches to "opened … ago"; in Priority it stays the last activity (`updatedAt`), which is what it showed before. One choice covers Active, Unanswered and Closed, and is kept in this browser's `localStorage` (`radar.ticketSort`, [[apps/web/src/components/ticketSort.ts#export function useTicketSort|useTicketSort]]), the same way the notification preferences and the code-link target are remembered. The filter itself isn't remembered; the sort is. Live updates keep the order because the list is re-sorted from the store on every render.
+- **Why:** "show me what just came in" is a different question from "what's most urgent", and moderators want to flip between them without losing their filter. Sorting by creation, not last activity, keeps a card from jumping to the top every time someone replies or a label changes, so the list doesn't reshuffle under the pointer. One setting is less to explain, and localStorage is how this dashboard already remembers per-viewer UI choices; the URL hash is reserved for which pane is open on a phone (`#triage`).
+- **What it costs:** in Newest an urgent outage can sit below newer low-priority questions (the URGENT badge and notifications still flag it); a sorted view can't be shared by link; each browser remembers its own choice; no oldest-first or "longest waiting" order.
+- **Change when:** moderators ask for a different order per filter (Newest in Unanswered but Priority in Active, say), or to send someone a link to a sorted view, more than once a month; or an urgent ticket goes unnoticed for more than 15 minutes while someone was on Newest.
+- **Move to:** one setting per filter (a `Record<TicketFilter, TicketSort>` under the same key), or the sort in the URL hash; pin urgent tickets above Newest.
 - **Effort:** small.
 
 ### Member profiles open from anywhere
