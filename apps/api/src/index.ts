@@ -31,7 +31,6 @@ import {
   ticketList,
   ticketRepliesFor,
   trends,
-  unanswered,
 } from "./hydrate.js";
 import { clientCount, startHub, subscribe } from "./stream.js";
 
@@ -106,7 +105,6 @@ app.get("/api/authors/:id/profile", async (c) => {
   const profile = await authorProfile(c.req.param("id"));
   return profile ? c.json(profile) : c.json({ error: "not found" }, 404);
 });
-app.get("/api/unanswered", async (c) => c.json(await unanswered()));
 app.get("/api/incidents", async (c) => c.json(await activeIncidents()));
 app.get("/api/mod-actions", async (c) => c.json(await recentModActions()));
 app.get("/api/sim/latest", async (c) => c.json(await latestSimRun()));

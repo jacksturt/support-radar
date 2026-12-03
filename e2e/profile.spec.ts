@@ -80,20 +80,6 @@ test("SR-093 the asker's name on a ticket card opens their profile without openi
   await expect(page.getByRole("heading", { name: "Duplicate Pro plan charge" })).toBeVisible();
 });
 
-test("SR-093 a name in Unanswered opens the profile without jumping the feed", async ({ page }) => {
-  await openDashboard(page);
-  await page.getByRole("button", { name: /general$/ }).click();
-  await expect(page.locator("main").getByText("general", { exact: true })).toBeVisible();
-  await panel(page).getByRole("button", { name: /^Unanswered/ }).click();
-  // newton's ticket #1 is under "Answered, but the answer looks wrong".
-  await panel(page).getByRole("button", { name: "newton-a-newcomer", exact: true }).first().click();
-  const profile = page.getByRole("complementary", { name: "Profile: newton-a-newcomer" });
-  await expect(profile).toBeVisible();
-  await expect(page.getByRole("heading", { name: "Connecting app to Postgres" })).toHaveCount(0);
-  await profile.getByRole("button", { name: "Close", exact: true }).click();
-  await expect(page.locator("main").getByText("general", { exact: true })).toBeVisible();
-});
-
 test("SR-093 the member named in an Audit entry opens their profile", async ({ page }) => {
   const [row] = await sql<{ id: number }>("insert into mod_actions (type, target_author_id, status, result, completed_at) values ('timeout', 'demo-scallywag', 'done', 'timed out', now()) returning id");
   await sql("insert into events (type, ref_id) values ('mod_action.changed', $1)", [String(row!.id)]);

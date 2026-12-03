@@ -1,6 +1,6 @@
 ---
 title: Answers and reply assist
-summary: Checking community answers so confidently wrong advice gets corrected, the Unanswered heuristic, and reply assist — AI that helps a human write a better reply and is never allowed to send one.
+summary: Checking community answers so confidently wrong advice gets corrected, the Unanswered filter, and reply assist — AI that helps a human write a better reply and is never allowed to send one.
 order: 30
 ---
 
@@ -47,7 +47,7 @@ The verdict maps to the ticket's `answer_state` ([[apps/bot/src/answers.ts#const
 | Surface | Effect |
 |---|---|
 | Ticket list | Moves to the top **of its priority level**, with "⚠ possibly wrong answer" ([[apps/web/src/components/Panels.tsx#// 1. Priority first, so an urgent outage|sort]]). A low how-to with a bad reply stays below urgent and high tickets: a wrong answer is worth correcting soon, not worth burying an outage for. |
-| Unanswered tab | A separate amber section at the top |
+| Unanswered filter | Not listed: it already has an answer, so it isn't "no reply". The ⚠️ on its card under Active is where it surfaces |
 | Ticket drawer | Each community answer with its verdict chip and explanation |
 | Reply assist | One talking point must address the wrong answer, kindly |
 
@@ -55,9 +55,9 @@ The verdict maps to the ticket's `answer_state` ([[apps/bot/src/answers.ts#const
 
 A scammer's reply ("DM me your token and I'll fix it") isn't classified as an answer, so it never gets a verdict. It's caught separately: when a ticket is loaded, [[apps/api/src/hydrate.ts#scamTargeted: sql<boolean>|scamTargeted]] is true if a message labeled Scammer, from someone else in the same channel, replies to one of the asker's messages or mentions them **during that ticket's conversation** (from when it opened until 2 hours after its last activity). The window matters: Discord replies count as mentions, so without it one scam reply would flag every ticket that person ever had in the channel, including ones opened later. Those tickets show "🚨 SCAM", get a banner in the drawer listing the scam messages themselves (who posted, when, why; the name opens their profile; [[apps/api/src/hydrate.ts#export async function scamMessagesFor|scamMessagesFor]] uses the same condition as the badge), and **rank as at least high priority (P1)**: someone being worked by a scammer is harm in progress, unlike bad advice, so a low how-to with a scam reply jumps to the top of the high group. It still sorts below urgent (P0) tickets: a production outage affects everyone at once.
 
-## 4. The Unanswered heuristic
+## 4. The Unanswered filter
 
-[[apps/api/src/hydrate.ts#export async function unanswered|unanswered()]] lists support-intent messages from the last 24 hours, older than 2 minutes, where **no one else** has since replied to them, mentioned their author, or posted an `answer` within 15 minutes, and where no ticket thread exists and the ticket isn't closed. It returns one row per author per channel, oldest first, so the list reads as a live first-response-time view. The dashboard refreshes it on a debounce after each change and every 30 s.
+"Unanswered" is a filter in the Tickets tab, next to Active and Closed ([[apps/web/src/components/Panels.tsx#const TICKET_FILTERS|TICKET_FILTERS]]). It lists suggested tickets whose `answer_state` is still `unanswered` (the cards tagged "no reply"), in the same order as Active. A ticket leaves it when a message classified as an answer is linked to it (a reply, a mention of the asker, or soon after in the channel) and checked, whatever the verdict, so a wrong answer surfaces through its ⚠️ card instead. It also leaves when a moderator opens a thread, because replies in the thread aren't linked as answers. It used to be a separate tab with its own message-level heuristic (replies, mentions or answers within 15 minutes), which disagreed with the ticket tags and showed nothing while tickets said "no reply". See [Decisions](/docs/decisions#unanswered-is-a-ticket-filter).
 
 ## 5. Reply assist
 
@@ -82,6 +82,7 @@ Checked answers have a positive use too: recognising the members who keep gettin
 
 - **Helpers:** store the score with a ledger (like risk) once checked answers reach thousands a day or moderators want history; tune the threshold if the role goes to the wrong people. [More](/docs/decisions#helpers-computed-on-read)
 - **Answer checking:** ground it in retrieved Railway docs once a docs index exists; a Haiku first pass if volume grows. [More](/docs/decisions#answer-checking)
+- **Unanswered filter:** add a waiting-time sort or first-response timer if moderators ask who has waited longest. [More](/docs/decisions#unanswered-is-a-ticket-filter)
 - **Ticket scope:** links first, tickets only when they didn't help, once the bot can point to docs and threads. [More](/docs/decisions#ticket-scope)
 - **Reply assist:** never sends AI-written text. What can change is relaying a human's reply from the dashboard. [More](/docs/decisions#replies-stay-human)
 
@@ -89,4 +90,4 @@ Checked answers have a positive use too: recognising the members who keep gettin
 
 - **The checker knows what the model knows about Railway.** New or obscure features can be misjudged, which is why `unsure` exists and nothing is ever hidden or removed automatically.
 - **Linking is heuristic.** An answer to a different question nearby can attach to the wrong ticket (signal 3 is the weakest).
-- **Unanswered is heuristic.** A helpful reply that doesn't reference the person is missed; an unrelated mention counts as an answer.
+- **Unanswered follows answer linking.** A ticket leaves the filter only when a message classified as an answer is linked to it (a reply, a mention of the asker, or soon after in the channel), or when a thread is opened. Any other reply leaves it tagged "no reply".

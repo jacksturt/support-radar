@@ -14,7 +14,6 @@ import {
   recurringThreshold,
   schema,
   spentToday,
-  SUPPORT_INTENTS,
 } from "@radar/shared";
 import type {
   AuthorProfileDTO,
@@ -34,7 +33,6 @@ import type {
   TicketDTO,
   TicketReplyDTO,
   TrendDTO,
-  UnansweredDTO,
 } from "@radar/shared/dto";
 import { and, asc, desc, eq, gt, inArray, lt, sql, type SQL, type SQLWrapper } from "drizzle-orm";
 
@@ -358,43 +356,6 @@ export async function stats(): Promise<StatsDTO> {
     llmSpentToday: Math.round((await spentToday()) * 10000) / 10000,
     llmBudget: dailyBudget(),
   };
-}
-
-/**
- * People who asked for help and haven't heard back. "Answered" is a heuristic:
- * a later message from someone else in the same channel that replies to them,
- * mentions them, or was classified as an answer, or a ticket thread exists.
- */
-export async function unanswered(minMinutes = 2): Promise<UnansweredDTO[]> {
-  const result = await db.execute<{ id: number }>(sql`
-    select distinct on (m.author_id, m.channel_id) m.id
-    from messages m
-    join analyses a on a.message_id = m.id
-    where a.intent in (${sql.join(SUPPORT_INTENTS.map((i) => sql`${i}`), sql`, `)})
-      and m.deleted_at is null
-      and m.created_at < now() - ${`${minMinutes} minutes`}::interval
-      and m.created_at > now() - interval '24 hours'
-      and not exists (
-        select 1 from messages r
-        left join analyses ra on ra.message_id = r.id
-        where r.channel_id = m.channel_id
-          and r.author_id <> m.author_id
-          and r.created_at > m.created_at
-          and r.deleted_at is null
-          and (r.reply_to_discord_id = m.discord_id
-               or m.author_id = any(r.mentions)
-               or (ra.intent = 'answer' and r.created_at < m.created_at + interval '15 minutes'))
-      )
-      and not exists (
-        select 1 from tickets t where m.id = any(t.message_ids) and (t.discord_thread_id is not null or t.status in ('dismissed', 'resolved'))
-      )
-    order by m.author_id, m.channel_id, m.created_at asc`);
-  const ids = result.rows.map((r) => Number(r.id));
-  const msgs = await messagesByIds(ids);
-  const now = Date.now();
-  return msgs
-    .map((message) => ({ message, waitingMinutes: Math.floor((now - new Date(message.createdAt).getTime()) / 60_000) }))
-    .sort((a, b) => b.waitingMinutes - a.waitingMinutes);
 }
 
 // ---------------------------------------------------------------------------
