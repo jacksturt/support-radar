@@ -1,6 +1,8 @@
 // The profile's moderation box: pick one of three actions (timeout, ban, Helper
 // role), optionally write the member a message, then Send. The bot carries it
 // out; the result streams back as the action's row (and into the Audit tab).
+// `kinds` narrows the choices: the ticket drawer's 🚨 scam alert offers only
+// timeout and ban against the scam's poster.
 import type { AuthorDTO, ModActionDTO } from "@radar/shared/dto";
 import { MOD_MESSAGE_MAX, TIMEOUT_MINUTES, timeoutLabel } from "@radar/shared/taxonomy";
 import { useState } from "react";
@@ -15,7 +17,23 @@ const CHOICES: { kind: AuthorActionKind; label: string; hint: string }[] = [
 
 const PENDING_LABEL: Record<AuthorActionKind, string> = { timeout: "Timing out…", ban: "Banning…", grant_role: "Granting…" };
 
-export function ModPanel({ author, actions, isAdmin, act }: { author: AuthorDTO; actions: ModActionDTO[]; isAdmin: boolean; act: AuthorActions }) {
+const ALL_KINDS: AuthorActionKind[] = ["timeout", "ban", "grant_role"];
+
+export function ModPanel({
+  author,
+  actions,
+  isAdmin,
+  act,
+  kinds = ALL_KINDS,
+}: {
+  author: AuthorDTO;
+  actions: ModActionDTO[];
+  isAdmin: boolean;
+  act: AuthorActions;
+  /** Which actions to offer, in CHOICES order. Default: all three. */
+  kinds?: AuthorActionKind[];
+}) {
+  const choices = CHOICES.filter((c) => kinds.includes(c.kind));
   const [choice, setChoice] = useState<AuthorActionKind | null>(null);
   const [minutes, setMinutes] = useState(10);
   const [message, setMessage] = useState("");
@@ -26,12 +44,12 @@ export function ModPanel({ author, actions, isAdmin, act }: { author: AuthorDTO;
   const grant = latest("grant_role");
   const banned = ban?.status === "done";
   const isHelper = grant?.status === "done";
-  // The newest of the three, if it's still with the bot or failed: what the status line reports.
-  const newest = (["timeout", "ban", "grant_role"] as const)
+  // The newest offered action, if it's still with the bot or failed: what the status line reports.
+  const newest = kinds
     .map(latest)
     .filter(Boolean)
     .sort((a, b) => b!.id - a!.id)[0];
-  const pendingKind = (["timeout", "ban", "grant_role"] as const).find(
+  const pendingKind = kinds.find(
     (k) => act.isSending(k, author.id) || ["pending", "running"].includes(latest(k)?.status ?? ""),
   );
 
@@ -65,14 +83,14 @@ export function ModPanel({ author, actions, isAdmin, act }: { author: AuthorDTO;
         <h3 className="text-xs font-semibold uppercase tracking-wide text-ink-500">Moderate</h3>
         <span className="ml-auto flex flex-wrap items-center gap-1">
           {banned ? <BannedChip action={ban!} /> : <TimedOutChip action={latest("timeout")} />}
-          {isHelper && (
+          {isHelper && kinds.includes("grant_role") && (
             <span className="rounded-md bg-teal-500/10 px-2 py-1 text-xs font-medium text-teal-200 ring-1 ring-teal-500/30">⭐ Helper</span>
           )}
         </span>
       </div>
 
-      <div role="radiogroup" aria-label="Action" className="grid grid-cols-3 gap-1">
-        {CHOICES.map((c) => {
+      <div role="radiogroup" aria-label="Action" className={cx("grid gap-1", choices.length === 3 ? "grid-cols-3" : "grid-cols-2")}>
+        {choices.map((c) => {
           const why = disabledReason(c.kind);
           return (
             <button
