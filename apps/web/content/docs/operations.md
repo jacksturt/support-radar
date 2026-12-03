@@ -22,7 +22,7 @@ The repo root is every service's build context because npm workspaces need the r
 
 ## 2. Deploying
 
-- **CI first.** Railway waits for the commit's GitHub checks before building, so a deploy starts about 4 minutes after the push. See [CI](#ci).
+- **CI first.** Railway waits for the commit's GitHub checks before building, so a deploy starts about 3 minutes after the push. See [CI](#ci).
 - **Push to `main`.** Railway builds whichever services match their [[.railway/railway.ts#const watch = |watch patterns]]: the service's own folder plus `packages/shared/**`, `package.json` and `package-lock.json`. A CSS change rebuilds only `web`; a schema change rebuilds everything; a lockfile change rebuilds everything (and restarts the bot, spending one Discord session start).
 - **Migrations gate the release.** If `npm run migrate` fails, the new API version never starts and the old one keeps serving. Migrations are additive by convention so the old bot keeps working while the API rolls.
 - **Config changes.** Edit `railway.ts`, then `railway config plan` (preview the diff) and `railway config apply --yes`. On Windows the IaC SDK checks the CLI version by running `$_`, which the npm shim breaks ("requires Railway CLI 5.42.1 or newer" even on a newer CLI). Point it at the real binary first, in PowerShell: `$env:_ = (Get-ChildItem "$env:APPDATA\npm\node_modules\@railway\cli" -Recurse -Filter railway.exe)[0].FullName`.
@@ -30,7 +30,7 @@ The repo root is every service's build context because npm workspaces need the r
 
 ### CI
 
-Every pull request into `main`, and every push to it, runs [[.github/workflows/ci.yml|.github/workflows/ci.yml]] on GitHub Actions: `typecheck`, and `e2e`, which is the whole Playwright suite. The suite runs exactly as it does locally, except that a Postgres 17 service container replaces `npm run db`. It uses the same port (5433) and the same credentials, so the test code has no CI-only paths. A failed run uploads the HTML report and traces as the `playwright-report` artifact.
+Every pull request into `main`, and every push to it, runs [[.github/workflows/ci.yml|.github/workflows/ci.yml]] on GitHub Actions: `typecheck`, and `e2e`, which is the whole Playwright suite split across 3 runners (`--shard=1/3` to `3/3`, each with its own Postgres). The required check named `e2e` is a small job that passes only when every shard did, so changing the shard count never touches branch protection. The suite runs exactly as it does locally, except that a Postgres 17 service container replaces `npm run db`. It uses the same port (5433) and the same credentials, so the test code has no CI-only paths. A failed run uploads the HTML report and traces as the `playwright-report` artifact.
 
 | Gate | Where | What it stops |
 |---|---|---|

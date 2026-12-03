@@ -21,6 +21,7 @@ import {
   latestSimRun,
   messageHistory,
   messagesByIds,
+  orgList,
   recentModActions,
   authorProfile,
   scamMessagesFor,
@@ -30,7 +31,6 @@ import {
   ticketList,
   ticketRepliesFor,
   trends,
-  unanswered,
 } from "./hydrate.js";
 import { clientCount, startHub, subscribe } from "./stream.js";
 
@@ -98,13 +98,13 @@ app.get("/api/channels", async (c) => c.json(await channelList()));
 app.get("/api/stats", async (c) => c.json(await stats()));
 app.get("/api/authors/risky", async (c) => c.json(await riskyAuthors()));
 app.get("/api/authors/helpers", async (c) => c.json(await helpers()));
+app.get("/api/orgs", async (c) => c.json(await orgList()));
 app.get("/api/trends", async (c) => c.json(await trends()));
 app.get("/api/iops", async (c) => c.json(await iops()));
 app.get("/api/authors/:id/profile", async (c) => {
   const profile = await authorProfile(c.req.param("id"));
   return profile ? c.json(profile) : c.json({ error: "not found" }, 404);
 });
-app.get("/api/unanswered", async (c) => c.json(await unanswered()));
 app.get("/api/incidents", async (c) => c.json(await activeIncidents()));
 app.get("/api/mod-actions", async (c) => c.json(await recentModActions()));
 app.get("/api/sim/latest", async (c) => c.json(await latestSimRun()));
@@ -203,9 +203,20 @@ app.post("/api/authors/:id/ban", admin, async (c) => {
 // Tag a member with their customer organisation (a stand-in for linking Discord
 // to Railway teams). Emits author.changed so open tickets pick it up live.
 app.post("/api/authors/:id/org", admin, async (c) => {
-  const { org } = z.object({ org: z.string().trim().max(80).nullable().transform((o) => o || null) }).parse(await c.req.json());
+  const { org: typed } = z.object({ org: z.string().trim().max(80).nullable().transform((o) => o || null) }).parse(await c.req.json());
   const id = c.req.param("id");
+  let org = typed;
   await db.transaction(async (tx) => {
+    // Reuse an existing org's spelling ("acme rockets" → "Acme Rockets") so case
+    // never splits one org in two. Other members only, so a lone member can respell theirs.
+    if (typed) {
+      const [same] = await tx
+        .select({ org: schema.authors.org })
+        .from(schema.authors)
+        .where(sql`lower(${schema.authors.org}) = lower(${typed}) and ${schema.authors.id} <> ${id}`)
+        .limit(1);
+      if (same?.org) org = same.org;
+    }
     const [row] = await tx.update(schema.authors).set({ org }).where(eq(schema.authors.id, id)).returning({ id: schema.authors.id });
     if (!row) throw new HTTPException(404, { message: "no such member" });
     await emit("author.changed", id, tx);

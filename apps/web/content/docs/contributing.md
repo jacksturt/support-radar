@@ -27,7 +27,7 @@ Events are part of the contract too. Add new types to [[packages/shared/src/even
 
 | Suite | Command | What it proves |
 |---|---|---|
-| E2E | `npm run test:e2e` (needs `npm run db`) | Real browser + web + API + Postgres; desktop and phone; feed, live streaming, triage, admin actions, Linear webhook, docs |
+| E2E | `npm run test:e2e:fast` (3 parallel shards, ~2 min) or `npm run test:e2e` (needs `npm run db`) | Real browser + web + API + Postgres; desktop and phone; feed, live streaming, triage, admin actions, Linear webhook, docs |
 | Eval | `npm run eval` (~$0.03) | Classifier and answer-checker quality against thresholds |
 | Typecheck | `npm run typecheck` | All workspaces |
 | QA checklist | `/dev/checklist` ([[apps/web/src/checklist/checklist-data.ts#export const CHECKLIST|checklist-data.ts]]) | Every check worth clicking through, with newcomer-proof steps and pass / fail / weird marks per browser. Items have stable `SR-` ids, a phase (dashboard or live) and an e2e status; [[e2e/checklist.spec.ts#checklist and e2e specs agree on coverage|checklist.spec.ts]] fails if the checklist and the specs disagree |
@@ -35,7 +35,7 @@ Events are part of the contract too. Add new types to [[packages/shared/src/even
 The full testing guide, including the gotchas hit while writing the suite, is [`e2e/README.md`](https://github.com/jacksturt/support-radar/blob/main/e2e/README.md). How the e2e suite stays fast and isolated ([[playwright.config.ts#export default defineConfig|playwright.config.ts]]):
 
 - **Own database.** `radar_e2e` on the embedded Postgres, created and migrated by [[e2e/prepare.ts]] before the API starts, and reset before **every test** ([[e2e/db.ts#export async function reset|reset()]]: truncate, demo seed, plus a wrong community answer).
-- **Own ports.** API 8788, web 5174, so a running `npm run dev` doesn't interfere.
+- **Own ports.** API 8788, web 5174, so a running `npm run dev` doesn't interfere. Local shard N (`E2E_SHARD`, used by `npm run test:e2e:fast`) adds N×10 and gets its own `radar_e2e_N` database ([[e2e/constants.ts#export const SHARD|constants.ts]]), so shards run side by side.
 - **No Discord, no Claude.** Tests write rows and outbox events directly, exactly as the bot does ([[e2e/db.ts#export async function postMessage|postMessage()]]), so the real NOTIFY → SSE path runs. `DAILY_LLM_BUDGET_USD=0` and an empty `LINEAR_API_KEY` guarantee no spend and no real issues.
 - **Local Chrome** (`channel: "chrome"`), so there's no browser download.
 

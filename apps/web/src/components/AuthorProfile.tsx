@@ -1,7 +1,7 @@
 // Any member's profile, opened from Bad actors, Helpers, a feed avatar or name, or
 // a name in a ticket: who they are, their organisation, their risk over time (if
 // any), their flagged messages first, then everything they've said.
-import type { AuthorDTO, AuthorProfileDTO, ChannelDTO, MessageDTO, ModActionDTO, RiskEventDTO } from "@radar/shared/dto";
+import type { AuthorDTO, AuthorProfileDTO, ChannelDTO, MessageDTO, ModActionDTO, OrgDTO, RiskEventDTO } from "@radar/shared/dto";
 import { BEHAVIOR_SIGNALS, FLAG_THRESHOLD, HELPER_THRESHOLD, HELPER_WINDOW_DAYS, RISK_HALF_LIFE_HOURS } from "@radar/shared/taxonomy";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api";
@@ -426,6 +426,23 @@ function OrgEditor({ authorId, org, isAdmin, onSaved }: { authorId: string; org:
   const [editing, setEditing] = useState(false);
   const [value, setValue] = useState(org ?? "");
   const [saving, setSaving] = useState(false);
+  const [orgs, setOrgs] = useState<OrgDTO[]>([]);
+  const input = useRef<HTMLInputElement>(null);
+  // Existing orgs come from the API, not the store, which only holds some members.
+  useEffect(() => {
+    if (!editing) return;
+    let live = true;
+    api<OrgDTO[]>("/api/orgs")
+      .then((list) => live && setOrgs(list))
+      .catch(() => {});
+    return () => {
+      live = false;
+      setOrgs([]);
+    };
+  }, [editing]);
+  // Case-insensitive, so "acme" offers "Acme Rockets" in its existing spelling.
+  const typed = value.trim().toLowerCase();
+  const matches = orgs.filter((o) => o.name !== value.trim() && o.name.toLowerCase().includes(typed)).slice(0, 8);
   const save = () => {
     setSaving(true);
     api(`/api/authors/${authorId}/org`, { body: { org: value.trim() || null }, admin: true })
@@ -442,6 +459,7 @@ function OrgEditor({ authorId, org, isAdmin, onSaved }: { authorId: string; org:
       {editing ? (
         <>
           <input
+            ref={input}
             autoFocus
             value={value}
             onChange={(e) => setValue(e.target.value)}
@@ -450,6 +468,25 @@ function OrgEditor({ authorId, org, isAdmin, onSaved }: { authorId: string; org:
             placeholder="e.g. Acme Rockets"
             className="min-w-0 flex-1 rounded-md bg-ink-850 px-2 py-1 ring-1 ring-ink-700 focus:outline-none focus:ring-brand/60"
           />
+          {/* Right after the input for tab order; order-last puts it on its own line below. */}
+          {matches.length > 0 && (
+            <div className="order-last flex w-full flex-wrap items-center gap-1.5" role="group" aria-label="Existing organisations">
+              <span className="text-ink-500">Existing:</span>
+              {matches.map((o) => (
+                <button
+                  key={o.name}
+                  className="rounded bg-violet-500/10 px-1.5 py-0.5 text-violet-200 ring-1 ring-violet-400/30 hover:bg-violet-500/20"
+                  title={`${o.members} member${o.members === 1 ? "" : "s"}`}
+                  onClick={() => {
+                    setValue(o.name);
+                    input.current?.focus();
+                  }}
+                >
+                  {o.name}
+                </button>
+              ))}
+            </div>
+          )}
           <button className="rounded-md bg-brand px-2 py-1 font-medium text-ink-950 disabled:opacity-40" disabled={saving} onClick={save}>
             Save
           </button>

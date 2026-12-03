@@ -94,7 +94,7 @@ test("SR-080 a /ticket request is a ticket on the dashboard, with no thread unti
   await expect(page.getByRole("button", { name: "Open ticket thread in Discord" })).toBeVisible();
 });
 
-test("SR-081 organisations: tickets show the org, the drawer lists the org's other tickets, and a moderator can set it", async ({ page }) => {
+test("SR-081 organisations: tickets show the org, the drawer lists the org's other tickets, and a moderator can set it or pick an existing one", async ({ page }) => {
   await openDashboard(page);
   // Seed: Founder Fred and newton are both at Acme Rockets.
   const fred = panel(page).getByRole("button").filter({ hasText: "Production 502s after deploy" });
@@ -112,9 +112,29 @@ test("SR-081 organisations: tickets show the org, the drawer lists the org's oth
   await panel(page).getByRole("button", { name: /^Bad actors/ }).click();
   await panel(page).locator("div.border-b").filter({ hasText: "trinny-a-troll" }).getByTitle(/Open profile/).click();
   const profile = page.getByRole("complementary", { name: "Profile: trinny-a-troll" });
-  await profile.getByRole("button", { name: "Set" }).click();
-  await profile.getByPlaceholder("e.g. Acme Rockets").fill("Grief Inc");
-  await profile.getByRole("button", { name: "Save" }).click();
-  await expect(profile.getByLabel("Organisation")).toContainText("Grief Inc");
+  await profile.getByRole("button", { name: "Set", exact: true }).click();
+  // Typing part of an existing org, in any case, offers it in its existing spelling.
+  const box = profile.getByPlaceholder("e.g. Acme Rockets");
+  await box.fill("acme");
+  const existing = profile.getByRole("group", { name: "Existing organisations" });
+  await existing.getByRole("button", { name: "Acme Rockets", exact: true }).click();
+  await expect(box).toHaveValue("Acme Rockets");
+  await profile.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(profile.getByLabel("Organisation", { exact: true })).toContainText("Acme Rockets");
+  expect((await sql<{ org: string }>("select org from authors where id = 'demo-trinny'"))[0]!.org).toBe("Acme Rockets");
+
+  // A new name still works, and nothing is offered when nothing matches.
+  await profile.getByRole("button", { name: "Change", exact: true }).click();
+  await box.fill("Grief Inc");
+  await expect(existing).toHaveCount(0);
+  await profile.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(profile.getByLabel("Organisation", { exact: true })).toContainText("Grief Inc");
   expect((await sql<{ org: string }>("select org from authors where id = 'demo-trinny'"))[0]!.org).toBe("Grief Inc");
+
+  // Typing an existing org in another case, without the chip, saves the existing spelling.
+  await profile.getByRole("button", { name: "Change", exact: true }).click();
+  await box.fill("acme rockets");
+  await profile.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(profile.getByLabel("Organisation", { exact: true })).toContainText("Acme Rockets");
+  expect((await sql<{ org: string }>("select org from authors where id = 'demo-trinny'"))[0]!.org).toBe("Acme Rockets");
 });
