@@ -8,6 +8,7 @@
 import type { AnyThreadChannel, Channel, Client, GuildBasedChannel } from "discord.js";
 import { db, schema } from "@radar/shared";
 import { and, desc, eq, gt, isNotNull } from "drizzle-orm";
+import { markThreadReplies } from "./answers.js";
 import { ingestMessage } from "./ingest.js";
 
 const { tickets } = schema;
@@ -83,6 +84,9 @@ export async function onTicketChanged(client: Client, ticketId: number, parentWa
 
 /** On boot: re-read the threads of recently active tickets, closing the gap left by downtime. */
 export async function backfillTicketThreads(client: Client, parentWatched: (c: GuildBasedChannel | null) => boolean): Promise<void> {
+  // First, from what's already stored: tickets whose thread already has a human reply count as answered.
+  const replied = await db.transaction((tx) => markThreadReplies(tx));
+  if (replied.length) console.log(`[threads] ${replied.length} tickets already replied to in their thread: marked replied`);
   const rows = await db
     .select({ threadId: tickets.discordThreadId })
     .from(tickets)
