@@ -266,6 +266,7 @@ In the spirit of Railway's changelog: one entry per merged pull request since PR
 | # | Date | Headline |
 |---|---|---|
 | PR #11 | 2026-12-03 | Unanswered is a filter in Tickets |
+| PR #10 | 2026-12-03 | Moderate the scammer from the 🚨 alert |
 | PR #9 | 2026-12-03 | Pick an existing organisation |
 | PR #8 | 2026-12-03 | The test suite in three parts |
 | PR #7 | 2026-12-03 | Every member name opens their profile |

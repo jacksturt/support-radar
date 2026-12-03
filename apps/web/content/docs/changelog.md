@@ -19,6 +19,16 @@ The Unanswered tab used its own message-level guess at what nobody had answered,
 
 _Commits: `1556fff`_
 
+## PR #10: Moderate the scammer from the 🚨 alert
+
+**2026-12-03** · [Pull request #10](https://github.com/jacksturt/support-radar/pull/10)
+
+The 🚨 scam card in the ticket drawer now has the profile's Moderate box right under the scam message, aimed at whoever posted it, with ⏱ Timeout and ⛔ Ban only, no Helper ([[apps/web/src/components/ModPanel.tsx#export function ModPanel|ModPanel]]). A poster with several scam messages gets one box, under their last one. The profile's box is unchanged.
+
+- We stopped Escape closing the ticket drawer while you're typing in a text box.
+
+_Commits: `7135948`, `4dcb9d6`, `5823045`_
+
 ## PR #9: Pick an existing organisation
 
 **2026-12-03** · [Pull request #9](https://github.com/jacksturt/support-radar/pull/9)
