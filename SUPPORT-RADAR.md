@@ -290,6 +290,7 @@ In the spirit of Railway's changelog: one entry per merged pull request since PR
 
 | # | Date | Headline |
 |---|---|---|
+| PR #20 | 2026-12-03 | The journey, in my own words |
 | PR #19 | 2026-12-03 | README points to /docs; every feature on /checklist with steps |
 | PR #18 | 2026-12-03 | Discord and Linear links open the apps |
 | PR #17 | 2026-12-03 | Any Discord reply marks a ticket replied (re-lands #16) |

@@ -11,6 +11,14 @@ In the spirit of [Railway's changelog](https://railway.com/changelog). Newest fi
 
 Every entry lists its commits at the bottom. Why the split, and when to change it: [Changelog entries](/docs/decisions#changelog-entries).
 
+## PR #20: The journey, in my own words
+
+**2026-12-03** · [Pull request #20](https://github.com/jacksturt/support-radar/pull/20)
+
+A new first page in these docs: [the journey](/docs/journey), the hand-written story of building Sturt's Station, from the first feature list to the last day's polish. It is the only page not written with AI; this PR only added links to it, pointing at the doc sections, code and PRs it talks about. It sorts first and gets a full-width card on the index ([[apps/web/src/docs/DocsApp.tsx#d.order < 0|DocsApp]]). It also carries the README's "Alternatives considered" section, which was pushed to #19's branch just after #19 merged.
+
+_Commits: `f69b137`, `ad9d80e`_
+
 ## PR #19: The README points to /docs, and /checklist covers every feature
 
 **2026-12-03** · [Pull request #19](https://github.com/jacksturt/support-radar/pull/19)

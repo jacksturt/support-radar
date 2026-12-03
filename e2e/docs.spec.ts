@@ -80,7 +80,7 @@ test("SR-097 the changelog: one entry per PR, the days before PRs by day, and ev
 
   // PR entries: newest PR first, all above the daily history, each linking its own PR.
   const prNumbers = prEntries.map((t) => Number(t.match(/^PR #(\d+)/)![1]));
-  for (const n of [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 14, 17, 18, 19]) expect(prNumbers).toContain(n);
+  for (const n of [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 14, 17, 18, 19, 20]) expect(prNumbers).toContain(n);
   // PRs merged into another PR's branch are told in that PR's entry, not on their own.
   for (const n of [15, 16]) expect(prNumbers).not.toContain(n);
   expect(prNumbers).toEqual([...prNumbers].sort((a, b) => b - a));
@@ -119,4 +119,28 @@ test("SR-097 the changelog: one entry per PR, the days before PRs by day, and ev
   expect(await entryOf("fixes-and-improvements")).toBe(dayEntries[0]);
   expect(await entryOf("fixes-and-improvements-1")).toBe(dayEntries[1]);
   expect(dupKeys).toEqual([]);
+});
+
+test("SR-103 the hand-written journey is the first doc, and its /docs links land on real headings", async ({ page }) => {
+  await page.goto("/docs");
+  const first = page.locator('a[href^="/docs/"]').first();
+  await expect(first).toHaveAttribute("href", "/docs/journey");
+  await expect(first).toContainText("Building my interpretation of a Discord support ecosystem");
+  await first.click();
+  await expect(page.locator("article")).toContainText("Okay I am writing this off the cuff");
+
+  const targets = await page
+    .locator('article a[href^="/docs"]')
+    .evaluateAll((as) => [...new Set(as.map((a) => a.getAttribute("href")!))]);
+  expect(targets.length).toBeGreaterThan(20);
+  for (const href of targets) {
+    const [path, hash] = href.split("#");
+    await page.goto(path);
+    if (path === "/docs") {
+      await expect(page.getByRole("heading", { name: "Engineering docs" })).toBeVisible();
+      continue;
+    }
+    await expect(page.locator("article h1"), href).toBeVisible();
+    if (hash) await expect(page.locator(`[id="${hash}"]`), href).toHaveCount(1);
+  }
 });

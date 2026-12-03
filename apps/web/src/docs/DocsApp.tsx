@@ -84,7 +84,7 @@ function Index({ navigate }: { navigate: (to: string) => void }) {
             key={d.slug}
             to={`/docs/${d.slug}`}
             navigate={navigate}
-            className="flex flex-col gap-2 rounded-xl bg-ink-900 p-5 ring-1 ring-ink-800 transition hover:ring-brand/60"
+            className={`flex flex-col gap-2 rounded-xl bg-ink-900 p-5 ring-1 transition hover:ring-brand/60 ${d.order < 0 ? "ring-brand/40 sm:col-span-2" : "ring-ink-800"}`}
           >
             <div className="flex items-center justify-between gap-2">
               <span className="font-semibold">{d.title}</span>
