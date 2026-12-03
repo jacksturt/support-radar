@@ -22,6 +22,7 @@ The repo now carries its own rules for Claude Code. [[CLAUDE.md]] has the hard r
 
 ### Fixes and improvements
 
+- **Unanswered** now lists every Active ticket whose card says "no reply", whatever its priority or kind, including ones with a thread open. It had been dropping threaded tickets, so in production only the high-priority ones showed. The card's tag and the filter now share one check ([[apps/web/src/components/Panels.tsx#export const showsNoReply|showsNoReply]]).
 - We brought the README and SUPPORT-RADAR.md up to date: moderators sign in with Discord (not a shared token), CI gates every deploy, and the deploy notes point at [Operations](/docs/operations) instead of keeping a second, older list of secrets.
 - We removed `handoff.md`, a status note from 2026-11-27 that no longer matched anything.
 

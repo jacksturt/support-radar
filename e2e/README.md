@@ -48,7 +48,7 @@ After `reset()`, ticket ids are fixed because identities restart: **#1** Connect
 | File | Covers |
 |---|---|
 | `feed.spec.ts` | SR-001–006: load, live dot, channels, analysis on cards, ticket drawer, channel switch, live streaming |
-| `triage.spec.ts` | SR-007–011: ticket order, Closed filter, bad actors, Unanswered filter, incident banner |
+| `triage.spec.ts` | SR-007–011, SR-098: ticket order, Closed filter, bad actors, Unanswered filter (every "no reply" card in Active, any priority or thread), incident banner |
 | `admin.spec.ts` | SR-012–018: token, resolve, dismiss, incident resolve, thread and timeout queued + audited |
 | `mobile.spec.ts` | SR-019–023, SR-029, SR-093: phone layout, drawer, deep link, full-width ticket, docs fit, profile from a feed avatar |
 | `profile.spec.ts` | SR-093: anyone's profile from a feed avatar or name, a ticket card's name, names in the ticket drawer (stacked over it) and Audit; an org on an ordinary member |
