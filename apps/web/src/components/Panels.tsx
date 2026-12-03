@@ -6,6 +6,7 @@ import { ReplyAssist } from "./ReplyAssist";
 import { HistoryLink } from "./MessageHistory";
 import { ModPanel } from "./ModPanel";
 import { discordAppUrl } from "./TicketThread";
+import { applyTicketSort, TICKET_SORTS, useTicketSort, type TicketSort } from "./ticketSort";
 
 const PRIORITY_ORDER: Record<string, number> = { urgent: 0, high: 1, medium: 2, low: 3 };
 /** Sort rank: the ticket's priority, raised to at least high when a scam is aimed at the asker. */
@@ -69,7 +70,8 @@ const TICKET_FILTERS: Record<TicketFilter, { label: string; title?: string; empt
 export function TicketList({ tickets, onOpen, onOpenAuthor }: { tickets: TicketDTO[]; onOpen: (id: number) => void; onOpenAuthor?: (authorId: string) => void }) {
   useTick();
   const [filter, setFilter] = useState<TicketFilter>("active");
-  const visible = tickets
+  const [sort, setSort] = useTicketSort();
+  const sorted = tickets
     .filter((t) => TICKET_FILTERS[filter].match(t))
     // 1. Priority first, so an urgent outage (P0) is never buried. A ticket
     //    where a scammer is working the asker counts as at least high (P1):
@@ -87,9 +89,10 @@ export function TicketList({ tickets, onOpen, onOpenAuthor }: { tickets: TicketD
         Number(b.answerState === "wrong_answer") - Number(a.answerState === "wrong_answer") ||
         b.updatedAt.localeCompare(a.updatedAt),
     );
+  const visible = applyTicketSort(sorted, sort);
   return (
     <div>
-      <div className="flex gap-1 px-3 py-2 text-xs">
+      <div className="flex flex-wrap gap-1 px-3 py-2 text-xs">
         {(Object.keys(TICKET_FILTERS) as TicketFilter[]).map((f) => (
           <button
             key={f}
@@ -100,6 +103,18 @@ export function TicketList({ tickets, onOpen, onOpenAuthor }: { tickets: TicketD
             {TICKET_FILTERS[f].label}
           </button>
         ))}
+        <select
+          aria-label="Sort tickets"
+          value={sort}
+          onChange={(e) => setSort(e.target.value as TicketSort)}
+          className="ml-auto rounded bg-ink-850 px-1 py-1 text-ink-300 ring-1 ring-ink-700 focus:outline-none"
+        >
+          {(Object.keys(TICKET_SORTS) as TicketSort[]).map((s) => (
+            <option key={s} value={s}>
+              {TICKET_SORTS[s]}
+            </option>
+          ))}
+        </select>
       </div>
       {visible.length === 0 && <Empty>{TICKET_FILTERS[filter].empty}</Empty>}
       <ul>
@@ -125,7 +140,7 @@ export function TicketList({ tickets, onOpen, onOpenAuthor }: { tickets: TicketD
             <span>{t.category.replace("_", " ")}</span>
             {t.author.org && <OrgTag org={t.author.org} />}
             <span>·</span>
-            <span>{timeAgo(t.updatedAt)}</span>
+            {sort === "newest" ? <span title="When the ticket was opened">opened {timeAgo(t.createdAt)}</span> : <span>{timeAgo(t.updatedAt)}</span>}
             {t.selfServe && <SelfServeTag state={t.selfServe.state} />}
             {t.messageIds.length > 1 && <span>· {t.messageIds.length} msgs</span>}
             {t.status === "open" && <span className="text-emerald-400">● thread open</span>}
