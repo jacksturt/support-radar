@@ -1,35 +1,12 @@
 import type { MessageDTO, TicketDTO } from "@radar/shared/dto";
 import { useCallback, useEffect, useState } from "react";
 import { api } from "../api";
+import { DiscordLinks } from "./AppLinks";
 import { HistoryLink } from "./MessageHistory";
 import { Button, ProfileName, timeAgo } from "./ui";
 
 /** How often an open Thread section re-reads the thread. */
 const POLL_MS = 10_000;
-
-/**
- * The same place in the Discord app instead of the website: the app registers
- * the discord:// scheme, and discord://-/channels/<guild>/<thread> opens that
- * thread. Without the app installed the click does nothing, so the website
- * link stays next to it.
- */
-export function discordAppUrl(webUrl: string): string {
-  return webUrl.replace(/^https:\/\/(?:www\.)?discord\.com\//, "discord://-/");
-}
-
-/** "Open in Discord ↗" (the app) with "in browser" (discord.com) beside it. */
-export function DiscordLinks({ url, label = "Open in Discord ↗" }: { url: string; label?: string }) {
-  return (
-    <span className="flex items-center gap-2 font-medium normal-case tracking-normal">
-      <a href={discordAppUrl(url)} className="text-sky-300 hover:underline" title="Open it in the Discord app">
-        {label}
-      </a>
-      <a href={url} target="_blank" rel="noreferrer" className="font-normal text-ink-500 hover:text-ink-300 hover:underline" title="The same thread on discord.com">
-        in browser
-      </a>
-    </span>
-  );
-}
 
 /**
  * The ticket's Discord thread, read-only, in the ticket drawer, for signed-in

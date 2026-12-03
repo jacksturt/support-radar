@@ -247,6 +247,25 @@ export const CHECKLIST: ChecklistSection[] = [
         ],
       },
       {
+        id: "SR-101",
+        label: "Discord and Linear links open the apps, with an \"in browser\" link next to each; \"Open ticket thread in Discord\" opens the thread when it's ready",
+        phase: "dashboard",
+        detail:
+          "On a computer every Discord link is discord://-/… and the Linear link is linear://…, with the website as \"in browser\". On a phone they stay https links, which the installed app picks up (a custom scheme without the app is an error in Safari), so there is no \"in browser\". Whether the app really opens is SR-102.",
+        e2e: "covered",
+        e2eNote: "e2e/app-links.spec.ts (hrefs and fallbacks in the drawer on desktop and on an iPhone; the thread button's request to open discord://… once the simulated bot sets the thread, read off DevTools); e2e/linear.spec.ts (SR-024's Linear href)",
+        steps: [
+          OPEN,
+          'In the Tickets tab, open a ticket that shows "✓ Thread open in Discord ↗" and one with "◆ RAI-n in Linear ↗" (with demo data none has either: use SR-017 and SR-047 against the live dashboard first).',
+          'Hover "✓ Thread open in Discord ↗": the status bar shows discord://-/channels/…. Hover the "in browser" link right after it: https://discord.com/channels/….',
+          'Hover "◆ RAI-n in Linear ↗": linear://<workspace>/issue/RAI-n/…. Hover its "in browser": https://linear.app/<workspace>/issue/RAI-n/….',
+          'On a 🛠 ticket, do the same for "Open the conversation ↗"; on a ticket with "📚 The bot offered", for "💬 Answered before (#n) … ↗" and "See the bot\'s reply in Discord ↗". Each has an "in browser" next to it. The "📘" Railway docs links stay plain website links.',
+          UNLOCK,
+          'Open a ticket without a thread and click "Open ticket thread in Discord". It says "Opening thread…" until the bot has made the thread, then turns into "✓ Thread open in Discord ↗" and the browser asks to open Discord (or Discord comes to the front).',
+          'Open the dashboard on a phone (or in a browser emulating one, with a phone user agent): the same links are https links and there is no "in browser".',
+        ],
+      },
+      {
         id: "SR-069",
         label: "A 🚨 SCAM ticket shows the scam message itself; the poster's name opens their profile",
         phase: "dashboard",
@@ -600,7 +619,7 @@ export const CHECKLIST: ChecklistSection[] = [
         phase: "dashboard",
         e2e: "covered",
         e2eNote: "e2e/linear.spec.ts",
-        steps: ['Find an urgent or high ticket created since Linear was enabled. Confirm "◆ RAI-n" in its row.', 'Open it: confirm a "◆ RAI-n in Linear ↗" link that opens the issue.'],
+        steps: ['Find an urgent or high ticket created since Linear was enabled. Confirm "◆ RAI-n" in its row.', 'Open it: confirm a "◆ RAI-n in Linear ↗" link that opens the issue in the Linear app, with "in browser" next to it for linear.app (SR-101).'],
       },
       {
         id: "SR-025",
@@ -846,8 +865,25 @@ export const CHECKLIST: ChecklistSection[] = [
           'Confirm none of those replies appear in the channel\'s feed, and that the header\'s "msgs / min" doesn\'t count them.',
           'Pick a ticket whose thread was opened before this change (or post in a ticket thread while the bot is redeploying). After the deploy, check the bot logs for "[threads] backfill complete: N ticket threads, M new messages" and confirm the drawer shows that thread\'s history.',
           'Run /engineer, then /e-ticket in its thread (SR-083): the 🛠 ticket\'s drawer shows the private thread\'s conversation under "Thread".',
-          'On a computer with the Discord app installed, click "✓ Thread open in Discord ↗" (and, on a 🛠 ticket, "Open the conversation ↗"): the Discord app comes to the front with that thread open, not a browser tab. Without the app, the "in browser" links (in the Thread heading, and next to "Open the conversation ↗") open it on discord.com. On a phone with the app, the same links open the app.',
+          'On a computer with the Discord app installed, click "✓ Thread open in Discord ↗" (and, on a 🛠 ticket, "Open the conversation ↗"): the Discord app comes to the front with that thread open, not a browser tab. Without the app, the "in browser" links (in the Thread heading, and next to "Open the conversation ↗") open it on discord.com. On a phone with the app, the same links open the app (every app link, Linear included: SR-102).',
           'Confirm the header\'s "AI spend today" didn\'t move while you posted in the thread, and the thread replies carry no labels anywhere on the dashboard.',
+        ],
+      },
+      {
+        id: "SR-102",
+        label: "Discord and Linear links really open the apps on a computer and a phone, and the thread button opens Discord by itself",
+        phase: "live",
+        detail:
+          "Custom schemes (discord://, linear://) can't be followed in e2e (SR-101 checks the hrefs). Browsers only let a page open an app shortly after a click, so if the bot takes more than a few seconds to make the thread the app may not open by itself; the \"✓ Thread open in Discord ↗\" link is there for that.",
+        steps: [
+          OPEN,
+          UNLOCK,
+          'On a computer with the Discord app installed and signed in, open a ticket without a thread and click "Open ticket thread in Discord". Within a few seconds the browser asks to open Discord (allow it, ticking "Always allow" if offered) and the Discord app comes to the front on the new "🎫 #N …" thread. Note whether it opened by itself or needed a click on "✓ Thread open in Discord ↗".',
+          'Click "✓ Thread open in Discord ↗" on a ticket that already has a thread: the Discord app opens on that thread, not a browser tab. Click the "in browser" next to it: the same thread opens on discord.com in a new tab.',
+          'With the Linear desktop app installed, click "◆ RAI-n in Linear ↗": the Linear app opens on that issue. Click its "in browser": the issue opens on linear.app.',
+          'On a computer without the Discord app (or after declining "Open Discord?"), click "✓ Thread open in Discord ↗": nothing breaks and the dashboard stays put; "in browser" opens the thread on discord.com.',
+          'On an iPhone with Discord and Linear installed, open the dashboard in Safari and open a ticket: tap "✓ Thread open in Discord ↗" and "◆ RAI-n in Linear ↗". Each opens its app on the thread or issue. Repeat in Chrome on Android.',
+          'On a phone without the Linear app, tap "◆ RAI-n in Linear ↗": the issue opens on linear.app in a new tab, with no "address is invalid" error.',
         ],
       },
       {
