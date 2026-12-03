@@ -34,6 +34,29 @@ export function Avatar({ author, size = 36 }: { author: AuthorDTO; size?: number
   );
 }
 
+/**
+ * A member's name that opens their profile ("if you can read the name, it links").
+ * Uses title, not aria-label, so the name stays the accessible name and a
+ * heading around it keeps its text. Inside a stretched-link row, pass
+ * "relative z-[1]" so it sits above the row's overlay.
+ */
+export function ProfileName({ author, onOpen, className }: { author: Pick<AuthorDTO, "id" | "displayName">; onOpen?: (authorId: string) => void; className?: string }) {
+  if (!onOpen) return <span className={className}>{author.displayName}</span>;
+  return (
+    <button
+      type="button"
+      onClick={(e) => {
+        e.stopPropagation();
+        onOpen(author.id);
+      }}
+      title="Open profile"
+      className={cx("hover:underline", className)}
+    >
+      {author.displayName}
+    </button>
+  );
+}
+
 const LABEL_STYLE: Record<Label, string> = {
   toxic: "bg-orange-500/15 text-orange-300 ring-orange-500/30",
   harassment: "bg-orange-600/20 text-orange-200 ring-orange-500/40",

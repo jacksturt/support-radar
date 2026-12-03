@@ -2,7 +2,7 @@ import type { AuthorDTO, MessageDTO } from "@radar/shared/dto";
 import { LABEL_THRESHOLD } from "@radar/shared/taxonomy";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { HistoryLink } from "./MessageHistory";
-import { Avatar, cx, Empty, IntentTag, LabelChip, sentimentColor, timeAgo, useTick } from "./ui";
+import { Avatar, cx, Empty, IntentTag, LabelChip, ProfileName, sentimentColor, timeAgo, useTick } from "./ui";
 
 function Analysis({ msg }: { msg: MessageDTO }) {
   const a = msg.analysis;
@@ -36,6 +36,7 @@ function MessageCard({
   fresh,
   onOpenTicket,
   onOpenHistory,
+  onOpenAuthor,
 }: {
   msg: MessageDTO;
   author: AuthorDTO;
@@ -43,20 +44,24 @@ function MessageCard({
   fresh: boolean;
   onOpenTicket: (id: number) => void;
   onOpenHistory: (id: number) => void;
+  onOpenAuthor: (authorId: string) => void;
 }) {
   const deleted = Boolean(msg.deletedAt);
   return (
     <div className={cx("group relative flex gap-3 px-4 py-2.5 hover:bg-ink-900/60", fresh && "flash-in")}>
       <div className="absolute left-0 top-2 bottom-2 w-[3px] rounded-r" style={{ background: sentimentColor(msg.analysis?.sentiment) }} title={msg.analysis ? `sentiment ${msg.analysis.sentiment.toFixed(2)}` : undefined} />
-      <Avatar author={author} />
+      {/* Out of the tab order: the name button below is the one keyboard stop per message. */}
+      <button onClick={() => onOpenAuthor(author.id)} tabIndex={-1} aria-label={`Open ${author.displayName}'s profile`} title="Open profile" className="shrink-0 self-start rounded-full">
+        <Avatar author={author} />
+      </button>
       <div className="min-w-0 flex-1">
         {replyTo && (
           <div className="mb-0.5 truncate text-xs text-ink-500">
-            ↪ <span className="text-ink-300">{replyTo.author.displayName}</span> {replyTo.content.slice(0, 80)}
+            ↪ <ProfileName author={replyTo.author} onOpen={onOpenAuthor} className="text-ink-300" /> {replyTo.content.slice(0, 80)}
           </div>
         )}
         <div className="flex items-baseline gap-2">
-          <span className={cx("font-semibold text-sm", author.flagged ? "text-rose-300" : "text-ink-100")}>{author.displayName}</span>
+          <ProfileName author={author} onOpen={onOpenAuthor} className={cx("font-semibold text-sm", author.flagged ? "text-rose-300" : "text-ink-100")} />
           {author.isBot && <span className="rounded bg-indigo-500/80 px-1 text-[9px] font-bold text-white">BOT</span>}
           {author.flagged && (
             <span className="text-[10px] text-rose-400" title={`Risk score ${author.risk}`}>
@@ -96,6 +101,7 @@ export function Feed({
   channelName,
   onOpenTicket,
   onOpenHistory,
+  onOpenAuthor,
 }: {
   messages: MessageDTO[];
   authors: Record<string, AuthorDTO>;
@@ -104,6 +110,7 @@ export function Feed({
   channelName: string;
   onOpenTicket: (id: number) => void;
   onOpenHistory: (id: number) => void;
+  onOpenAuthor: (authorId: string) => void;
 }) {
   useTick();
   const scroller = useRef<HTMLDivElement>(null);
@@ -153,6 +160,7 @@ export function Feed({
               fresh={Boolean(fresh[m.id])}
               onOpenTicket={onOpenTicket}
               onOpenHistory={onOpenHistory}
+              onOpenAuthor={onOpenAuthor}
             />
           ))
         )}
