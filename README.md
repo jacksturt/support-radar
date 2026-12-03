@@ -112,7 +112,7 @@ The first plan was WebSocket + Redis. Two swaps came out of planning, and each h
 
 | Considered | Chosen | Why | Switch back when |
 |---|---|---|---|
-| **WebSocket** between api and browser | **SSE** + REST for actions | Traffic is almost all server → browser; SSE reconnects on its own and resumes with `Last-Event-ID`, so replay is gap-free | The browser needs to send frequent messages (presence, typing, co-editing) |
+| **WebSocket** between api and browser | **SSE** + REST for actions | Traffic is almost all server → browser; the browser reconnects and resumes from the last event it saw (`?since=`), and the api replays the gap from the outbox | The browser needs to send frequent messages (presence, typing, co-editing) |
 | **Redis pub/sub** (or a broker) to fan events out | **Postgres outbox + `LISTEN/NOTIFY`** | The event is written in the same transaction as the message, so nothing is lost between "saved" and "published", and the outbox doubles as the replay log; one less service to run | Sustained hundreds of events/sec, or dozens of listening processes: keep the outbox, add a relay into Redis/NATS |
 | **Polling** a REST endpoint from the browser | Push over SSE | Messages should appear as they're posted, without a poll interval or wasted requests | Never for the feed (the drawer's private Thread section does poll, because SSE can't carry a sign-in token) |
 | **Discord webhooks / interactions only** | A gateway bot | Only the gateway delivers every message, edit and delete as it happens | n/a: the gateway is required to read a channel |
