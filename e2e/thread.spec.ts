@@ -4,7 +4,7 @@
 // ticketThreadParent run against the e2e database with stand-in Discord
 // objects (the Discord side itself is SR-096), and the API and browser pick
 // the rows up as they would from the deployed bot.
-import type { Channel, Message } from "discord.js";
+import { MessageReferenceType, type Channel, type Message } from "discord.js";
 import { API_URL } from "./constants.js";
 import { sql, E2E_DB } from "./db.js";
 import { ADMIN_TOKEN, expect, openDashboard, panel, test, unlockAdmin } from "./helpers.js";
@@ -240,7 +240,11 @@ test("SR-098 a Discord reply from anyone but the asker, in the ticket's thread o
   // Neither does the asker replying to their own question (#5 is fiona's).
   const q5 = await firstMessage(5);
   expect(await ingestMessage(channelReply(ASKER, q5, "still failing, any update?"), chOpts)).toBe(true);
+  // Nor does a forward of the question: Discord sets a reference on forwards too, but it isn't a reply.
+  const forward = { ...discordMessage(STAFF, "", 0), channelId: "demo-general", reference: { messageId: q5, type: MessageReferenceType.Forward } } as never;
+  expect(await ingestMessage(forward, chOpts)).toBe(true);
   expect(await state(5)).toBe("unanswered");
+  expect((await sql<{ n: number }>("select count(*)::int as n from messages where reply_to_discord_id = $1", [q5]))[0]!.n).toBe(1); // only the asker's own reply
   await expect(rows).toHaveCount(2);
   // Staff replies to #5's question: it leaves Unanswered live.
   expect(await ingestMessage(channelReply(STAFF, q5, "checking us-west now"), chOpts)).toBe(true);

@@ -67,6 +67,8 @@ export const messages = pgTable(
     index("messages_channel_created_idx").on(t.channelId, t.createdAt),
     index("messages_author_created_idx").on(t.authorId, t.createdAt),
     index("messages_analysis_status_idx").on(t.analysisStatus),
+    // Replies to a message: answer linking and markReplies (a Discord reply answers a ticket).
+    index("messages_reply_to_idx").on(t.replyToDiscordId),
   ],
 );
 

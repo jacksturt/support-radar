@@ -1,4 +1,4 @@
-import type { Message, PartialMessage, User, GuildMember } from "discord.js";
+import { MessageReferenceType, type Message, type PartialMessage, type User, type GuildMember } from "discord.js";
 import { BEHAVIOR_SIGNALS, db, emit, schema, type BehaviorSignal, type Tx } from "@radar/shared";
 import { and, eq, sql } from "drizzle-orm";
 import { markReplies } from "./answers.js";
@@ -39,6 +39,14 @@ export type IngestOptions = {
 };
 
 /**
+ * The message this one replies to, if any. Discord also sets a reference on a
+ * forward (MessageReferenceType.Forward), which isn't a reply: it must not
+ * answer a ticket (markReplies, linkAnswer) or show as "↪" in the feed.
+ */
+export const replyTarget = (msg: Pick<Message, "reference">): string | null =>
+  msg.reference && msg.reference.type !== MessageReferenceType.Forward ? (msg.reference.messageId ?? null) : null;
+
+/**
  * Store a Discord message. Idempotent on discord_id so live events and boot
  * backfill can overlap safely. Returns true if the row was new.
  */
@@ -48,6 +56,7 @@ export async function ingestMessage(msg: Message, opts: IngestOptions): Promise<
   await upsertAuthor(msg.author, msg.member);
   const fresh = Date.now() - msg.createdTimestamp < ANALYZE_MAX_AGE_MS;
   const skip = msg.author.id === opts.selfId || !fresh || Boolean(opts.parentChannelId);
+  const replyTo = replyTarget(msg);
 
   return db.transaction(async (tx) => {
     const inserted = await tx
@@ -57,7 +66,7 @@ export async function ingestMessage(msg: Message, opts: IngestOptions): Promise<
         channelId: msg.channelId,
         authorId: msg.author.id,
         content: renderContent(msg),
-        replyToDiscordId: msg.reference?.messageId ?? null,
+        replyToDiscordId: replyTo,
         mentions: [...msg.mentions.users.keys()],
         createdAt: msg.createdAt,
         editedAt: msg.editedAt,
@@ -73,7 +82,7 @@ export async function ingestMessage(msg: Message, opts: IngestOptions): Promise<
     // a ticket's messages: that ticket has an answer (markReplies excludes the asker).
     if (!msg.author.bot && msg.author.id !== opts.selfId) {
       if (opts.parentChannelId) await markReplies(tx, { threadId: msg.channelId });
-      else if (msg.reference?.messageId) await markReplies(tx, { replyToDiscordId: msg.reference.messageId });
+      else if (replyTo) await markReplies(tx, { replyToDiscordId: replyTo });
     }
     return true;
   });

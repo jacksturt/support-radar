@@ -64,9 +64,9 @@ export async function upsertTicket(
         updatedAt: new Date(),
       })
       .where(eq(tickets.id, existing.id));
-    await emit("ticket.changed", existing.id, tx);
     // Someone may have replied to this message before it joined the ticket (analysis runs after ingest).
-    await markReplies(tx, { ticketId: existing.id });
+    // markReplies emits ticket.changed when it changes the ticket; otherwise emit it here.
+    if (!(await markReplies(tx, { ticketId: existing.id })).length) await emit("ticket.changed", existing.id, tx);
     return { ticketId: existing.id, created: false };
   }
 
@@ -82,9 +82,8 @@ export async function upsertTicket(
       messageIds: [msg.id],
     })
     .returning({ id: tickets.id });
-  await emit("ticket.changed", row!.id, tx);
   // A reply that landed before the ticket existed (analysis runs after ingest) still counts.
-  await markReplies(tx, { ticketId: row!.id });
+  if (!(await markReplies(tx, { ticketId: row!.id })).length) await emit("ticket.changed", row!.id, tx);
   await detectIncident(tx, suggestion.category);
   return { ticketId: row!.id, created: true };
 }
