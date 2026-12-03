@@ -649,7 +649,7 @@ export const CHECKLIST: ChecklistSection[] = [
         e2eNote: "e2e/docs.spec.ts",
         steps: [
           'Open /docs/changelog. In the left column (or "On this page" on a narrow window), click the second "Fixes and improvements".',
-          'Confirm the address ends "#fixes-and-improvements-1" and the page scrolls to the "Fixes and improvements" under #0006, not the one under #0007.',
+          'Confirm the address ends "#fixes-and-improvements-1" and the page scrolls to the "Fixes and improvements" under the second entry from the top (the day before the newest), not the newest one.',
           'Open the browser console (F12) and reload: confirm no "Encountered two children with the same key" warning.',
         ],
       },

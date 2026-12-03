@@ -50,6 +50,7 @@ Each entry has the same parts:
 | Environments | Production on `main`; a PR environment per pull request, with the bot and Linear off | Previews need real Discord traffic | A second Discord app and test server for previews |
 | Linear | Automatic for urgent/high; a moderator can create any ticket's issue, assigned to them via Connect Linear | More teams, or a different triage workflow | Route by category; ticket edits synced |
 | CI | GitHub Actions runs typecheck + the e2e suite on every PR; both are required to merge, and Railway won't deploy `main` until they pass | A second contributor, or the suite passes ~10 minutes | Required reviews; shard the suite |
+| Docs anchors | Changelog grouped by day; a repeated heading gets `-1`, `-2` like GitHub | Entries need links that survive a new entry, or a page passes ~10 repeats of one heading | Ids prefixed with their entry (`0006-fixes-and-improvements`) |
 
 ## Transport and events
 
@@ -376,3 +377,12 @@ Each entry has the same parts:
 - **Not yet: test impact analysis.** Running only the tests a change can affect needs per-test coverage from the browser and the API (most of what the specs exercise is never imported by them, so Playwright's `--only-changed` can't see it), mapped down to the changed functions, with full runs for global files and on every push to `main`. About a day of work, to save a minute or two at 73 tests. Worth it past the trigger above.
 - **Move to:** shard Playwright across 2–4 runners (`--shard`), drop specs to a single database per worker for parallelism, and a smoke job triggered by Railway's GitHub deployment status that runs a few specs against the PR environment's URL.
 - **Effort:** small for sharding; medium for parallel databases.
+
+### Docs heading anchors
+
+- **Today:** the [Changelog](/docs/changelog) has one `##` entry per day, and each entry repeats the same `###` headings ("Fixes and improvements" on every day). A repeated heading gets `-1`, `-2` in page order, the way GitHub does it, both in the build ([[apps/web/docs-plugin.ts#export function uniqueSlug|uniqueSlug()]]) and on the rendered page ([[apps/web/src/docs/DocMarkdown.tsx#function rehypeHeadingIds|rehypeHeadingIds()]]), so "On this page" links land on the right day and React keys stay unique.
+- **Why:** before this, every "Fixes and improvements" had the same id: the links all jumped to the newest day, and React warned about duplicate keys. Grouping by day reads naturally and matches Railway's changelog, so the ids adapt to the page rather than the page to the ids. GitHub's scheme is the one readers already know, and it needs no changes to the markdown.
+- **What it costs:** ids depend on order. The newest entry is at the top, so its "Fixes and improvements" takes the plain id and every older one shifts by one each day: a link shared to `#fixes-and-improvements-1` points at a different day tomorrow. The same rule lives in two places (the build and the browser), and SR-097 checks they agree.
+- **Change when:** someone needs a stable link to an older entry's section (a shared link landing on the wrong day once is enough), or a page passes ~10 repeats of one heading (the "On this page" list becomes a column of identical names).
+- **Move to:** prefix repeated headings with their `##` entry (`0006-fixes-and-improvements`), and collapse each entry's subsections in "On this page" so only the day titles show.
+- **Effort:** small.

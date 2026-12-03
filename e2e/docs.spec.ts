@@ -84,12 +84,15 @@ test("SR-097 repeated headings get unique anchors, and the page links land on th
   expect(targets.length).toBeGreaterThan(0);
   for (const t of targets) expect(ids, `link #${t} has no heading`).toContain(t);
 
-  // The second "Fixes and improvements" is #0006's, not a second copy of #0007's.
-  const entry = await page.locator("#fixes-and-improvements-1").evaluate((h) => {
-    let el: Element | null = h;
-    while (el && el.tagName !== "H2") el = el.previousElementSibling;
-    return el?.textContent ?? "";
-  });
-  expect(entry).toContain("#0006");
+  // Each "Fixes and improvements" belongs to its own day: the plain id to the newest entry, -1 to the one before.
+  const entryOf = (id: string) =>
+    page.locator(`#${id}`).evaluate((h) => {
+      let el: Element | null = h;
+      while (el && el.tagName !== "H2") el = el.previousElementSibling;
+      return el?.textContent ?? "";
+    });
+  const days = await article.locator("h2").allTextContents();
+  expect(await entryOf("fixes-and-improvements")).toBe(days[0]);
+  expect(await entryOf("fixes-and-improvements-1")).toBe(days[1]);
   expect(dupKeys).toEqual([]);
 });
