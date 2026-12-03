@@ -47,11 +47,13 @@ function E2eNote({ note }: { note: string }) {
   );
 }
 
-function Row({ item, status }: { item: ChecklistItem; status: ItemStatus }) {
-  const [open, setOpen] = useState(false);
+function Row({ item, status, open, onToggleOpen }: { item: ChecklistItem; status: ItemStatus; open: boolean; onToggleOpen: () => void }) {
   const checked = !!status.checked;
+  const stepCount = item.steps?.length ?? 0;
+  const labelClass = checked ? "text-ink-500 line-through" : "text-ink-100";
   return (
-    <li className="flex items-start gap-2" data-item={item.id}>
+    <li data-item={item.id}>
+      <div className="flex items-start gap-2">
       <Toggle active={checked} label="Mark as passed" onToggle={() => toggleItemFlag(item.id, "checked")} activeClass="bg-emerald-500 text-ink-950 ring-emerald-500">
         ✓
       </Toggle>
@@ -66,7 +68,14 @@ function Row({ item, status }: { item: ChecklistItem; status: ItemStatus }) {
           <div className="min-w-0">
             <span className="inline-flex flex-wrap items-center gap-1.5">
               <span className="font-mono text-[11px] text-ink-500">{item.id}</span>
-              <span className={checked ? "text-ink-500 line-through" : "text-ink-100"}>{item.label}</span>
+              {stepCount > 0 ? (
+                // The label opens the steps too: a bigger target than the button, especially on a phone.
+                <button type="button" tabIndex={-1} onClick={onToggleOpen} className={cx("text-left hover:underline", labelClass)}>
+                  {item.label}
+                </button>
+              ) : (
+                <span className={labelClass}>{item.label}</span>
+              )}
               {item.e2e && <span className={cx("rounded-full px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide ring-1", E2E_STYLE[item.e2e])}>e2e: {item.e2e}</span>}
               {item.phase === "live" && <span className="rounded-full bg-sky-500/10 px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide text-sky-300 ring-1 ring-sky-500/30">live</span>}
             </span>
@@ -77,26 +86,38 @@ function Row({ item, status }: { item: ChecklistItem; status: ItemStatus }) {
               </p>
             )}
           </div>
-          {!!item.steps?.length && (
+          {stepCount > 0 && (
             <button
               type="button"
               aria-label={open ? "Hide steps" : "Show steps"}
               aria-expanded={open}
-              onClick={() => setOpen(!open)}
-              className="shrink-0 rounded-md px-1.5 py-0.5 text-ink-500 hover:text-ink-100"
+              aria-controls={`${item.id}-steps`}
+              onClick={onToggleOpen}
+              className={cx(
+                "flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md px-2 py-1 text-xs font-medium ring-1 transition",
+                open ? "bg-brand/15 text-brand ring-brand/40" : "bg-ink-850 text-ink-300 ring-ink-700 hover:text-ink-100",
+              )}
             >
-              <span className={cx("inline-block transition-transform", open && "rotate-180")}>⌄</span>
+              {open ? "Hide" : `Steps (${stepCount})`}
+              <span aria-hidden className={cx("inline-block transition-transform", open && "rotate-180")}>
+                ⌄
+              </span>
             </button>
           )}
         </div>
-        {open && (
-          <ol className="mt-1.5 list-decimal space-y-1 pl-5 text-xs leading-relaxed text-ink-300">
-            {item.steps!.map((s, i) => (
-              <li key={i}>{s}</li>
-            ))}
-          </ol>
-        )}
       </div>
+      </div>
+      {/* Full row width, not just the label column, so long URLs and commands stay readable on a phone. */}
+      {open && (
+        <ol
+          id={`${item.id}-steps`}
+          className="mt-2 list-decimal space-y-1.5 rounded-md bg-ink-900 py-2.5 pl-8 pr-3 text-[13px] leading-relaxed text-ink-200 ring-1 ring-ink-800 [overflow-wrap:anywhere] sm:ml-[5.25rem] sm:text-xs"
+        >
+          {item.steps!.map((s, i) => (
+            <li key={i}>{s}</li>
+          ))}
+        </ol>
+      )}
     </li>
   );
 }
@@ -134,8 +155,19 @@ export function ChecklistApp() {
   const [e2e, setE2e] = useState("all");
   const [search, setSearch] = useState("");
   const [result, setResult] = useState("all");
+  // Which items have their steps open. Not saved: a reload starts collapsed.
+  const [openIds, setOpenIds] = useState<ReadonlySet<string>>(() => new Set());
+  const toggleOpen = (id: string) =>
+    setOpenIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
 
   const q = search.trim().toLowerCase();
+  // The search covers what's in the steps too, so "Mark resolved" finds every item that clicks it.
+  const matchesSearch = (i: ChecklistItem) => !q || [i.id, i.label, i.detail ?? "", ...(i.steps ?? [])].some((t) => t.toLowerCase().includes(q));
   const sections = useMemo(
     () =>
       CHECKLIST.filter((s) => section === "all" || s.key === section)
@@ -144,12 +176,15 @@ export function ChecklistApp() {
           items: s.items
             .filter((i) => phase === "all" || i.phase === phase)
             .filter((i) => e2e === "all" || i.e2e === e2e)
-            .filter((i) => !q || i.label.toLowerCase().includes(q) || i.id.toLowerCase().includes(q))
+            .filter(matchesSearch)
             .filter((i) => matchesResult(status[i.id], result)),
         }))
         .filter((s) => s.items.length > 0),
     [section, phase, e2e, q, result, status],
   );
+
+  const visibleIds = sections.flatMap((s) => s.items.map((i) => i.id));
+  const allVisibleOpen = visibleIds.length > 0 && visibleIds.every((id) => openIds.has(id));
 
   const all = CHECKLIST.flatMap((s) => s.items);
   const passed = all.filter((i) => status[i.id]?.checked).length;
@@ -183,7 +218,7 @@ export function ChecklistApp() {
       <div className="mx-auto max-w-3xl px-4 pb-24 pt-6 text-sm sm:px-8">
         <h1 className="text-xl font-semibold">QA checklist</h1>
         <p className="mt-1 text-ink-300">
-          Click through and verify. Marks save to this browser only; nothing here is shared or synced. Extend{" "}
+          Every feature, with how to test it: click an item (or its <span className="text-ink-100">Steps</span> button) to open numbered steps with the exact buttons to press and what you should see. Marks save to this browser only; nothing here is shared or synced. Extend{" "}
           <a className="font-mono text-brand hover:underline" href={`${REPO}/apps/web/src/checklist/checklist-data.ts`} target="_blank" rel="noreferrer">
             checklist-data.ts
           </a>{" "}
@@ -249,6 +284,13 @@ export function ChecklistApp() {
           />
           <button
             type="button"
+            onClick={() => setOpenIds(allVisibleOpen ? new Set() : new Set(visibleIds))}
+            className="rounded-md px-2.5 py-1.5 text-xs text-ink-300 ring-1 ring-ink-700 hover:text-ink-100"
+          >
+            {allVisibleOpen ? "Collapse all steps" : "Expand all steps"}
+          </button>
+          <button
+            type="button"
             onClick={() => {
               if (confirm("Clear every pass / fail / weird mark in this browser?")) clearChecklist();
             }}
@@ -272,7 +314,7 @@ export function ChecklistApp() {
               </h2>
               <ul className="mt-3 space-y-3">
                 {s.items.map((item) => (
-                  <Row key={item.id} item={item} status={status[item.id] ?? {}} />
+                  <Row key={item.id} item={item} status={status[item.id] ?? {}} open={openIds.has(item.id)} onToggleOpen={() => toggleOpen(item.id)} />
                 ))}
               </ul>
             </section>

@@ -423,7 +423,7 @@ export function App() {
             >
               <span className="opacity-60">#</span>
               {c.name}
-              {isUnread(c.id) && <span className="ml-auto h-1.5 w-1.5 rounded-full bg-brand" />}
+              {isUnread(c.id) && <span className="ml-auto h-1.5 w-1.5 rounded-full bg-brand" title="New messages" aria-hidden />}
             </button>
           </div>
         );

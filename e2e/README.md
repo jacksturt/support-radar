@@ -47,15 +47,24 @@ After `reset()`, ticket ids are fixed because identities restart: **#1** Connect
 
 | File | Covers |
 |---|---|
-| `feed.spec.ts` | SR-001–006: load, live dot, channels, analysis on cards, ticket drawer, channel switch, live streaming |
+| `feed.spec.ts` | SR-001–006, SR-031, SR-070, SR-104–105: load, live dot, channels, analysis on cards, ticket drawer, channel switch, live streaming, reconnect and resync, the "new messages" pill, unread dots |
 | `triage.spec.ts` | SR-007–011, SR-100: ticket order, Closed filter, bad actors, Unanswered filter, incident banner, Newest sort |
 | `admin.spec.ts` | SR-012–018: token, resolve, dismiss, incident resolve, thread and timeout queued + audited |
-| `mobile.spec.ts` | SR-019–023, SR-029, SR-093, SR-100: phone layout, drawer, deep link, full-width ticket, docs fit, profile from a feed avatar, ticket sort fits |
+| `mobile.spec.ts` | SR-019–023, SR-029, SR-064, SR-093, SR-100: phone layout, drawer, deep link, full-width ticket, docs fit, checklist steps fit, profile from a feed avatar, ticket sort fits |
 | `profile.spec.ts` | SR-093: anyone's profile from a feed avatar or name, a ticket card's name, names in the ticket drawer (stacked over it) and Audit; an org on an ordinary member |
 | `linear.spec.ts` | SR-024–026: issue link, signed webhook resolves and reopens live, bad signature and replay rejected |
 | `docs.spec.ts` | SR-027–028: every `/docs` page renders with all code refs resolved; navigation |
 | `engineer.spec.ts` | SR-066: a /engineer request becomes a 🛠 ticket (calls the bot's real `upsertEngineerTicket()`), merges into an open ticket, leads its priority |
-| `checklist.spec.ts` | Checklist ↔ spec agreement; SR-064: the checklist page itself |
+| `auth.spec.ts` | SR-084: who counts as a moderator, signed sessions, sign-in from the URL fragment, a refused sign-in |
+| `bans.spec.ts` | SR-088: an unban or rejoin in Discord clears ⛔ Banned (calls the bot's real handlers) |
+| `history.spec.ts` | SR-071: edit and delete history with each version's verdict; risk for editing after a flag |
+| `insights.spec.ts` | SR-072–074: Helpers, Trends, human contact (IOPS) |
+| `linear-auth.spec.ts` | SR-090: Connect Linear, the sealed OAuth state, Create Linear issue where Linear is off |
+| `moderate.spec.ts` | SR-018, SR-076–077, SR-094: Ban, the profile's Moderate box, the 🚨 alert's Moderate box, timeout countdown |
+| `notify.spec.ts` | SR-075: browser notifications (with a stand-in for the Notification API) |
+| `preview.spec.ts` | SR-086: Discord and Linear stay off in PR environments unless `LIVE_INTEGRATIONS` overrides |
+| `selfserve.spec.ts` | SR-079–081: docs offered first, "still need help" and "that solved it", /ticket requests, organisations |
+| `checklist.spec.ts` | Checklist ↔ spec agreement; SR-064: the checklist page itself (steps open and close, expand all, search inside steps, marks, filters) |
 | `db.ts`, `prepare.ts`, `helpers.ts`, `constants.ts` | Database helpers, the reset, fixtures, shared constants |
 
 ## Adding a spec

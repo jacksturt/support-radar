@@ -30,7 +30,7 @@ npm run dev -w @radar/api   # terminal 2: API on :8787
 npm run dev -w @radar/web   # terminal 3: dashboard on :5173
 ```
 
-Open http://localhost:5173. Also available: **/docs** (these docs, with code references opening in VS Code or Cursor) and **/dev/checklist** (the QA checklist). In this mode nothing talks to Discord or Claude: the feed only changes when you seed again, and reply assist shows an error because there's no API key.
+Open http://localhost:5173. Also available: **/docs** (these docs, with code references opening in VS Code or Cursor) and **/checklist** (the QA checklist: every feature with steps to test it; also at /dev/checklist). In this mode nothing talks to Discord or Claude: the feed only changes when you seed again, and reply assist shows an error because there's no API key.
 
 ## Full setup
 

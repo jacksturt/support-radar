@@ -50,8 +50,25 @@ test("SR-064 QA checklist: marks persist, filters work, Clear all resets", async
   await expect(row("SR-001").getByRole("button", { name: "Mark as passed" })).toHaveAttribute("aria-pressed", "true");
   await expect(row("SR-002").getByRole("button", { name: "Mark as failed" })).toHaveAttribute("aria-pressed", "true");
 
+  // Steps open from the labelled button or from the item's title, and close again.
+  const step = row("SR-004").getByText(/Click a "🎫 ticket #N" link/);
+  await expect(row("SR-004").getByRole("button", { name: "Show steps" })).toHaveText(/Steps \(4\)/);
   await row("SR-004").getByRole("button", { name: "Show steps" }).click();
-  await expect(row("SR-004").getByText(/Click a "🎫 ticket #N" link/)).toBeVisible();
+  await expect(step).toBeVisible();
+  await expect(row("SR-004").getByRole("button", { name: "Hide steps" })).toHaveAttribute("aria-expanded", "true");
+  await row("SR-004").getByRole("button", { name: /^The ticket link opens the ticket/ }).click();
+  await expect(step).toBeHidden();
+  await page.getByRole("button", { name: "Expand all steps" }).click();
+  await expect(step).toBeVisible();
+  await expect(row("SR-064").getByText(/Expand all steps/).first()).toBeVisible();
+  await page.getByRole("button", { name: "Collapse all steps" }).click();
+  await expect(step).toBeHidden();
+
+  // The search also looks inside the steps.
+  await page.getByPlaceholder("Filter items…").fill("net-internals");
+  await expect(row("SR-031")).toBeVisible();
+  await expect(row("SR-001")).toHaveCount(0);
+  await page.getByPlaceholder("Filter items…").fill("");
 
   await page.getByLabel("Phase").selectOption("live");
   await expect(row("SR-001")).toHaveCount(0);
@@ -73,7 +90,8 @@ test("SR-064 QA checklist: marks persist, filters work, Clear all resets", async
   await page.getByLabel("Result").selectOption("all");
 
   page.once("dialog", (d) => void d.accept());
-  await page.getByRole("button", { name: "Clear all" }).click();
+  // exact: item titles are buttons too, and SR-064's own title contains "Clear all".
+  await page.getByRole("button", { name: "Clear all", exact: true }).click();
   await expect(page.getByText(/^0 \/ \d+ passed/)).toBeVisible();
   await expect(row("SR-001").getByRole("button", { name: "Mark as passed" })).toHaveAttribute("aria-pressed", "false");
 });

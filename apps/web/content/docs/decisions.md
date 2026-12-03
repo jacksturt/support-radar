@@ -51,6 +51,7 @@ Each entry has the same parts:
 | Environments | Production on `main`; a PR environment per pull request, with the bot and Linear off | Previews need real Discord traffic | A second Discord app and test server for previews |
 | Linear | Automatic for urgent/high; a moderator can create any ticket's issue, assigned to them via Connect Linear | More teams, or a different triage workflow | Route by category; ticket edits synced |
 | CI | GitHub Actions runs typecheck + the e2e suite on every PR; both are required to merge, and Railway won't deploy `main` until they pass | A second contributor, or the suite passes ~10 minutes | Required reviews; shard the suite |
+| QA checklist | One item per feature; steps behind a labelled "Steps (N)" button, with "Expand all steps" | Testers ask for a link to one item more than once a month, or the list passes ~200 items | `#SR-0NN` deep links; group or split the page |
 
 ## Transport and events
 
@@ -395,3 +396,12 @@ Each entry has the same parts:
 - **Not yet: test impact analysis.** Running only the tests a change can affect needs per-test coverage from the browser and the API (most of what the specs exercise is never imported by them, so Playwright's `--only-changed` can't see it), mapped down to the changed functions, with full runs for global files and on every push to `main`. About a day of work, to save a minute or two at 73 tests. Worth it past the trigger above.
 - **Move to:** shard Playwright across 2–4 runners (`--shard`), drop specs to a single database per worker for parallelism, and a smoke job triggered by Railway's GitHub deployment status that runs a few specs against the PR environment's URL.
 - **Effort:** small for sharding; medium for parallel databases.
+
+### The QA checklist: one item per feature, steps one click away
+
+- **Today:** `/checklist` (also `/dev/checklist`) lists every user-facing feature as an item with a stable `SR-` id, a phase (dashboard or live), its e2e status and numbered steps ([[apps/web/src/checklist/checklist-data.ts#export const CHECKLIST|CHECKLIST]]). Steps are collapsed so the list stays scannable: each row has a labelled **Steps (N)** button (the item's title opens them too), and **Expand all steps** opens every visible item for a full pass. Open steps span the whole row, not just the column beside the ✓ ✕ ! buttons, and long URLs and commands wrap, so they read on a phone ([[apps/web/src/checklist/ChecklistApp.tsx#function Row|Row]]). The search box also matches step text. Which items are open isn't saved; pass / fail / weird marks are, in this browser.
+- **Why:** the checklist is how a newcomer verifies the whole product before a demo, and the steps are the part they need. The first version hid them behind a bare "⌄" glyph at the far right, squeezed into a narrow column on phones, so it read as a list of titles. A labelled button with the step count says there's more; expand-all suits a full pass; collapsed by default keeps the ~100 items scannable.
+- **What it costs:** two clicks per item, or one long page with everything expanded; no deep link to a single item; open/closed state is lost on reload.
+- **Change when:** testers ask for a link to one item more than once a month (then open the item named in the URL hash), the list passes ~200 items (then group by area within sections, or split live and dashboard into separate pages), or an item's steps routinely run past ~8 (then split the item).
+- **Move to:** `#SR-0NN` deep links that open and scroll to the item; per-section expand; remembered open state alongside the marks.
+- **Effort:** small.

@@ -1,4 +1,5 @@
-// SR-001 – SR-006, SR-031, SR-070: loading, channels, the live feed and reconnect replay.
+// SR-001 – SR-006, SR-031, SR-070, SR-104, SR-105: loading, channels, the live feed,
+// reconnect replay, the "new messages" pill and unread dots.
 import pg from "pg";
 import { API_URL } from "./constants.js";
 import { E2E_DB, postMessage, sql } from "./db.js";
@@ -176,4 +177,44 @@ test("SR-031 a reconnect still receives an event that committed after a newer on
     await a.end();
     await b.end();
   }
+});
+
+test("SR-104 scrolled up, the feed stays put and offers the new messages instead of jumping", async ({ page }) => {
+  await openDashboard(page);
+  // Enough extra messages that #help overflows the viewport whatever the seed holds.
+  for (let i = 0; i < 12; i++) await postMessage({ channel: "demo-help", author: "demo-powder", content: `filler message ${i} to make the feed scroll` });
+  await expect(page.getByText("filler message 11 to make the feed scroll")).toBeVisible();
+
+  const scroller = page.locator("main div.overflow-y-auto");
+  await scroller.evaluate((el) => {
+    el.scrollTop = 0;
+    el.dispatchEvent(new Event("scroll"));
+  });
+  const text = `arrived while reading ${Date.now()}`;
+  await postMessage({ channel: "demo-help", author: "demo-powder", content: text });
+  const pill = page.getByRole("button", { name: "1 new message ↓" });
+  await expect(pill).toBeVisible();
+  expect(await scroller.evaluate((el) => el.scrollTop)).toBeLessThan(50);
+
+  await pill.click();
+  await expect(pill).toBeHidden();
+  await expect(page.getByText(text)).toBeInViewport();
+});
+
+test("SR-105 a channel opened earlier shows an unread dot when a message arrives there", async ({ page }) => {
+  await openDashboard(page);
+  const nav = page.locator("nav:visible").first();
+  const general = nav.getByRole("button", { name: /general$/ });
+  await general.click();
+  await expect(page.getByText("$MOONBAG launching NOW").first()).toBeVisible();
+  await nav.getByRole("button", { name: /help$/ }).click();
+  await expect(general.getByTitle("New messages")).toHaveCount(0);
+
+  const text = `unread e2e message ${Date.now()}`;
+  await postMessage({ channel: "demo-general", author: "demo-powder", content: text });
+  await expect(general.getByTitle("New messages")).toBeVisible();
+
+  await general.click();
+  await expect(page.getByText(text)).toBeVisible();
+  await expect(general.getByTitle("New messages")).toHaveCount(0);
 });
