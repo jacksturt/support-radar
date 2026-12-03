@@ -108,7 +108,7 @@ flowchart LR
 
 ### Unanswered filter
 
-A filter in the Tickets tab, next to Active and Closed: every Active ticket whose card says "no reply" (`answer_state` = `unanswered`), any priority, thread or not, in the usual ticket order. The card's tag and the filter share one predicate, so the two can't disagree. A reply in the ticket's Discord thread from anyone but the asker marks it "💬 answered in thread" and takes it out. Wrong-answer tickets aren't in it; they show ⚠️ on their cards under Active.
+A filter in the Tickets tab, next to Active and Closed: every Active ticket whose card says "no reply" (`answer_state` = `unanswered`), any priority, thread or not, in the usual ticket order. The card's tag and the filter share one predicate, so the two can't disagree. A Discord reply from anyone but the asker, in the ticket's thread or with Reply on its message, marks it "💬 replied" and takes it out. Wrong-answer tickets aren't in it; they show ⚠️ on their cards under Active.
 
 ### Reply assist
 
