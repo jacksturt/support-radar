@@ -28,7 +28,7 @@ test("SR-024 tickets with a Linear issue show its identifier and link", async ({
   await expect(row).toContainText("◆ RAI-42");
   await row.click();
   // The Linear app (linear://), with the website as "in browser" next to it (SR-101).
-  await expect(page.getByRole("link", { name: /RAI-42 in Linear/ })).toHaveAttribute("href", "linear://example/issue/RAI-42");
+  await expect(page.getByRole("link", { name: /RAI-42 in Linear ↗/ })).toHaveAttribute("href", "linear://example/issue/RAI-42");
 });
 
 test("SR-025 moving the issue to Done in Linear resolves the ticket live; reopening brings it back", async ({ page, request }) => {

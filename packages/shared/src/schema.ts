@@ -240,7 +240,7 @@ export const incidents = pgTable("incidents", {
 
 export const modActions = pgTable("mod_actions", {
   id: serial("id").primaryKey(),
-  type: text("type").notNull(), // open_thread | timeout | ban | grant_role
+  type: text("type").notNull(), // open_thread | join_thread | timeout | ban | grant_role
   targetAuthorId: text("target_author_id"),
   ticketId: integer("ticket_id"),
   params: jsonb("params").$type<Record<string, unknown>>().notNull().default({}),

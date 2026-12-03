@@ -54,6 +54,13 @@ export function openInApp(webUrl: string): void {
   window.location.href = appUrl(webUrl);
 }
 
+/** The visible text of a link's children, for the "in browser" link's accessible name. */
+function textOf(node: ReactNode): string {
+  if (typeof node === "string" || typeof node === "number") return String(node);
+  if (Array.isArray(node)) return node.map(textOf).join("");
+  return "";
+}
+
 const appName = (webUrl: string) => (LINEAR_WEB.test(webUrl) ? "Linear" : "Discord");
 
 /**
@@ -66,22 +73,31 @@ export function AppLink({
   className = "text-sky-300 hover:underline",
   title,
   fallbackClassName = "font-normal text-ink-500 hover:text-ink-300 hover:underline",
+  onClick,
 }: {
   url: string;
   children: ReactNode;
   className?: string;
   title?: string;
   fallbackClassName?: string;
+  /** Runs on a click of either link, alongside the navigation (it must not wait for anything). */
+  onClick?: () => void;
 }) {
   const app = appName(url);
   const phone = isPhoneOrTablet();
   return (
     <>
-      <a href={appHref(url)} className={className} title={title ?? `Open it in the ${app} app`} {...(phone ? { target: "_blank", rel: "noreferrer" } : {})}>
+      <a href={appHref(url)} onClick={onClick} className={className} title={title ?? `Open it in the ${app} app`} {...(phone ? { target: "_blank", rel: "noreferrer" } : {})}>
         {children}
       </a>
       {!phone && (
-        <a href={url} target="_blank" rel="noreferrer" className={fallbackClassName} title={`The same page on ${app === "Linear" ? "linear.app" : "discord.com"}`}>
+        <a
+          href={url}
+          target="_blank"
+          rel="noreferrer"
+          onClick={onClick}
+          aria-label={`${textOf(children).replace(/\s*↗\s*$/, "").trim()} in browser`}
+          className={fallbackClassName} title={`The same page on ${app === "Linear" ? "linear.app" : "discord.com"}`}>
           in browser
         </a>
       )}
@@ -90,10 +106,12 @@ export function AppLink({
 }
 
 /** "Open in Discord ↗" (the app) with "in browser" (discord.com) beside it. */
-export function DiscordLinks({ url, label = "Open in Discord ↗" }: { url: string; label?: string }) {
+export function DiscordLinks({ url, label = "Open in Discord ↗", onClick }: { url: string; label?: string; onClick?: () => void }) {
   return (
     <span className="flex items-center gap-2 font-medium normal-case tracking-normal">
-      <AppLink url={url}>{label}</AppLink>
+      <AppLink url={url} onClick={onClick}>
+        {label}
+      </AppLink>
     </span>
   );
 }

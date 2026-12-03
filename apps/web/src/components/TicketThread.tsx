@@ -67,7 +67,8 @@ export function TicketThread({
         )}
         {ticket.threadUrl && (
           <span className="ml-auto">
-            <DiscordLinks url={ticket.threadUrl} />
+            {/* Signed in, a click also asks the bot to add this moderator to the thread (SR-101). */}
+            <DiscordLinks url={ticket.threadUrl} onClick={isAdmin ? () => void api(`/api/tickets/${ticket.id}/open-thread`, { method: "POST", admin: true }).catch(() => {}) : undefined} />
           </span>
         )}
       </h3>

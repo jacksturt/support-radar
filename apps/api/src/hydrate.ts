@@ -336,13 +336,27 @@ export function toModAction(m: typeof modActions.$inferSelect): ModActionDTO {
   };
 }
 
+/**
+ * A join_thread request (a click on an existing thread's link) is only worth an
+ * Audit row once the bot has added the moderator or failed to. Until then it's
+ * hidden, and when they were already in the thread the bot deletes it.
+ */
+const isUnfinishedJoin = (m: { type: string; status: string }) => m.type === "join_thread" && (m.status === "pending" || m.status === "running");
+
 export async function modActionById(id: number): Promise<ModActionDTO | null> {
   const m = await db.query.modActions.findFirst({ where: (t, { eq }) => eq(t.id, id) });
-  return m ? toModAction(m) : null;
+  return m && !isUnfinishedJoin(m) ? toModAction(m) : null;
 }
 
 export async function recentModActions(): Promise<ModActionDTO[]> {
-  return (await db.select().from(modActions).orderBy(desc(modActions.id)).limit(25)).map(toModAction);
+  return (
+    await db
+      .select()
+      .from(modActions)
+      .where(sql`not (${modActions.type} = 'join_thread' and ${modActions.status} in ('pending', 'running'))`)
+      .orderBy(desc(modActions.id))
+      .limit(25)
+  ).map(toModAction);
 }
 
 export async function simRunById(id: number): Promise<SimRunDTO | null> {

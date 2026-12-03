@@ -6,6 +6,9 @@ import { ReplyAssist } from "./ReplyAssist";
 import { HistoryLink } from "./MessageHistory";
 import { AppLink, openInApp } from "./AppLinks";
 
+/** After "Open ticket thread in Discord", how long the drawer will still open the new thread in the app by itself. */
+const OPEN_IN_APP_WITHIN_MS = 15_000;
+
 const PRIORITY_ORDER: Record<string, number> = { urgent: 0, high: 1, medium: 2, low: 3 };
 /** Sort rank: the ticket's priority, raised to at least high when a scam is aimed at the asker. */
 const rank = (t: TicketDTO) => Math.min(PRIORITY_ORDER[t.priority] ?? 9, t.scamTargeted ? PRIORITY_ORDER.high! : 9);
@@ -426,6 +429,8 @@ export function AuditLog({ actions, authors, onOpenAuthor }: { actions: ModActio
               <span className="text-ink-100">
                 {a.type === "open_thread" ? (
                   `Open thread for ticket #${a.ticketId}`
+                ) : a.type === "join_thread" ? (
+                  `Join thread for ticket #${a.ticketId}`
                 ) : !a.targetAuthorId ? (
                   (AUDIT_VERB[a.type] ?? a.type)
                 ) : (
@@ -524,19 +529,31 @@ export function TicketDrawer({
 
   const setStatus = (status: string) => api(`/api/tickets/${ticket.id}/status`, { body: { status }, admin: true }).catch((e) => onError(e.message));
   // The API only queues the request: the bot makes the thread (and adds this moderator)
-  // afterwards. When ticket.changed brings the thread's link back, open it in the Discord app.
-  const openWhenReady = useRef(false);
+  // afterwards. When ticket.changed brings the thread's link back, open it in the Discord app,
+  // for the ticket that was clicked and only while the click is recent (the badge covers the rest).
+  // The drawer isn't remounted when another ticket opens in it, so a switch forgets the request.
+  const openWhenReady = useRef<{ ticketId: number; at: number } | null>(null);
   useEffect(() => {
-    if (openWhenReady.current && ticket.threadUrl) {
-      openWhenReady.current = false;
-      openInApp(ticket.threadUrl);
+    openWhenReady.current = null;
+    setRequested(false);
+  }, [ticket.id]);
+  useEffect(() => {
+    const want = openWhenReady.current;
+    if (want?.ticketId === ticket.id && ticket.threadUrl) {
+      openWhenReady.current = null;
+      if (Date.now() - want.at < OPEN_IN_APP_WITHIN_MS) openInApp(ticket.threadUrl);
     }
-  }, [ticket.threadUrl]);
+  }, [ticket.id, ticket.threadUrl]);
+  // A click on an existing thread's link also asks the bot to add this moderator (it does nothing
+  // if they're in it already). In the background: the link opens straight away.
+  const joinThread = () => {
+    if (isAdmin) api(`/api/tickets/${ticket.id}/open-thread`, { method: "POST", admin: true }).catch(() => {});
+  };
   const openThread = () => {
-    openWhenReady.current = true;
+    openWhenReady.current = { ticketId: ticket.id, at: Date.now() };
     setRequested(true);
     api(`/api/tickets/${ticket.id}/open-thread`, { method: "POST", admin: true }).catch((e) => {
-      openWhenReady.current = false;
+      openWhenReady.current = null;
       setRequested(false);
       onError(e.message);
     });
@@ -599,6 +616,7 @@ export function TicketDrawer({
                 {ticket.engineer.threadUrl && (
                   <AppLink
                     url={ticket.engineer.threadUrl}
+                    onClick={joinThread}
                     title="Open the thread in the Discord app"
                     className="rounded-md px-2 py-1 text-sky-200 ring-1 ring-sky-400/40 hover:bg-sky-500/10"
                     fallbackClassName="px-1 py-1 text-ink-500 hover:text-ink-300 hover:underline"
@@ -621,6 +639,7 @@ export function TicketDrawer({
               <span className="flex items-center gap-2 text-xs">
                 <AppLink
                   url={ticket.threadUrl}
+                  onClick={joinThread}
                   title="Open the thread in the Discord app"
                   className="rounded-md bg-emerald-500/10 px-2.5 py-1.5 text-emerald-300 ring-1 ring-emerald-500/30 hover:bg-emerald-500/20"
                 >

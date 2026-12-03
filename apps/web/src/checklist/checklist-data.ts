@@ -253,7 +253,7 @@ export const CHECKLIST: ChecklistSection[] = [
         detail:
           "On a computer every Discord link is discord://-/… and the Linear link is linear://…, with the website as \"in browser\". On a phone they stay https links, which the installed app picks up (a custom scheme without the app is an error in Safari), so there is no \"in browser\". Whether the app really opens is SR-102.",
         e2e: "covered",
-        e2eNote: "e2e/app-links.spec.ts (hrefs and fallbacks in the drawer on desktop and on an iPhone; the thread button's request to open discord://… once the simulated bot sets the thread, read off DevTools); e2e/linear.spec.ts (SR-024's Linear href)",
+        e2eNote: "e2e/app-links.spec.ts (hrefs and fallbacks in the drawer on desktop and on an iPhone; the thread button's request to open discord://… once the simulated bot sets the thread, read off DevTools; a click on an existing thread's links sends the join request, and the bot's real runModAction with a stand-in thread adds a moderator who isn't in it and leaves no Audit row for one who is); e2e/linear.spec.ts (SR-024's Linear href)",
         steps: [
           OPEN,
           'In the Tickets tab, open a ticket that shows "✓ Thread open in Discord ↗" and one with "◆ RAI-n in Linear ↗" (with demo data none has either: use SR-017 and SR-047 against the live dashboard first).',
@@ -263,6 +263,7 @@ export const CHECKLIST: ChecklistSection[] = [
           UNLOCK,
           'Open a ticket without a thread and click "Open ticket thread in Discord". It says "Opening thread…" until the bot has made the thread, then turns into "✓ Thread open in Discord ↗" and the browser asks to open Discord (or Discord comes to the front).',
           'Open the dashboard on a phone (or in a browser emulating one, with a phone user agent): the same links are https links and there is no "in browser".',
+          'Signed in, on a ticket that already has a thread, click "✓ Thread open in Discord ↗" (or its "in browser"): the link opens at once, and the browser\'s network tab shows a POST to /api/tickets/<id>/open-thread. Signed in with the admin token it answers {"joined":false} and the "Audit" tab gets no row.',
         ],
       },
       {
@@ -884,6 +885,8 @@ export const CHECKLIST: ChecklistSection[] = [
           'On a computer without the Discord app (or after declining "Open Discord?"), click "✓ Thread open in Discord ↗": nothing breaks and the dashboard stays put; "in browser" opens the thread on discord.com.',
           'On an iPhone with Discord and Linear installed, open the dashboard in Safari and open a ticket: tap "✓ Thread open in Discord ↗" and "◆ RAI-n in Linear ↗". Each opens its app on the thread or issue. Repeat in Chrome on Android.',
           'On a phone without the Linear app, tap "◆ RAI-n in Linear ↗": the issue opens on linear.app in a new tab, with no "address is invalid" error.',
+          'A second moderator, signed in with "Sign in with Discord" and not in the thread (best on a private /ticket thread, SR-080), clicks "✓ Thread open in Discord ↗": Discord opens on the thread and within a few seconds they are in it and can read it. The "Audit" tab shows "Join thread for ticket #N", done, "added <their name> to the thread".',
+          'The same moderator clicks the badge again: the thread opens and the "Audit" tab gets no new row (they were already in it). `railway logs --service bot` shows "join_thread: nothing to do".',
         ],
       },
       {
