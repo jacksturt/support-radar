@@ -269,10 +269,10 @@ Each entry has the same parts:
 
 ### Organisations (mocked)
 
-- **Today:** a moderator tags a member with their customer organisation from the profile ([[apps/web/src/components/AuthorProfile.tsx#function OrgEditor|OrgEditor]], stored in `authors.org`). Tickets show "🏢 Acme Rockets", and a ticket's drawer lists the organisation's other open tickets.
+- **Today:** a moderator tags a member with their customer organisation from the profile ([[apps/web/src/components/AuthorProfile.tsx#function OrgEditor|OrgEditor]], stored in `authors.org`), picking an org already in use or typing a new one. Tickets show "🏢 Acme Rockets", and a ticket's drawer lists the organisation's other open tickets.
 - **Why:** one problem often involves several people from one team: one reports it, a colleague adds detail an hour later. Seeing them together stops two engineers working the same outage for one customer. Real organisations need Discord linked to Railway accounts, which is out of reach for a demo, so a moderator sets it.
 - **What it costs:** it's manual and only as good as the moderator's knowledge; one org per person; nothing checks it.
-- **Change when:** Discord members can be linked to Railway accounts (the org comes from their Railway team, read-only); orgs need plan or spend context; one person works for several customers.
+- **Change when:** Discord members can be linked to Railway accounts (the org comes from their Railway team, read-only); orgs need plan or spend context; one person works for several customers. For the org picker ([[apps/api/src/index.ts#app.get("/api/orgs"|GET /api/orgs]], a `group by` over every member): add an index on `authors.org`, or cache the list, once `authors` passes ~50k rows or `/api/orgs` p95 goes over 100 ms; replace the chips with a server-side typeahead past ~50 distinct orgs.
 - **Move to:** a `/link` command with Railway OAuth, an `organizations` table synced from Railway, and org-level priority (a Pro team's outage outranks a hobby question).
 - **Effort:** large, and needs Railway's cooperation.
 

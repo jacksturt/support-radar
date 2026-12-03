@@ -28,6 +28,7 @@ import type {
   MessageDTO,
   MessageHistoryDTO,
   ModActionDTO,
+  OrgDTO,
   SimRunDTO,
   StatsDTO,
   TicketDTO,
@@ -581,4 +582,15 @@ export async function iops(): Promise<IopsDTO> {
     wrongAnswerShare: r.answers ? r.wrong / r.answers : null,
     resolvedPerDay: round1(r.resolved / IOPS_WINDOW_DAYS),
   };
+}
+
+/** Every organisation in use, most members first: the profile's org picker suggests these. */
+export async function orgList(): Promise<OrgDTO[]> {
+  const members = sql<number>`count(*)::int`;
+  return db
+    .select({ name: sql<string>`${schema.authors.org}`, members })
+    .from(schema.authors)
+    .where(sql`${schema.authors.org} is not null`)
+    .groupBy(schema.authors.org)
+    .orderBy(desc(members), asc(schema.authors.org));
 }
