@@ -1,4 +1,4 @@
-// SR-019 – SR-023, SR-029, SR-093, SR-100: the phone layout (iPhone 13 viewport, touch). See TESTING.md.
+// SR-019 – SR-023, SR-029, SR-064, SR-093, SR-100: the phone layout (iPhone 13 viewport, touch). See TESTING.md.
 import { sql } from "./db.js";
 import { expect, openDashboard, panel, test } from "./helpers.js";
 
@@ -107,4 +107,18 @@ test("SR-029 docs pages fit a phone screen", async ({ page }) => {
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
     expect(overflow, path).toBeLessThanOrEqual(0);
   }
+});
+
+test("SR-064 on a phone, the QA checklist's steps open full width and wrap inside the screen", async ({ page }) => {
+  await page.goto("/checklist");
+  await expect(page.getByRole("heading", { name: "QA checklist" })).toBeVisible();
+  // SR-026 has a long curl command and SR-031 a chrome:// URL: the widest unbroken text in the list.
+  await page.getByRole("button", { name: "Expand all steps" }).click();
+  await expect(page.locator('[data-item="SR-026"]').getByText(/curl -X POST/)).toBeVisible();
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  expect(overflow).toBeLessThanOrEqual(0);
+  // The steps use the row's full width, not just the column beside the ✓ ✕ ! buttons.
+  const row = await page.locator('[data-item="SR-031"]').boundingBox();
+  const steps = await page.locator("#SR-031-steps").boundingBox();
+  expect(steps!.width).toBeGreaterThan(row!.width * 0.9);
 });

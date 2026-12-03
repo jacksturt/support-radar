@@ -80,7 +80,7 @@ test("SR-097 the changelog: one entry per PR, the days before PRs by day, and ev
 
   // PR entries: newest PR first, all above the daily history, each linking its own PR.
   const prNumbers = prEntries.map((t) => Number(t.match(/^PR #(\d+)/)![1]));
-  for (const n of [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 14, 17, 18, 20]) expect(prNumbers).toContain(n);
+  for (const n of [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 14, 17, 18, 19, 20]) expect(prNumbers).toContain(n);
   // PRs merged into another PR's branch are told in that PR's entry, not on their own.
   for (const n of [15, 16]) expect(prNumbers).not.toContain(n);
   expect(prNumbers).toEqual([...prNumbers].sort((a, b) => b - a));
