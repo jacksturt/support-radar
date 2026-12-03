@@ -4,7 +4,7 @@
 // ticketThreadParent run against the e2e database with stand-in Discord
 // objects (the Discord side itself is SR-096), and the API and browser pick
 // the rows up as they would from the deployed bot.
-import type { Channel, Message } from "discord.js";
+import { MessageReferenceType, type Channel, type Message } from "discord.js";
 import { API_URL } from "./constants.js";
 import { sql, E2E_DB } from "./db.js";
 import { ADMIN_TOKEN, expect, openDashboard, panel, test, unlockAdmin } from "./helpers.js";
@@ -113,7 +113,7 @@ test("SR-095 a ticket's Discord thread shows in the drawer for moderators only, 
   await expect(section.getByText("Sign in to read the thread", { exact: false })).toBeVisible();
   await expect(section.getByRole("listitem")).toHaveCount(0);
   await expect(page.getByText("still 502ing after the rollback")).toHaveCount(0);
-  await expect(section.getByRole("link", { name: /Open in Discord/ })).toHaveAttribute("href", APP_LINK);
+  await expect(section.getByRole("link", { name: /Open in Discord ↗/ })).toHaveAttribute("href", APP_LINK);
   await expect(section.getByRole("button", { name: "Refresh" })).toHaveCount(0);
   await drawer.getByRole("button", { name: "Close", exact: true }).click();
 
@@ -126,9 +126,9 @@ test("SR-095 a ticket's Discord thread shows in the drawer for moderators only, 
   await expect(section.getByRole("listitem").nth(1)).toContainText("still 502ing after the rollback");
 
   // Discord links open the Discord app (discord://), with the website as a fallback.
-  await expect(section.getByRole("link", { name: /Open in Discord/ })).toHaveAttribute("href", APP_LINK);
-  await expect(section.getByRole("link", { name: "in browser" })).toHaveAttribute("href", WEB_LINK);
-  await expect(drawer.getByRole("link", { name: /Thread open in Discord/ })).toHaveAttribute("href", APP_LINK);
+  await expect(section.getByRole("link", { name: /Open in Discord ↗/ })).toHaveAttribute("href", APP_LINK);
+  await expect(section.getByRole("link", { name: "Open in Discord in browser", exact: true })).toHaveAttribute("href", WEB_LINK);
+  await expect(drawer.getByRole("link", { name: /Thread open in Discord ↗/ })).toHaveAttribute("href", APP_LINK);
 
   // A new message shows on Refresh...
   expect(await ingestMessage(discordMessage(STAFF, "looking into it now, can you share the deployment id?", 1), { selfId: SELF, parentChannelId: PARENT })).toBe(true);
@@ -180,9 +180,9 @@ test("SR-095 a ticket thread with no messages yet says so", async ({ page }) => 
   await expect(other.getByRole("region", { name: "Thread" })).toHaveCount(0);
 });
 
-test("SR-098 a reply in a ticket's thread from anyone but the asker answers it: the card says so and it leaves Unanswered, live and on boot", async ({ page }) => {
+test("SR-098 a Discord reply from anyone but the asker, in the ticket's thread or to its message in the channel, answers it: the card says so and it leaves Unanswered, live and on boot", async ({ page }) => {
   const { ingestMessage } = await import("../apps/bot/src/ingest.js");
-  const { markThreadReplies } = await import("../apps/bot/src/answers.js");
+  const { markReplies } = await import("../apps/bot/src/answers.js");
   const { db } = await import("@radar/shared");
   const [{ author_id: asker }] = await sql<{ author_id: string }>("select author_id from tickets where id = 2");
   const ASKER = { id: asker!, username: "fiona-a-feature-fan", name: "fiona-a-feature-fan" };
@@ -209,7 +209,8 @@ test("SR-098 a reply in a ticket's thread from anyone but the asker answers it: 
   const opts = { selfId: SELF, parentChannelId: "demo-billing" };
   expect(await ingestMessage({ ...discordMessage(BOT, "🎫 Ticket #2 picked up", 3), channelId: T2 } as never, opts)).toBe(true);
   expect(await ingestMessage({ ...discordMessage(ASKER, "thanks, I was charged twice on the 1st", 2), channelId: T2 } as never, opts)).toBe(true);
-  await page.waitForTimeout(500);
+  const state = async (id: number) => (await sql<{ answer_state: string }>("select answer_state from tickets where id = $1", [id]))[0]!.answer_state;
+  expect(await state(2)).toBe("unanswered");
   await expect(rows.filter({ hasText: "Duplicate Pro plan charge" })).toContainText("no reply");
 
   // Staff replies in the thread: the card flips live and leaves Unanswered.
@@ -223,14 +224,57 @@ test("SR-098 a reply in a ticket's thread from anyone but the asker answers it: 
   ]);
 
   // Boot: the sweep fixes #4 from the reply already stored.
-  expect(await db.transaction((tx) => markThreadReplies(tx))).toEqual([4]);
+  expect(await db.transaction((tx) => markReplies(tx))).toEqual([4]);
   await expect(rows).toHaveCount(2);
   await expect(p.getByText("502 errors after deploy")).toHaveCount(0);
 
-  // Under Active both show "💬 answered in thread".
+  // In the channel: a Discord reply to the ticket's message counts, whatever the analyzer makes of it.
+  const firstMessage = async (ticketId: number) =>
+    (await sql<{ discord_id: string }>("select m.discord_id from tickets t join messages m on m.id = t.message_ids[1] where t.id = $1", [ticketId]))[0]!.discord_id;
+  const channelReply = (author: typeof STAFF, replyTo: string, content: string) =>
+    ({ ...discordMessage(author, content, 0), channelId: "demo-deployments", reference: { messageId: replyTo } }) as never;
+  const chOpts = { selfId: SELF };
+  // A reply to a message that isn't part of any ticket does nothing.
+  const [{ discord_id: notTicket }] = await sql<{ discord_id: string }>("select discord_id from messages where author_id = 'demo-sparticus' limit 1");
+  expect(await ingestMessage(channelReply(STAFF, notTicket!, "please don't post that here"), chOpts)).toBe(true);
+  // Neither does the asker replying to their own question (#5 is fiona's).
+  const q5 = await firstMessage(5);
+  expect(await ingestMessage(channelReply(ASKER, q5, "still failing, any update?"), chOpts)).toBe(true);
+  // Nor does a forward of the question: Discord sets a reference on forwards too, but it isn't a reply.
+  const forward = { ...discordMessage(STAFF, "", 0), channelId: "demo-general", reference: { messageId: q5, type: MessageReferenceType.Forward } } as never;
+  expect(await ingestMessage(forward, chOpts)).toBe(true);
+  expect(await state(5)).toBe("unanswered");
+  expect((await sql<{ n: number }>("select count(*)::int as n from messages where reply_to_discord_id = $1", [q5]))[0]!.n).toBe(1); // only the asker's own reply
+  await expect(rows).toHaveCount(2);
+  // Staff replies to #5's question: it leaves Unanswered live.
+  expect(await ingestMessage(channelReply(STAFF, q5, "checking us-west now"), chOpts)).toBe(true);
+  await expect(rows).toHaveCount(1);
+  await expect(p.getByText("Healthchecks failing in us-west")).toHaveCount(0);
+
+  // Boot: a channel reply stored before this rule, to a question since deleted, still counts.
+  const q3 = await firstMessage(3);
+  await sql("update messages set deleted_at = now() where discord_id = $1", [q3]);
+  await sql(
+    `insert into messages (discord_id, channel_id, author_id, content, reply_to_discord_id, created_at, analysis_status)
+     values ('e2e-old-channel-reply', 'demo-deployments', 'e2e-mia', 'rolling back the edge proxy now', $1, now() - interval '30 minutes', 'skipped')`,
+    [q3],
+  );
+  const [before] = await sql<{ updated_at: string }>("select updated_at::text from tickets where id = 3");
+  expect(await db.transaction((tx) => markReplies(tx))).toEqual([3]);
+  // The sweep leaves updated_at alone, so an old ticket doesn't look fresh (loose answer linking, merge window, order).
+  expect((await sql<{ updated_at: string }>("select updated_at::text from tickets where id = 3"))[0]).toEqual(before);
+  await expect(p.getByText("Every active ticket has a reply.")).toBeVisible();
+
+  // Under Active they all show "💬 replied".
   await p.getByRole("button", { name: "Active", exact: true }).click();
-  await expect(rows.filter({ hasText: "Duplicate Pro plan charge" })).toContainText("💬 answered in thread");
-  await expect(rows.filter({ hasText: "502 errors after deploy" })).toContainText("💬 answered in thread");
+  for (const title of ["Duplicate Pro plan charge", "502 errors after deploy", "Healthchecks failing in us-west", "Production 502s after deploy"])
+    await expect(rows.filter({ hasText: title })).toContainText("💬 replied");
   // Running the sweep again changes nothing.
-  expect(await db.transaction((tx) => markThreadReplies(tx))).toEqual([]);
+  expect(await db.transaction((tx) => markReplies(tx))).toEqual([]);
+
+  // A checked verdict still wins: an answer checked later overrides "replied", and a reply never overrides a verdict.
+  await sql("update tickets set answer_state = 'wrong_answer', updated_at = now() where id = 5");
+  await sql("insert into events (type, ref_id) values ('ticket.changed', '5')");
+  expect(await ingestMessage(channelReply(STAFF, q5, "one more thing"), chOpts)).toBe(true);
+  await expect(rows.filter({ hasText: "Healthchecks failing in us-west" })).toContainText("possibly wrong answer");
 });

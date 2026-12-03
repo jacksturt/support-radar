@@ -67,6 +67,8 @@ export const messages = pgTable(
     index("messages_channel_created_idx").on(t.channelId, t.createdAt),
     index("messages_author_created_idx").on(t.authorId, t.createdAt),
     index("messages_analysis_status_idx").on(t.analysisStatus),
+    // Replies to a message: answer linking and markReplies (a Discord reply answers a ticket).
+    index("messages_reply_to_idx").on(t.replyToDiscordId),
   ],
 );
 
@@ -151,7 +153,7 @@ export const tickets = pgTable(
     channelId: text("channel_id").notNull(),
     messageIds: bigint("message_ids", { mode: "number" }).array().notNull().default([]),
     discordThreadId: text("discord_thread_id"),
-    // unanswered | answered (verified correct) | wrong_answer | unverified | replied (a human replied in the ticket's thread; not checked)
+    // unanswered | answered (verified correct) | wrong_answer | unverified | replied (a human replied on Discord, by reply or in the ticket's thread; not checked)
     answerState: text("answer_state").notNull().default("unanswered"),
     // Talk to an Engineer (/engineer, apps/bot/src/engineer.ts). The member's
     // private thread is stored in discordThreadId; these hold the rest.
@@ -240,7 +242,7 @@ export const incidents = pgTable("incidents", {
 
 export const modActions = pgTable("mod_actions", {
   id: serial("id").primaryKey(),
-  type: text("type").notNull(), // open_thread | timeout | ban | grant_role
+  type: text("type").notNull(), // open_thread | join_thread | timeout | ban | grant_role
   targetAuthorId: text("target_author_id"),
   ticketId: integer("ticket_id"),
   params: jsonb("params").$type<Record<string, unknown>>().notNull().default({}),

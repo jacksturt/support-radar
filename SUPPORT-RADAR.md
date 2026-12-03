@@ -108,7 +108,7 @@ flowchart LR
 
 ### Unanswered filter
 
-A filter in the Tickets tab, next to Active and Closed: every Active ticket whose card says "no reply" (`answer_state` = `unanswered`), any priority, thread or not, in the usual ticket order. The card's tag and the filter share one predicate, so the two can't disagree. A reply in the ticket's Discord thread from anyone but the asker marks it "💬 answered in thread" and takes it out. Wrong-answer tickets aren't in it; they show ⚠️ on their cards under Active.
+A filter in the Tickets tab, next to Active and Closed: every Active ticket whose card says "no reply" (`answer_state` = `unanswered`), any priority, thread or not, in the usual ticket order. The card's tag and the filter share one predicate, so the two can't disagree. A Discord reply from anyone but the asker, in the ticket's thread or with Reply on its message, marks it "💬 replied" and takes it out. Wrong-answer tickets aren't in it; they show ⚠️ on their cards under Active.
 
 ### Reply assist
 
@@ -261,10 +261,26 @@ See [FUTURE.md](FUTURE.md): helper badges, docs and thread suggestions, customer
 
 ## Changelog
 
-In the spirit of Railway's weekly changelog, but daily. The full entries live in the app at [/docs/changelog](https://web-production-53dfcafc.up.railway.app/docs/changelog) ([source](apps/web/content/docs/changelog.md)).
+In the spirit of Railway's changelog: one entry per merged pull request since PR #1, and one per day for the history before that (below). The full entries live in the app at [/docs/changelog](https://web-production-53dfcafc.up.railway.app/docs/changelog) ([source](apps/web/content/docs/changelog.md)).
 
 | # | Date | Headline |
 |---|---|---|
+| PR #20 | 2026-12-03 | The journey, in my own words |
+| PR #18 | 2026-12-03 | Discord and Linear links open the apps |
+| PR #17 | 2026-12-03 | Any Discord reply marks a ticket replied (re-lands #16) |
+| PR #14 | 2026-12-03 | Ticket threads in the drawer (with #15: Unanswered matches "no reply") |
+| PR #13 | 2026-12-03 | Sort tickets by Newest |
+| PR #11 | 2026-12-03 | Unanswered is a filter in Tickets |
+| PR #10 | 2026-12-03 | Moderate the scammer from the 🚨 alert |
+| PR #9 | 2026-12-03 | Pick an existing organisation |
+| PR #8 | 2026-12-03 | The test suite in three parts |
+| PR #7 | 2026-12-03 | Every member name opens their profile |
+| PR #6 | 2026-12-03 | Docs brought up to date |
+| PR #5 | 2026-12-03 | Open thread adds you |
+| PR #4 | 2026-12-03 | Building with agents |
+| PR #3 | 2026-12-02 | Required checks on main |
+| PR #2 | 2026-12-02 | Nothing ships red |
+| PR #1 | 2026-12-01 | Bans follow Discord |
 | #0005 | 2026-12-01 | Helpers, repeat issues (Trends), IOPS, edit history, notifications, resync |
 | #0004 | 2026-11-30 | Bad actor profiles, a stream that always comes back, Sturt's Station |
 | #0003 | 2026-11-28 | Talk to an Engineer, Linear sync, a dashboard for your phone, docs in the app |

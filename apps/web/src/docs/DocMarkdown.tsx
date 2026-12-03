@@ -17,6 +17,35 @@ export function slugifyHeading(text: string): string {
     .replace(/\s+/g, "-");
 }
 
+// Same de-duplication as docs-plugin.ts, so the "On this page" links land:
+// repeated headings ("Fixes and improvements" on every daily changelog entry) get
+// -1, -2, ... like GitHub. Assigned on the HTML tree, in document order.
+type HastNode = { type: string; tagName?: string; value?: string; properties?: Record<string, unknown>; children?: HastNode[] };
+
+function hastText(n: HastNode): string {
+  if (n.type === "text") return n.value ?? "";
+  // Code-ref chips render without their label text, and docs-plugin.ts drops [[ ]] from heading text.
+  if (n.tagName === "a" && String(n.properties?.href ?? "").startsWith("coderef:")) return "";
+  return (n.children ?? []).map(hastText).join("");
+}
+
+function rehypeHeadingIds() {
+  return (tree: HastNode) => {
+    const seen = new Set<string>();
+    const walk = (n: HastNode) => {
+      if (n.type === "element" && (n.tagName === "h2" || n.tagName === "h3")) {
+        const base = slugifyHeading(hastText(n));
+        let id = base;
+        for (let i = 1; seen.has(id); i++) id = `${base}-${i}`;
+        seen.add(id);
+        n.properties = { ...n.properties, id };
+      }
+      n.children?.forEach(walk);
+    };
+    walk(tree);
+  };
+}
+
 function textOf(node: ReactNode): string {
   if (node == null || typeof node === "boolean") return "";
   if (typeof node === "string" || typeof node === "number") return String(node);
@@ -89,6 +118,7 @@ export function DocMarkdown({ markdown, refs, onNavigate, searchable = false }: 
   return (
     <ReactMarkdown
       remarkPlugins={[remarkGfm]}
+      rehypePlugins={[rehypeHeadingIds]}
       // Content is ours (repo markdown), and "coderef:N" must survive the default transform.
       urlTransform={(url) => url}
       components={{
@@ -116,13 +146,13 @@ export function DocMarkdown({ markdown, refs, onNavigate, searchable = false }: 
             </a>
           );
         },
-        h2: ({ children }) => (
-          <h2 id={slugifyHeading(textOf(children))} className="scroll-mt-20">
+        h2: ({ id, children }) => (
+          <h2 id={id} className="scroll-mt-20">
             {children}
           </h2>
         ),
-        h3: ({ children }) => (
-          <h3 id={slugifyHeading(textOf(children))} className="scroll-mt-20">
+        h3: ({ id, children }) => (
+          <h3 id={id} className="scroll-mt-20">
             {children}
           </h3>
         ),
