@@ -41,6 +41,7 @@ Each entry has the same parts:
 | Discord commands | `/engineer` talks, `/ticket` files, `/e-ticket` turns a talk into a ticket | Engineers forget `/e-ticket` | Offer a draft automatically when a thread goes quiet |
 | Self-serve help | Keyword match on a hand-picked docs index + earlier correct answers | Questions often get no match or the wrong page | Search Railway's docs (or embeddings) with Claude picking the best links |
 | Organisations | A moderator tags members with an org | Railway accounts can be linked | Org from the linked Railway team |
+| Member profiles | Every member name on the dashboard opens their profile; from a ticket it stacks over it | Panels stack three deep often enough that people lose their place | A panel stack with a back button |
 | Incident rule | 3 people in 10 minutes | Three reports in ten minutes is normal on a busy day | A per-category baseline (alert on a jump above normal) |
 | Moderation | Suggest only; a person acts | Raids outpace moderators | Automatic timeouts only for conclusive floods, reversible and audited |
 | Replies | Reply assist, copy-only | Never for AI-written text | Relay human-written replies from the dashboard |
@@ -300,6 +301,15 @@ Each entry has the same parts:
 - **What it costs:** Discord posts a "<bot> added <moderator> to the thread" line, so the member sees who picked it up; moderators who only wanted to start the thread for someone else still get added.
 - **Change when:** moderators ask to open threads on behalf of a colleague (add an "assign to" picker), or the member-facing "added" lines are judged noise (more than one per thread, regularly).
 - **Move to:** an assignee on the ticket, with the bot adding the assignee instead of the clicker.
+- **Effort:** small.
+
+### Member profiles open from anywhere
+
+- **Today:** the rule is "if you can read a member's name, it opens their profile" ([[apps/web/src/components/AuthorProfile.tsx#export function AuthorProfile|AuthorProfile]]). One component, [[apps/web/src/components/ui.tsx#export function ProfileName|ProfileName]], renders the name everywhere: feed messages and their reply previews (plus the avatar, kept out of the tab order), ticket cards, Unanswered rows, the member acted on in Audit, and in the ticket drawer the asker, every message, every community answer and a scam poster. Rows that open something else (an Unanswered question) use a stretched link: the row's main button covers the row with an overlay and the name is a sibling button above it, so buttons never nest and the card's button no longer includes the asker's name. Ticket cards skip the overlay (it would hide the tag tooltips): the open-ticket button fills the row and the name sits beside it. From the drawer the profile stacks on top of the ticket: closing it (× or Escape) returns to the ticket, and Escape closes only the top panel. Not linked: moderators in Audit ("by …", not necessarily members), the author line inside message history, and names inside sentences in the drawer (the 🚨 banner's "aimed at …" and the asker in "📚 The bot offered"); the same names are linked a few lines away.
+- **Why:** moderators need to tag an ordinary member's organisation and read their history, not only bad actors' and helpers'. Stacking keeps the ticket's reply-assist draft, which is a paid Claude call, and the moderator's place in the ticket.
+- **What it costs:** two panels can be open at once; on a phone the profile covers the ticket until it's closed. More tab stops per row (one per name), and a mis-click on a name opens the profile instead of the ticket.
+- **Change when:** panels get stacked three deep (a profile opening a ticket opening a profile) often enough that people lose their place, or keyboard users report the extra tab stops slow them down in long lists.
+- **Move to:** a panel stack with a back button instead of overlays; a roving tab index in long lists.
 - **Effort:** small.
 
 ### Moderation stays suggestion-only

@@ -1,7 +1,7 @@
 import type { AuthorDTO, ChannelDTO, MessageDTO, ModActionDTO, TicketDTO, TicketReplyDTO, UnansweredDTO } from "@radar/shared/dto";
 import { useEffect, useState } from "react";
 import { api } from "../api";
-import { Avatar, Button, cx, Empty, LabelChip, PriorityBadge, timeAgo, useTick } from "./ui";
+import { Avatar, Button, cx, Empty, LabelChip, PriorityBadge, ProfileName, timeAgo, useTick } from "./ui";
 import { ReplyAssist } from "./ReplyAssist";
 import { HistoryLink } from "./MessageHistory";
 
@@ -35,7 +35,10 @@ const VERDICT: Record<string, { label: string; className: string }> = {
   failed: { label: "check failed", className: "bg-ink-700 text-ink-500" },
 };
 
-export function TicketList({ tickets, onOpen }: { tickets: TicketDTO[]; onOpen: (id: number) => void }) {
+/** A row's main button covers the whole row (stretched link), so a sibling name button can sit inside the row without nesting buttons. Only for rows with no title tooltips: the overlay hides them. */
+const STRETCH = "after:absolute after:inset-0 after:content-['']";
+
+export function TicketList({ tickets, onOpen, onOpenAuthor }: { tickets: TicketDTO[]; onOpen: (id: number) => void; onOpenAuthor?: (authorId: string) => void }) {
   useTick();
   const [showClosed, setShowClosed] = useState(false);
   const visible = tickets
@@ -70,12 +73,10 @@ export function TicketList({ tickets, onOpen }: { tickets: TicketDTO[]; onOpen: 
         ))}
       </div>
       {visible.length === 0 && <Empty>{showClosed ? "No closed tickets." : "No tickets yet. They appear when someone asks for help."}</Empty>}
+      <ul>
       {visible.map((t) => (
-        <button
-          key={t.id}
-          onClick={() => onOpen(t.id)}
-          className={cx("block w-full border-b border-ink-800/70 px-3 py-2.5 text-left hover:bg-ink-850", t.answerState === "wrong_answer" && "bg-amber-500/5")}
-        >
+        <li key={t.id} className={cx("flex items-start border-b border-ink-800/70 hover:bg-ink-850", t.answerState === "wrong_answer" && "bg-amber-500/5")}>
+        <button onClick={() => onOpen(t.id)} className="min-w-0 flex-1 px-3 py-2.5 text-left">
           <div className="flex items-center gap-2">
             {t.scamTargeted && (
               <span className="shrink-0 rounded bg-red-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-red-200" title="A scam-labeled message replied to or mentioned this person">
@@ -93,8 +94,6 @@ export function TicketList({ tickets, onOpen }: { tickets: TicketDTO[]; onOpen: 
           <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 whitespace-nowrap text-[11px] text-ink-500">
             <span>#{t.id}</span>
             <span>{t.category.replace("_", " ")}</span>
-            <span>·</span>
-            <span className="max-w-[10rem] truncate text-ink-300">{t.author.displayName}</span>
             {t.author.org && <OrgTag org={t.author.org} />}
             <span>·</span>
             <span>{timeAgo(t.updatedAt)}</span>
@@ -107,7 +106,11 @@ export function TicketList({ tickets, onOpen }: { tickets: TicketDTO[]; onOpen: 
             </span>
           </div>
         </button>
+        {/* The asker, top right: a sibling of the open-ticket button, never inside it. */}
+        <ProfileName author={t.author} onOpen={onOpenAuthor} className="mr-3 mt-3 max-w-[6rem] shrink-0 truncate text-[11px] text-ink-300 md:max-w-[9rem]" />
+        </li>
       ))}
+      </ul>
     </div>
   );
 }
@@ -392,12 +395,14 @@ export function Unanswered({
   tickets,
   onJump,
   onOpenTicket,
+  onOpenAuthor,
 }: {
   version: number;
   channels: ChannelDTO[];
   tickets: TicketDTO[];
   onJump: (channelId: string) => void;
   onOpenTicket: (id: number) => void;
+  onOpenAuthor?: (authorId: string) => void;
 }) {
   const wrong = tickets.filter((t) => t.answerState === "wrong_answer" && (t.status === "suggested" || t.status === "open"));
   const [items, setItems] = useState<UnansweredDTO[] | null>(null);
@@ -416,12 +421,14 @@ export function Unanswered({
     <div className="border-b border-amber-500/30 bg-amber-500/5">
       <p className="px-3 pt-2 text-[11px] font-semibold text-amber-300">⚠️ Answered, but the answer looks wrong. Worse than no answer.</p>
       {wrong.map((t) => (
-        <button key={t.id} onClick={() => onOpenTicket(t.id)} className="block w-full px-3 py-2 text-left hover:bg-ink-850">
-          <div className="text-sm font-medium">{t.title}</div>
+        <div key={t.id} className="relative px-3 py-2 hover:bg-ink-850">
+          <button onClick={() => onOpenTicket(t.id)} className={cx("block w-full text-left text-sm font-medium", STRETCH)}>
+            {t.title}
+          </button>
           <div className="text-[11px] text-ink-500">
-            #{t.id} · {t.author.displayName}
+            #{t.id} · <ProfileName author={t.author} onOpen={onOpenAuthor} className="relative z-[1]" />
           </div>
-        </button>
+        </div>
       ))}
     </div>
   );
@@ -437,16 +444,18 @@ export function Unanswered({
       {wrongSection}
       <p className="px-3 pt-2 text-[11px] text-ink-500">Questions with no reply, mention or answer from anyone else, oldest first.</p>
       {items.map(({ message, waitingMinutes }) => (
-        <button key={message.id} onClick={() => onJump(message.channelId)} className="block w-full border-b border-ink-800/70 px-3 py-2.5 text-left hover:bg-ink-850">
+        <div key={message.id} className="relative border-b border-ink-800/70 px-3 py-2.5 hover:bg-ink-850">
           <div className="flex items-center gap-2 text-xs">
-            <span className="font-medium text-ink-100">{message.author.displayName}</span>
+            <ProfileName author={message.author} onOpen={onOpenAuthor} className="relative z-[1] font-medium text-ink-100" />
             <span className="text-ink-500">in #{name(message.channelId)}</span>
             <span className={cx("ml-auto font-semibold tabular-nums", waitingMinutes >= 15 ? "text-red-300" : waitingMinutes >= 5 ? "text-amber-300" : "text-ink-300")}>
               waiting {waitingMinutes}m
             </span>
           </div>
-          <div className="mt-1 line-clamp-2 text-sm text-ink-300">{message.content}</div>
-        </button>
+          <button onClick={() => onJump(message.channelId)} title="Show this channel in the feed" className={cx("mt-1 line-clamp-2 w-full text-left text-sm text-ink-300", STRETCH)}>
+            {message.content}
+          </button>
+        </div>
       ))}
     </div>
   );
@@ -454,7 +463,7 @@ export function Unanswered({
 
 const AUDIT_VERB: Record<string, string> = { timeout: "Timeout", ban: "Ban", unban: "Unbanned:", rejoin: "Rejoined after a ban:", grant_role: "Helper role for" };
 
-export function AuditLog({ actions, authors }: { actions: ModActionDTO[]; authors: Record<string, AuthorDTO> }) {
+export function AuditLog({ actions, authors, onOpenAuthor }: { actions: ModActionDTO[]; authors: Record<string, AuthorDTO>; onOpenAuthor?: (authorId: string) => void }) {
   useTick();
   if (!actions.length) return <Empty>No moderator actions yet.</Empty>;
   return (
@@ -465,9 +474,19 @@ export function AuditLog({ actions, authors }: { actions: ModActionDTO[]; author
           <div key={a.id} className="border-b border-ink-800/70 px-3 py-2 text-xs">
             <div className="flex items-center gap-2">
               <span className={cx("font-semibold", a.status === "done" ? "text-emerald-400" : a.status === "failed" ? "text-red-400" : "text-amber-300")}>{a.status}</span>
-              <span className="text-ink-100">{a.type === "open_thread"
-                  ? `Open thread for ticket #${a.ticketId}`
-                  : `${AUDIT_VERB[a.type] ?? a.type} ${authors[a.targetAuthorId ?? ""]?.displayName ?? a.targetAuthorId}`}</span>
+              <span className="text-ink-100">
+                {a.type === "open_thread" ? (
+                  `Open thread for ticket #${a.ticketId}`
+                ) : !a.targetAuthorId ? (
+                  (AUDIT_VERB[a.type] ?? a.type)
+                ) : (
+                  <>
+                    {AUDIT_VERB[a.type] ?? a.type}{" "}
+                    {/* The member acted on (the moderator below is not linked: moderators aren't necessarily members). */}
+                    <ProfileName author={{ id: a.targetAuthorId, displayName: authors[a.targetAuthorId]?.displayName ?? "unknown member" }} onOpen={onOpenAuthor} />
+                  </>
+                )}
+              </span>
               <span className="ml-auto text-ink-500">{timeAgo(a.requestedAt)}</span>
             </div>
             {a.requestedBy && <div className="mt-0.5 text-ink-400">by {a.requestedBy}</div>}
@@ -511,6 +530,7 @@ export function TicketDrawer({
   onOpenAuthor,
   onOpenHistory,
   onOpenTicket,
+  covered = false,
   linear = null,
 }: {
   ticket: TicketDTO;
@@ -522,8 +542,10 @@ export function TicketDrawer({
   onClose: () => void;
   onError: (m: string) => void;
   onOpenTicket?: (id: number) => void;
-  /** Open someone's Bad actors profile (from the scam list). */
+  /** Open someone's profile: the asker, a community answerer, or a scam poster. It stacks over this drawer. */
   onOpenAuthor?: (authorId: string) => void;
+  /** A profile or history panel is open on top: Escape closes that, not this drawer. */
+  covered?: boolean;
   onOpenHistory: (messageId: number) => void;
 }) {
   const [messages, setMessages] = useState<MessageDTO[]>([]);
@@ -541,6 +563,12 @@ export function TicketDrawer({
       .catch(() => {});
     // updatedAt changes whenever a reply is linked or checked
   }, [ticket.id, ticket.messageIds.length, ticket.updatedAt, ticket.scamTargeted]);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && !covered && onClose();
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [covered, onClose]);
 
   const setStatus = (status: string) => api(`/api/tickets/${ticket.id}/status`, { body: { status }, admin: true }).catch((e) => onError(e.message));
   const openThread = () => {
@@ -587,13 +615,7 @@ export function TicketDrawer({
                   {scams.map((m) => (
                     <div key={m.id} className="rounded-md bg-ink-950/50 px-2.5 py-2 text-ink-100 ring-1 ring-red-500/30">
                       <div className="mb-0.5 flex items-center gap-2 text-[11px] text-red-200/80">
-                        {onOpenAuthor ? (
-                          <button className="font-semibold text-red-200 hover:underline" onClick={() => onOpenAuthor(m.author.id)} title="Open their Bad actors profile">
-                            {m.author.displayName}
-                          </button>
-                        ) : (
-                          <span className="font-semibold text-red-200">{m.author.displayName}</span>
-                        )}
+                        <ProfileName author={m.author} onOpen={onOpenAuthor} className="font-semibold text-red-200" />
                         <span>· {timeAgo(m.createdAt)}</span>
                       </div>
                       <div className="whitespace-pre-wrap break-words">{m.content}</div>
@@ -672,16 +694,22 @@ export function TicketDrawer({
           </div>
 
           <section>
-            <h3 className="mb-2 text-xs font-semibold uppercase tracking-wider text-ink-500">From {ticket.author.displayName}</h3>
-            <div className="space-y-2">
+            <h3 className="mb-2 text-xs font-semibold uppercase tracking-wider text-ink-500">
+              From <ProfileName author={ticket.author} onOpen={onOpenAuthor} className="hover:text-ink-100" />
+            </h3>
+            <ul className="space-y-2">
               {messages.map((m) => (
-                <div key={m.id} className="rounded-lg bg-ink-850 p-3 text-sm ring-1 ring-ink-800">
-                  <div className="mb-1 text-[11px] text-ink-500">{timeAgo(m.createdAt)}</div>
+                <li key={m.id} className="rounded-lg bg-ink-850 p-3 text-sm ring-1 ring-ink-800">
+                  <div className="mb-1 flex items-center gap-2 text-[11px] text-ink-500">
+                    {/* Each message names its author: a merged ticket can hold other people's messages. */}
+                    <ProfileName author={m.author} onOpen={onOpenAuthor} className="font-medium text-ink-300" />
+                    <span>{timeAgo(m.createdAt)}</span>
+                  </div>
                   {m.deletedAt ? <HistoryLink msg={m} onOpen={onOpenHistory} /> : m.content}
                   {!m.deletedAt && m.revisions > 0 && <HistoryLink msg={m} onOpen={onOpenHistory} className="ml-1" />}
-                </div>
+                </li>
               ))}
-            </div>
+            </ul>
           </section>
 
           <section>
@@ -697,7 +725,7 @@ export function TicketDrawer({
                   return (
                     <div key={r.id} className={cx("rounded-lg bg-ink-850 p-3 text-sm ring-1", r.verdict === "incorrect" ? "ring-amber-500/40" : "ring-ink-800")}>
                       <div className="mb-1 flex items-center gap-2 text-[11px] text-ink-500">
-                        <span className="font-medium text-ink-300">{r.message.author.displayName}</span>
+                        <ProfileName author={r.message.author} onOpen={onOpenAuthor} className="font-medium text-ink-300" />
                         <span>{timeAgo(r.message.createdAt)}</span>
                         <span className={cx("ml-auto rounded px-1.5 py-0.5 text-[10px] font-semibold", v.className)}>{v.label}</span>
                       </div>

@@ -4,7 +4,7 @@
 // be driven from a test.
 import type { Message } from "discord.js";
 import { E2E_DB, sql } from "./db.js";
-import { expect, openDashboard, test, unlockAdmin } from "./helpers.js";
+import { expect, openDashboard, panel, test, unlockAdmin } from "./helpers.js";
 
 // Point the bot code at the e2e database before it's imported.
 process.env.DATABASE_URL = E2E_DB;
@@ -77,7 +77,7 @@ test("SR-071 editing or deleting a flagged message saves the old text and adds r
 
   // Now over 25: flagged, with the behavior signals on their profile.
   await page.getByRole("button", { name: /^Bad actors/ }).click();
-  await page.getByRole("button", { name: /trinny-a-troll/ }).click();
+  await panel(page).getByRole("button", { name: /trinny-a-troll/ }).click();
   const profile = page.getByRole("complementary", { name: "Profile: trinny-a-troll" });
   await expect(profile.getByText("FLAGGED", { exact: true })).toBeVisible();
   await expect(profile.getByText("Edited after flag")).toBeVisible();

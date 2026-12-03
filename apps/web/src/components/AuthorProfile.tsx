@@ -1,5 +1,6 @@
-// Bad actors → click a member: who they are, their risk over time, their flagged
-// messages first, then everything they've said in the watched channels.
+// Any member's profile, opened from Bad actors, Helpers, a feed avatar or name, or
+// a name in a ticket: who they are, their organisation, their risk over time (if
+// any), their flagged messages first, then everything they've said.
 import type { AuthorDTO, AuthorProfileDTO, ChannelDTO, MessageDTO, ModActionDTO, RiskEventDTO } from "@radar/shared/dto";
 import { BEHAVIOR_SIGNALS, FLAG_THRESHOLD, HELPER_THRESHOLD, HELPER_WINDOW_DAYS, RISK_HALF_LIFE_HOURS } from "@radar/shared/taxonomy";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -19,6 +20,7 @@ export function AuthorProfile({
   onJump,
   onOpenHistory,
   onClose,
+  covered = false,
 }: {
   authorId: string;
   /**
@@ -35,6 +37,8 @@ export function AuthorProfile({
   onJump: (channelId: string) => void;
   onOpenHistory: (messageId: number) => void;
   onClose: () => void;
+  /** A panel (message history) is open on top: Escape belongs to it. */
+  covered?: boolean;
 }) {
   useTick(30_000);
   const [profile, setProfile] = useState<AuthorProfileDTO | null>(null);
@@ -57,10 +61,10 @@ export function AuthorProfile({
   const author = live ?? profile?.author;
 
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && !covered && onClose();
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
+  }, [covered, onClose]);
 
   const channelName = (id: string) => channels.find((c) => c.id === id)?.name ?? "unknown";
   // A message can carry several risk events (its labels, then "edited after flag").
@@ -147,23 +151,26 @@ export function AuthorProfile({
               profile.riskEvents.length ? (
                 <RiskChart events={profile.riskEvents} onPick={showMessage} />
               ) : (
-                <p className="text-sm text-ink-500">No flagged messages, so no risk has been recorded.</p>
+                <p className="text-sm text-ink-500">Nothing flagged, so no risk has been recorded.</p>
               )
             ) : (
               <div className="h-[150px] animate-pulse rounded bg-ink-800/50" />
             )}
-            <p className="mt-1 text-[11px] text-ink-500">
-              Each flagged message adds label weight × confidence; the score halves every {RISK_HALF_LIFE_HOURS}h. Flagged at {FLAG_THRESHOLD}. Click a dot to find its message.
-            </p>
+            {(!profile || profile.riskEvents.length > 0) && (
+              <p className="mt-1 text-[11px] text-ink-500">
+                Each flagged message adds label weight × confidence; the score halves every {RISK_HALF_LIFE_HOURS}h. Flagged at {FLAG_THRESHOLD}. Click a dot to find its message.
+              </p>
+            )}
           </section>
 
           {failed && !profile && <Empty>Couldn't load this profile.</Empty>}
 
           {profile && (
             <>
-              <section>
-                <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-ink-500">Flagged messages ({flagged.length})</h3>
-                {flagged.length ? (
+              {/* Ordinary members have nothing flagged: skip the empty section (the stat above says 0). */}
+              {flagged.length > 0 && (
+                <section>
+                  <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-ink-500">Flagged messages ({flagged.length})</h3>
                   <div className="space-y-2">
                     {flagged.map((m) => (
                       <MessageRow
@@ -179,10 +186,8 @@ export function AuthorProfile({
                       />
                     ))}
                   </div>
-                ) : (
-                  <p className="text-sm text-ink-500">Nothing flagged.</p>
-                )}
-              </section>
+                </section>
+              )}
 
               <section>
                 <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-ink-500">

@@ -323,8 +323,12 @@ export function App() {
   const memberActions = useAuthorActions(notify);
   const notifyPrefs = useNotifyPrefs();
   useNotifications(state, notifyPrefs.prefs, (n) => {
-    if (n.open.ticketId) setTicketId(n.open.ticketId);
-    else if (n.open.authorId) setProfileId(n.open.authorId);
+    // Clear whatever is stacked above the ticket drawer, or the ticket opens hidden behind it.
+    setHistoryId(null);
+    if (n.open.ticketId) {
+      setProfileId(null);
+      setTicketId(n.open.ticketId);
+    } else if (n.open.authorId) setProfileId(n.open.authorId);
     else setPane("feed");
   });
 
@@ -512,6 +516,7 @@ export function App() {
             channelName={channel?.name ?? ""}
             onOpenTicket={setTicketId}
             onOpenHistory={setHistoryId}
+            onOpenAuthor={setProfileId}
           />
         </main>
 
@@ -535,14 +540,14 @@ export function App() {
             ))}
           </div>
           <div className="min-h-0 flex-1 overflow-y-auto">
-            {tab === "tickets" && <TicketList tickets={tickets} onOpen={setTicketId} />}
+            {tab === "tickets" && <TicketList tickets={tickets} onOpen={setTicketId} onOpenAuthor={setProfileId} />}
             {tab === "actors" && <BadActors authors={authors} actions={Object.values(state.modActions)} isAdmin={isAdmin} act={memberActions} onOpen={setProfileId} />}
             {tab === "helpers" && <Helpers version={state.version} actions={Object.values(state.modActions)} isAdmin={isAdmin} onOpen={setProfileId} onError={notify} />}
             {tab === "trends" && <Trends version={state.version} onOpenTicket={setTicketId} />}
             {tab === "unanswered" && (
-              <Unanswered version={state.version} channels={state.channels} tickets={tickets} onJump={jumpToChannel} onOpenTicket={setTicketId} />
+              <Unanswered version={state.version} channels={state.channels} tickets={tickets} onJump={jumpToChannel} onOpenTicket={setTicketId} onOpenAuthor={setProfileId} />
             )}
-            {tab === "audit" && <AuditLog actions={Object.values(state.modActions)} authors={state.authors} />}
+            {tab === "audit" && <AuditLog actions={Object.values(state.modActions)} authors={state.authors} onOpenAuthor={setProfileId} />}
           </div>
         </aside>
       </div>
@@ -570,23 +575,6 @@ export function App() {
         ))}
       </nav>
 
-      {profileId && (
-        <AuthorProfile
-          key={profileId}
-          authorId={profileId}
-          live={state.authors[profileId]}
-          channels={state.channels}
-          actions={Object.values(state.modActions)}
-          isAdmin={isAdmin}
-          act={memberActions}
-          onJump={(id) => {
-            setProfileId(null);
-            jumpToChannel(id);
-          }}
-          onOpenHistory={setHistoryId}
-          onClose={() => setProfileId(null)}
-        />
-      )}
       {ticket && <TicketDrawer
           ticket={ticket}
           tickets={Object.values(state.tickets)}
@@ -595,12 +583,30 @@ export function App() {
           linear={authConfig?.linear ? { assignee: moderator?.linear?.name ?? null } : null}
           onClose={() => setTicketId(null)}
           onError={notify}
-          onOpenAuthor={(id) => {
-            setTicketId(null);
-            setProfileId(id);
-          }}
+          // The profile stacks over the ticket (rendered after it), so closing it returns here with any reply draft intact.
+          onOpenAuthor={setProfileId}
+          covered={Boolean(profileId) || historyId != null}
           onOpenHistory={setHistoryId}
         />}
+      {profileId && (
+        <AuthorProfile
+          key={profileId}
+          authorId={profileId}
+          covered={historyId != null}
+          live={state.authors[profileId]}
+          channels={state.channels}
+          actions={Object.values(state.modActions)}
+          isAdmin={isAdmin}
+          act={memberActions}
+          onJump={(id) => {
+            setProfileId(null);
+            setTicketId(null);
+            jumpToChannel(id);
+          }}
+          onOpenHistory={setHistoryId}
+          onClose={() => setProfileId(null)}
+        />
+      )}
       {historyId != null && (
         <MessageHistory messageId={historyId} version={historyVersion(historyId)} isAdmin={isAdmin} onClose={() => setHistoryId(null)} />
       )}

@@ -1,4 +1,4 @@
-// SR-019 – SR-023: the phone layout (iPhone 13 viewport, touch). See TESTING.md.
+// SR-019 – SR-023, SR-029, SR-093: the phone layout (iPhone 13 viewport, touch). See TESTING.md.
 import { expect, openDashboard, test } from "./helpers.js";
 
 test("SR-019 nothing overflows sideways and the bottom bar is shown", async ({ page }) => {
@@ -57,6 +57,30 @@ test("SR-023 a ticket opens full-width over the triage pane", async ({ page }) =
   await expect(heading).toBeInViewport();
   const width = await page.locator("aside").filter({ has: heading }).evaluate((el) => el.getBoundingClientRect().width);
   expect(width).toBe(page.viewportSize()!.width);
+});
+
+test("SR-093 tapping an avatar in the feed opens the profile full width, and closing it returns to the feed", async ({ page }) => {
+  await openDashboard(page);
+  await page.locator("main").getByRole("button", { name: "Open newton-a-newcomer's profile" }).first().click();
+  const profile = page.getByRole("complementary", { name: "Profile: newton-a-newcomer" });
+  await expect(profile).toBeInViewport();
+  const box = await profile.boundingBox();
+  expect(box!.width).toBeGreaterThanOrEqual(page.viewportSize()!.width - 1);
+  await profile.getByRole("button", { name: "Close", exact: true }).click();
+  await expect(profile).toHaveCount(0);
+  await expect(page.getByText(/^hi all! how do i connect my node app/)).toBeVisible();
+});
+
+test("SR-093 on a phone, a name in a ticket opens the profile over it, and closing it shows the ticket again", async ({ page }) => {
+  await openDashboard(page, "/#triage");
+  await page.getByRole("button").filter({ hasText: "Duplicate Pro plan charge" }).click();
+  const drawer = page.locator("aside").filter({ has: page.getByRole("heading", { name: "Duplicate Pro plan charge" }) });
+  await drawer.getByRole("heading", { name: /^From fiona-a-feature-fan/ }).getByRole("button").click();
+  const profile = page.getByRole("complementary", { name: "Profile: fiona-a-feature-fan" });
+  await expect(profile).toBeInViewport();
+  await profile.getByRole("button", { name: "Close", exact: true }).click();
+  await expect(profile).toHaveCount(0);
+  await expect(drawer.getByRole("heading", { name: "Duplicate Pro plan charge" })).toBeInViewport();
 });
 
 test("SR-029 docs pages fit a phone screen", async ({ page }) => {
