@@ -53,7 +53,7 @@ test("SR-066 /e-ticket makes one 🛠 ticket from an /engineer thread, and runni
   await expect(drawer.getByText(/From an \/engineer conversation/)).toBeVisible();
   await expect(drawer.getByText("Engineer asked for the connection string format.", { exact: false })).toBeVisible();
   await expect(drawer.getByText("Project: https://railway.com/project/example")).toBeVisible();
-  await expect(drawer.getByRole("link", { name: /Open the conversation/ })).toHaveAttribute("href", /\/111111111111111111$/);
+  await expect(drawer.getByRole("link", { name: "Open the conversation ↗", exact: true })).toHaveAttribute("href", /\/111111111111111111$/);
   await expect(drawer.getByText("✓ Thread open in Discord")).toBeVisible();
   await page.getByRole("button", { name: "Close", exact: true }).click();
 
