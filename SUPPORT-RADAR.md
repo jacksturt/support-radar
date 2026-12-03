@@ -1,6 +1,6 @@
 # STURT'S STATION: Features, Architecture and Decisions
 
-The long-form companion to the [README](README.md): what the system does, how each part works, why it was built that way, and what changed when. Checked against the code on `main` on 2026-11-28. If this file and the code disagree, the code wins. Please fix this file.
+The long-form companion to the [README](README.md): what the system does, how each part works, why it was built that way, and what changed when. Fully checked against the code on `main` on 2026-11-28; auth, CI and configuration updated on 2026-12-03. If this file and the code disagree, the code wins. Please fix this file.
 
 **Live:** [dashboard](https://web-production-53dfcafc.up.railway.app) · [API health](https://api-production-ea6c4345.up.railway.app/healthz) · Railway project `support-radar` (production)
 
@@ -151,7 +151,7 @@ People who asked for help and have had no reply, mention or answer, oldest first
 |---|---|
 | Desktop | Discord-like three columns: channels · feed · triage (Tickets, Bad actors, Unanswered, Audit). Header stats: msgs/min, mood over 1h, open tickets, flagged, AI spend today. |
 | Mobile | One pane at a time with a bottom **Feed / Triage** bar (open-ticket count, red dot for flagged users or wrong answers). A Discord-style **left channel drawer** opened by ☰ or a swipe from the left edge. The stats row scrolls sideways, and the layout leaves room for the notch and home bar. `/#triage` deep-links to triage. |
-| Admin | One shared `ADMIN_TOKEN` entered in the Admin drawer and remembered in localStorage. Anyone can watch; only moderators act. |
+| Admin | **Sign in with Discord**: anyone who can moderate the Discord server can act, and the Audit tab records who. The `ADMIN_TOKEN` remains for scripts and previews. Anyone can watch; only moderators act. |
 
 ### Engineering docs (`/docs`)
 
@@ -193,7 +193,10 @@ Seven persona bots (Founder Fred, newton-a-newcomer, powder-a-poweruser, fiona-a
 | `WATCH_CHANNEL_IDS` | bot | Optional allow-list. |
 | `ENGINEER_ROLE_ID` | bot | Optional: staff role for `/engineer`. |
 | `PERSONA_TOKENS` | simulator | JSON map of persona → token. |
-| `ADMIN_TOKEN` | api | Moderator bearer token. |
+| `ADMIN_TOKEN` | api | Break-glass bearer token for scripts and previews; moderators sign in with Discord. |
+| `DISCORD_CLIENT_ID`, `DISCORD_CLIENT_SECRET`, `SESSION_SECRET`, `PUBLIC_API_URL` | api | Sign in with Discord: the OAuth app, the session signing key, and the callback base. |
+| `LINEAR_CLIENT_ID`, `LINEAR_CLIENT_SECRET` | api | Connect Linear: issues a moderator creates are assigned to them. |
+| `LIVE_INTEGRATIONS` | api, bot, simulator | Unset: Discord and Linear on in production, off in PR environments. `on`/`off` overrides. |
 | `LINEAR_API_KEY`, `LINEAR_TEAM_KEY`, `LINEAR_WEBHOOK_SECRET` | api | Linear sync; off when the key is empty. |
 | `GUILD_ID` | api | Builds Discord message links in Linear issues. |
 | `PORT`, `CORS_ORIGINS` | api | CORS references the web domain. |
@@ -247,7 +250,7 @@ The in-app page [Decisions and when to change them](https://web-production-53dfc
 - **Privacy.** Content goes to a third-party LLM and is soft-deleted, not erased. A real deployment needs retention rules, a privacy notice and secret redaction.
 - **The flood queue has no priority.** A raid delays analysis of real questions; this needs per-author fairness in claims.
 - **Answer checking only knows what the model knows about Railway.** Linking answers to questions is heuristic, and so is "Unanswered".
-- **Admin auth is one shared token.** No per-moderator identity.
+- **Moderator access is all or nothing.** Anyone who can moderate the Discord server can do everything; no finer roles.
 - **Threads aren't streamed**, including ticket threads and `/engineer` threads.
 
 ## Roadmap

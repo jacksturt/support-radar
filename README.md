@@ -4,7 +4,9 @@ A Discord bot that streams a support community's messages into a live web dashbo
 
 Built for the Railway Senior Support Engineer take-home. The core brief is a bot that streams messages into a front-end through a back-end. I built that, then made the demo server feel like a real support community so the tool has something realistic to work on.
 
-**Live:** web https://web-production-53dfcafc.up.railway.app · API https://api-production-ea6c4345.up.railway.app/healthz · Discord test server invite: `<link>`
+**Live:** web https://web-production-53dfcafc.up.railway.app · API https://api-production-ea6c4345.up.railway.app/healthz
+
+**Access:** anyone can watch the dashboard. Acting on it (resolve, open a thread, timeout, ban) needs **Sign in with Discord** as a moderator of the demo server; ask me for an invite.
 
 **More docs:** [in-app engineering docs](https://web-production-53dfcafc.up.railway.app/docs) (`/docs`) · [SUPPORT-RADAR.md](SUPPORT-RADAR.md) (features, decisions log, changelog) · [QA checklist](https://web-production-53dfcafc.up.railway.app/dev/checklist) (`/dev/checklist`) · [e2e/README.md](e2e/README.md) (Playwright) · [FUTURE.md](FUTURE.md) (roadmap)
 
@@ -237,7 +239,7 @@ The whole project is defined as code in [`.railway/railway.ts`](.railway/railway
 | Service | Public domain | Start | Notes |
 |---|---|---|---|
 | Postgres | – | – | Railway template |
-| `api` | ✅ | `npm run start -w @radar/api` | Pre-deploy `npm run migrate`, healthcheck `/healthz` |
+| `api` | ✅ | `npm run start -w @radar/api` | Pre-deploy `npm run migrate && npm run seed:preview` (the seed only fills an empty preview database), healthcheck `/healthz` |
 | `bot` | – | `npm run start -w @radar/bot` | Exactly 1 replica, restart on failure (max 10) |
 | `simulator` | – | `npm run start -w @radar/simulator` | 1 replica, restart on failure (max 10) |
 | `web` | ✅ | `npm run start -w @radar/web` | Built with `npm run build -w @radar/web` |
@@ -250,10 +252,8 @@ railway add --database postgres
 for s in api bot simulator web; do railway add --service $s; done
 
 # Secrets live only in Railway. The IaC file keeps them with preserve().
-echo -n "$ANTHROPIC_API_KEY" | railway variable set --service api --stdin ANTHROPIC_API_KEY
-#   api:       ANTHROPIC_API_KEY, ADMIN_TOKEN
-#   bot:       DISCORD_TOKEN, GUILD_ID, ANTHROPIC_API_KEY
-#   simulator: PERSONA_TOKENS, GUILD_ID, ANTHROPIC_API_KEY
+# The full list per service is in /docs/operations (Configuration).
+printf %s "$ANTHROPIC_API_KEY" | railway variable set --service api --stdin ANTHROPIC_API_KEY
 
 # Generated *.up.railway.app domains can't be declared in IaC.
 railway domain --service api --port 8080
@@ -263,8 +263,9 @@ railway config plan    # preview
 railway config apply   # connects the repo, sets config + variables, deploys
 ```
 
-The variables that aren't secret are declared in the file as references: `DATABASE_URL` points at `Postgres.DATABASE_URL`, `VITE_API_URL` at `https://${{api.RAILWAY_PUBLIC_DOMAIN}}`, and the API's `CORS_ORIGINS` at the web domain. After that, every push to `main` redeploys.
+The variables that aren't secret are declared in the file as references: `DATABASE_URL` points at `Postgres.DATABASE_URL`, `VITE_API_URL` at `https://${{api.RAILWAY_PUBLIC_DOMAIN}}`, and the API's `CORS_ORIGINS` at the web domain. After that, every push to `main` redeploys, once CI is green.
 
+- **CI gates every deploy.** GitHub Actions runs typecheck and the full e2e suite on every PR (both required to merge), and every service has Railway's **Wait for CI** on, so a red commit never deploys. Pull requests also get a Railway PR environment with seeded data. See [/docs/operations](https://web-production-53dfcafc.up.railway.app/docs/operations#ci).
 - **Migrations** run as the api's pre-deploy command, so a failed migration blocks the deploy and the previous version keeps serving.
 - **Watch patterns** limit rebuilds to the service that changed (plus `packages/shared`), so a CSS tweak doesn't restart the Discord bot.
 - **The bot is pinned to one replica**, because Discord allows one gateway session per token.
@@ -290,7 +291,7 @@ The variables that aren't secret are declared in the file as references: `DATABA
 - **Cost and rate limits.** A raid of 10,000 messages is mostly caught by the pre-filter, and the daily budget is a hard stop, but the queue has no priority: a flood delays analysis of real questions. The fix would be per-author fairness in the claim query.
 - **The answer checker only knows what the model knows about Railway.** The prompt includes a short primer of Railway facts, but new or obscure features can be judged wrong when they're right, or the other way around. That's why "can't verify" exists, why nothing is ever removed or hidden automatically, and why a person decides what to do. Linking answers to tickets is also heuristic: an answer to a different question nearby can attach to the wrong ticket.
 - **"Unanswered" is a heuristic.** It counts replies, mentions and messages classified as answers within 15 minutes. A helpful reply that doesn't reference the person is missed, and an unrelated mention counts as an answer.
-- **Admin auth is one shared bearer token.** That's enough for a demo, not for a team. Real use needs Discord OAuth, per-moderator identity in the audit log, and role checks.
+- **Moderator access is all or nothing.** Anyone who can moderate the Discord server (owner, Administrator, Manage Server or Timeout Members) can do everything on the dashboard; there are no finer roles. The admin token still exists for scripts and previews, and an action taken with it isn't tied to a person.
 - **Threads aren't streamed** (ticket threads included). That's a small change in `isWatchable`, left out to keep the feed focused.
 - **Message Content is a privileged intent.** Bots in more than 100 servers need Discord's approval.
 
@@ -325,5 +326,7 @@ apps/web/src       dashboard
 A note on tooling: the plan was pnpm, but Node 26 no longer ships corepack, so I used npm workspaces. Railway's Railpack builds them the same way.
 
 ```
-.railway/railway.ts  Railway Infrastructure as Code (services, commands, variables)
+.railway/railway.ts        Railway Infrastructure as Code (services, commands, variables)
+.github/workflows/ci.yml   CI: typecheck + e2e on every PR and push to main
+CLAUDE.md, .claude/        rules, agents, /feature and a guard hook for building with Claude Code
 ```
