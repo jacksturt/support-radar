@@ -6,12 +6,13 @@ import {
   MessageFlags,
   Partials,
   PermissionFlagsBits,
+  type Channel,
   type Guild,
   type GuildBasedChannel,
   type Message,
   type TextChannel,
 } from "discord.js";
-import { db, emit, idleForever, listen, liveIntegrations, optionalEnv, railwayEnvironment, requireEnv, schema } from "@radar/shared";
+import { db, emit, idleForever, listen, liveIntegrations, optionalEnv, railwayEnvironment, requireEnv, schema, waitForMigrations } from "@radar/shared";
 import { notInArray } from "drizzle-orm";
 import { startAnalyzer } from "./analyzer.js";
 import { ENGINEER_CHANNEL, engineerCommand, handleEngineerCommand, handleEngineerModal } from "./engineer.js";
@@ -20,11 +21,17 @@ import { eTicketCommand, handleETicketCommand } from "./e-ticket.js";
 import { handleTicketCommand, handleTicketModal, ticketCommand } from "./requests.js";
 import { handleHelpButton, offerHelp } from "./self-serve.js";
 import { ingestDelete, ingestEdit, ingestMessage } from "./ingest.js";
+import { backfillTicketThreads, onTicketChanged, ticketThreadParent } from "./threads.js";
 import { runModAction, runPendingModActions } from "./mod-actions.js";
 
 // Previews (PR environments) copy production's variables, including the
 // Discord token: logging in there would take over production's session.
 if (!liveIntegrations()) await idleForever(`bot stays offline in the ${railwayEnvironment()} environment (LIVE_INTEGRATIONS=on overrides)`);
+
+// The api's pre-deploy runs migrations; a bot that starts first would fail every
+// insert and claim against the old schema. Wait before logging in or claiming:
+// the boot backfill then catches up on what was posted meanwhile.
+await waitForMigrations({ label: "bot" });
 
 const GUILD_ID = requireEnv("GUILD_ID");
 const BACKFILL_LIMIT = 50;
@@ -54,6 +61,10 @@ function isWatchable(channel: GuildBasedChannel | null | undefined): channel is 
 
 const watched = (msg: { guildId: string | null; channel: unknown }) =>
   msg.guildId === GUILD_ID && isWatchable(msg.channel as GuildBasedChannel);
+
+/** The parent channel's id when the message is in a ticket's thread under a watched channel. */
+const threadParent = async (msg: { guildId: string | null; channel: Channel | null }) =>
+  msg.guildId === GUILD_ID ? ticketThreadParent(msg.channel, isWatchable) : null;
 
 async function syncChannels(guild: Guild): Promise<void> {
   const all = await guild.channels.fetch();
@@ -112,6 +123,8 @@ client.once(Events.ClientReady, async (c) => {
   await runPendingModActions(c);
   await reconcileBans(guild).catch((err) => console.error("[bans] reconcile failed:", (err as Error).message));
   analyzer.wake();
+  // Last: up to 100 Discord fetches, and nothing above waits on thread history.
+  await backfillTicketThreads(c, isWatchable).catch((err) => console.error("[threads] backfill failed:", (err as Error).message));
 });
 
 const safe =
@@ -122,15 +135,20 @@ const safe =
 client.on(
   Events.MessageCreate,
   safe("messageCreate", async (msg: Message) => {
-    if (!watched(msg)) return;
-    await ingestMessage(msg, { selfId: client.user!.id });
+    if (watched(msg)) {
+      await ingestMessage(msg, { selfId: client.user!.id });
+      return;
+    }
+    // A ticket's thread: stored for the ticket drawer, never analyzed (threads.ts).
+    const parentChannelId = await threadParent(msg);
+    if (parentChannelId) await ingestMessage(msg, { selfId: client.user!.id, parentChannelId });
   }),
 );
 
 client.on(
   Events.MessageUpdate,
   safe("messageUpdate", async (_old, msg) => {
-    if (!watched(msg)) return;
+    if (!watched(msg) && !(await threadParent(msg))) return;
     const full = msg.partial ? await msg.fetch() : msg;
     // Embed unfurls also fire updates; only real content edits matter.
     if (!full.editedTimestamp) return;
@@ -195,6 +213,10 @@ for (const event of [Events.ChannelCreate, Events.ChannelUpdate, Events.ChannelD
 listen(
   (event) => {
     if (event.type === "message.created" || event.type === "message.updated") analyzer.wake();
+    // A ticket that just got its thread (dashboard, /engineer, /e-ticket): read what's already in it.
+    if (event.type === "ticket.changed" && client.isReady()) {
+      void onTicketChanged(client, Number(event.refId), isWatchable).catch((err) => console.error("[threads]", (err as Error).message));
+    }
     if (event.type === "mod_action.requested") void runModAction(client, Number(event.refId));
   },
   { label: "bot", onReconnect: () => void runPendingModActions(client) },

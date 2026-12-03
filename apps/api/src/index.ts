@@ -9,7 +9,7 @@ import { logger } from "hono/logger";
 import { streamSSE } from "hono/streaming";
 import { z } from "zod";
 import { freshen, suggestPoints } from "./assist.js";
-import { discordLoginConfigured, mountAuth, requireModerator, type AuthEnv } from "./auth.js";
+import { discordLoginConfigured, moderatorFrom, mountAuth, requireModerator, type AuthEnv } from "./auth.js";
 import { linearLinkFor, linearLoginConfigured, mountLinearAuth } from "./linear-auth.js";
 import { createIssueNow, handleWebhook, linearEnabled, startLinearSync, verifyWebhook } from "./linear.js";
 import {
@@ -17,6 +17,7 @@ import {
   channelList,
   channelMessages,
   helpers,
+  isThreadChannel,
   iops,
   latestSimRun,
   messageHistory,
@@ -91,6 +92,11 @@ app.get("/api/messages", async (c) => {
   const q = z
     .object({ channel: z.string(), before: z.coerce.number().optional(), limit: z.coerce.number().min(1).max(200).default(50) })
     .parse(c.req.query());
+  // A ticket's Discord thread can be a private conversation: moderators only (the drawer's Thread section).
+  if (await isThreadChannel(q.channel)) {
+    const token = c.req.header("Authorization")?.match(/^Bearer (.+)$/)?.[1];
+    if (!token || !moderatorFrom(token)) return c.json({ error: "Sign in as a moderator to read ticket threads." }, 401);
+  }
   return c.json(await channelMessages(q.channel, q.before ?? null, q.limit));
 });
 

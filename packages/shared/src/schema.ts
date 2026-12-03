@@ -57,6 +57,11 @@ export const messages = pgTable(
     analysisStatus: text("analysis_status").notNull().default("pending"),
     claimedAt: ts("claimed_at"),
     attempts: integer("attempts").notNull().default(0),
+    // Set only for messages in a ticket's Discord thread (channelId is then the
+    // thread's id): the channel the thread hangs off. Thread messages are stored
+    // for the ticket drawer, never analyzed, and kept out of the feed, the
+    // header stats and profiles. See apps/bot/src/threads.ts.
+    parentChannelId: text("parent_channel_id"),
   },
   (t) => [
     index("messages_channel_created_idx").on(t.channelId, t.createdAt),
@@ -146,7 +151,7 @@ export const tickets = pgTable(
     channelId: text("channel_id").notNull(),
     messageIds: bigint("message_ids", { mode: "number" }).array().notNull().default([]),
     discordThreadId: text("discord_thread_id"),
-    // unanswered | answered (verified correct) | wrong_answer | unverified
+    // unanswered | answered (verified correct) | wrong_answer | unverified | replied (a human replied in the ticket's thread; not checked)
     answerState: text("answer_state").notNull().default("unanswered"),
     // Talk to an Engineer (/engineer, apps/bot/src/engineer.ts). The member's
     // private thread is stored in discordThreadId; these hold the rest.

@@ -1,6 +1,7 @@
 import type { Message, PartialMessage, User, GuildMember } from "discord.js";
 import { BEHAVIOR_SIGNALS, db, emit, schema, type BehaviorSignal, type Tx } from "@radar/shared";
 import { and, eq, sql } from "drizzle-orm";
+import { markThreadReplies } from "./answers.js";
 import { addRisk, lockAuthor } from "./risk.js";
 
 const { authors, messages, messageRevisions, riskEvents } = schema;
@@ -27,16 +28,26 @@ function renderContent(msg: Message): string {
   return parts.filter(Boolean).join("\n");
 }
 
+export type IngestOptions = {
+  selfId: string;
+  /**
+   * Set for a message in a ticket's Discord thread: the thread's parent
+   * channel. Thread messages are stored for the ticket drawer but never
+   * analyzed (no LLM call, no labels, no risk). See threads.ts.
+   */
+  parentChannelId?: string;
+};
+
 /**
  * Store a Discord message. Idempotent on discord_id so live events and boot
  * backfill can overlap safely. Returns true if the row was new.
  */
-export async function ingestMessage(msg: Message, opts: { selfId: string }): Promise<boolean> {
+export async function ingestMessage(msg: Message, opts: IngestOptions): Promise<boolean> {
   // Joins, pins and boosts have no content; they'd render as empty cards.
   if (msg.system) return false;
   await upsertAuthor(msg.author, msg.member);
   const fresh = Date.now() - msg.createdTimestamp < ANALYZE_MAX_AGE_MS;
-  const skip = msg.author.id === opts.selfId || !fresh;
+  const skip = msg.author.id === opts.selfId || !fresh || Boolean(opts.parentChannelId);
 
   return db.transaction(async (tx) => {
     const inserted = await tx
@@ -51,12 +62,15 @@ export async function ingestMessage(msg: Message, opts: { selfId: string }): Pro
         createdAt: msg.createdAt,
         editedAt: msg.editedAt,
         analysisStatus: skip ? "skipped" : "pending",
+        parentChannelId: opts.parentChannelId ?? null,
       })
       .onConflictDoNothing({ target: messages.discordId })
       .returning({ id: messages.id });
     const row = inserted[0];
     if (!row) return false;
     await emit("message.created", row.id, tx);
+    // A person other than the asker replied in the ticket's thread: the ticket has an answer.
+    if (opts.parentChannelId && !msg.author.bot && msg.author.id !== opts.selfId) await markThreadReplies(tx, msg.channelId);
     return true;
   });
 }
@@ -87,7 +101,8 @@ export async function ingestEdit(msg: Message, opts: { selfId: string }): Promis
       .set({
         content,
         editedAt: msg.editedAt ?? new Date(),
-        analysisStatus: msg.author.id === opts.selfId ? "skipped" : "pending",
+        // Thread messages are never analyzed, edited or not.
+        analysisStatus: msg.author.id === opts.selfId || current.parentChannelId ? "skipped" : "pending",
         attempts: 0,
       })
       .where(eq(messages.id, current.id));
