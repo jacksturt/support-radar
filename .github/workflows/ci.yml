@@ -11,6 +11,12 @@
 # The suite runs exactly as it does locally (TESTING.md), except Postgres is a
 # service container instead of `npm run db`: same port (5433), same
 # credentials, so e2e/db.ts needs no CI-specific branch.
+#
+# e2e is split across 3 runners (`--shard=i/3`, each with its own Postgres),
+# which roughly halves the wall time. The required check is the small `e2e`
+# job at the end, which passes only if every shard did: the shard jobs are
+# named "e2e-shard (1)" and so on, and adding or removing shards doesn't touch
+# branch protection. Locally, `npm run test:e2e:fast` does the same.
 name: CI
 
 on:
@@ -42,9 +48,14 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
 
-  e2e:
+  e2e-shard:
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    strategy:
+      # Let the other shards finish, so one run shows every failure.
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
     services:
       postgres:
         image: postgres:17
@@ -68,15 +79,26 @@ jobs:
       # playwright.config.ts uses channel "chrome"; GitHub's Ubuntu runners ship
       # Google Chrome, so no browser download. CI=true turns on one retry, the
       # GitHub annotations reporter and the HTML report.
-      - run: npx playwright test
+      - run: npx playwright test --shard=${{ matrix.shard }}/3
         env:
           CI: "true"
       - name: Upload report and traces
         if: failure()
         uses: actions/upload-artifact@v7
         with:
-          name: playwright-report
+          name: playwright-report-${{ matrix.shard }}
           path: |
             playwright-report
             e2e/.output
           retention-days: 7
+
+  # The required check. Passes only if every shard passed; `always()` makes it
+  # report (as failed) when a shard fails, instead of being skipped, which
+  # GitHub would count as passing.
+  e2e:
+    needs: e2e-shard
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - run: test "${{ needs.e2e-shard.result }}" = "success"

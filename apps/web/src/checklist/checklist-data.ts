@@ -312,13 +312,14 @@ export const CHECKLIST: ChecklistSection[] = [
       },
       {
         id: "SR-081",
-        label: "Organisations: tag members from their profile; tickets show the org and list the org's other open tickets",
+        label: "Organisations: tag members from their profile (a new or an existing org); tickets show the org and list the org's other open tickets",
         phase: "dashboard",
         e2e: "covered",
         e2eNote: "e2e/selfserve.spec.ts",
         steps: [
           'Confirm "Production 502s after deploy" shows "🏢 Acme Rockets". Open it: a "🏢 Acme Rockets" box lists "Connecting app to Postgres" (newton, same org). Click it to open that ticket.',
           'With the Admin token, open someone\'s profile, click "Set" next to "🏢 Organisation", type a name, Save. Confirm it shows, and their open tickets now carry the tag.',
+          'Open another member\'s profile, click "Set" next to "🏢 Organisation" and type "acme": confirm an "Existing:" row below the box offers "Acme Rockets". Click it (it fills the box), then Save. Confirm "Acme Rockets" shows, spelled as on Founder Fred\'s ticket.',
         ],
       },
       {
@@ -775,7 +776,7 @@ export const CHECKLIST: ChecklistSection[] = [
         phase: "live",
         detail: "Needs Wait for CI on the Railway services and branch protection on main (Operations → CI).",
         steps: [
-          'Open any PR into main. In its Checks section, confirm "CI / typecheck" and "CI / e2e" start, and that both turn green in about 4 minutes.',
+          'Open any PR into main. In its Checks section, confirm "CI / typecheck", the three "CI / e2e-shard" jobs and "CI / e2e" start, and that both turn green in about 4 minutes.',
           "On a throwaway branch, break one assertion in an e2e spec and open a PR. Confirm e2e goes red with the failing test annotated, the run's Summary has a playwright-report artifact, and the merge button says required checks failed. Close the PR without merging.",
           "Merge a green PR. In Railway, the new main deployments wait (\"Waiting for CI\") until the checks finish, then build.",
         ],

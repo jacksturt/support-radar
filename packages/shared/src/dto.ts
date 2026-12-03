@@ -229,3 +229,6 @@ export type StreamEvents = {
   /** Too far behind to replay: reload the snapshot, then carry on from this frame's id. */
   resync: { reason: string };
 };
+
+/** An organisation members are tagged with (free text in authors.org), for the org picker. */
+export type OrgDTO = { name: string; members: number };

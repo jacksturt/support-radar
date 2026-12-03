@@ -17,7 +17,8 @@
     "eval": "npm run eval -w @radar/bot",
     "typecheck": "npm run typecheck --workspaces --if-present",
     "test:e2e": "playwright test",
-    "test:e2e:ui": "playwright test --ui"
+    "test:e2e:ui": "playwright test --ui",
+    "test:e2e:fast": "tsx scripts/e2e-parallel.ts"
   },
   "devDependencies": {
     "@playwright/test": "^1.65.1",

@@ -12,13 +12,14 @@ Nothing beyond the normal repo setup (`npm install`, a `.env`). The suite drives
 
 ```bash
 npm run db           # embedded Postgres on :5433; leave it running
-npm run test:e2e     # headless, CLI output (~2.5 min)
+npm run test:e2e:fast # the whole suite in 3 parallel shards (~2 min); -- --shards=4 to change
+npm run test:e2e     # headless, one process (~4 min)
 npm run test:e2e:ui  # Playwright UI mode, best for writing and debugging specs
 npx playwright test -g SR-014        # one check by id
 npx playwright test e2e/docs.spec.ts # one file
 ```
 
-Playwright starts its own API (port **8788**) and web dev server (port **5174**) and tears them down afterwards, so a running `npm run dev` (8787 / 5173) doesn't interfere.
+Playwright starts its own API (port **8788**) and web dev server (port **5174**); in `test:e2e:fast`, shard N uses 8788+N×10 and 5174+N×10, and tears them down afterwards, so a running `npm run dev` (8787 / 5173) doesn't interfere.
 
 On failure, a trace and screenshot land in `e2e/.output/`; open the trace with `npx playwright show-trace <path>`.
 
@@ -31,7 +32,7 @@ On failure, a trace and screenshot land in `e2e/.output/`; open the trace with `
 | Claude | `DAILY_LLM_BUDGET_USD=0` on the test API. Nothing in the specs calls Claude, and if something regressed into doing so, the budget guard would refuse. |
 | Linear | `LINEAR_API_KEY=""` on the test API, so issue creation is off; `LINEAR_WEBHOOK_SECRET` is a test value so the webhook path can be exercised with real signatures. |
 | Discord | Not involved. [`postMessage()`](db.ts) inserts a message, its analysis and the outbox events, like the bot's ingest and analyzer would. |
-| Parallelism | `workers: 1`, `fullyParallel: false`: specs share one database and reset it. |
+| Parallelism | Inside one run: `workers: 1`, `fullyParallel: false`, because specs share one database and reset it. Across runs: shards. `E2E_SHARD=N` gives a run its own ports and its own `radar_e2e_N` database ([`constants.ts`](constants.ts)), so `npm run test:e2e:fast` runs 3 shards side by side ([`scripts/e2e-parallel.ts`](../scripts/e2e-parallel.ts)) and CI runs 3 on separate runners. Shards split by spec file, so they're uneven; a very long spec file slows its shard. |
 
 After `reset()`, ticket ids are fixed because identities restart: **#1** Connecting app to Postgres (low, has the wrong answer), **#2** Duplicate Pro plan charge (medium), **#3** Production 502s after deploy (urgent), **#4** 502 errors after deploy (high), **#5** Healthchecks failing in us-west (high). There's an active deploy incident over #3–#5, and "scallywag-a-scammer" (the scammer) is the only flagged author. Specs may rely on this; if you change the seed, update the comment on `reset()` and this paragraph.
 

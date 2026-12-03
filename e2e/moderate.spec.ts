@@ -1,6 +1,7 @@
 // SR-076 – SR-077, SR-094: banning, timeout lengths, a message to the member,
 // the profile's moderation box, and the same box under a 🚨 ticket's scam message. The bot isn't running, so each action is checked up
 // to the queued row, then the bot's result is written the way the bot does.
+import { API_URL } from "./constants.js";
 import { sql } from "./db.js";
 import { ADMIN_TOKEN, expect, openDashboard, panel, test, unlockAdmin } from "./helpers.js";
 
@@ -132,7 +133,7 @@ test("SR-094 a 🚨 ticket's scam alert has a Moderate box for the poster: timeo
 
 test("SR-077 the API rejects an over-long message and a timeout past Discord's 28 days", async ({ request }) => {
   const headers = { Authorization: `Bearer ${ADMIN_TOKEN}` };
-  const url = "http://localhost:8788/api/authors/demo-trinny";
+  const url = `${API_URL}/api/authors/demo-trinny`;
   expect((await request.post(`${url}/timeout`, { headers, data: { minutes: 40_321 } })).status()).toBe(400);
   expect((await request.post(`${url}/ban`, { headers, data: { message: "x".repeat(1001) } })).status()).toBe(400);
 });
