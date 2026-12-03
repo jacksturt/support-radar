@@ -63,7 +63,7 @@ test("SR-067 the glossary filters as you type and every row links to code", asyn
   await expect(rows.filter({ visible: true })).toHaveCount(total);
 });
 
-test("SR-097 repeated headings get unique anchors, and the page links land on them", async ({ page }) => {
+test("SR-097 the changelog: one entry per PR, the days before PRs by day, and every heading its own anchor", async ({ page }) => {
   const dupKeys: string[] = [];
   page.on("console", (m) => {
     if (m.type() === "error" && m.text().includes("same key")) dupKeys.push(m.text());
@@ -72,9 +72,32 @@ test("SR-097 repeated headings get unique anchors, and the page links land on th
   const article = page.locator("article");
   await expect(article.locator("h1")).toBeVisible();
 
-  // Every changelog entry has "Fixes and improvements": GitHub-style -1, -2 suffixes keep the ids unique.
+  // Two kinds of entry: "PR #N: ..." for each merged pull request, "#000N: ..." for each day before PRs.
+  const entries = await article.locator("h2").allTextContents();
+  const prEntries = entries.filter((t) => /^PR #\d+: /.test(t));
+  const dayEntries = entries.filter((t) => /^#\d{4}: /.test(t));
+  expect(prEntries.length + dayEntries.length, "every entry is one of the two kinds").toBe(entries.length);
+
+  // PR entries: newest PR first, all above the daily history, each linking its own PR.
+  const prNumbers = prEntries.map((t) => Number(t.match(/^PR #(\d+)/)![1]));
+  for (const n of [1, 2, 3, 4, 5, 6, 7, 8, 9, 11]) expect(prNumbers).toContain(n);
+  expect(prNumbers).toEqual([...prNumbers].sort((a, b) => b - a));
+  expect(entries.slice(0, prEntries.length)).toEqual(prEntries);
+  for (const n of prNumbers) {
+    const entry = article.locator("h2", { hasText: `PR #${n}:` });
+    const link = entry.locator("xpath=following-sibling::p[1]").getByRole("link", { name: `Pull request #${n}` });
+    await expect(link).toHaveAttribute("href", new RegExp(`/pull/${n}$`));
+  }
+
+  // The days before PRs are closed history: exactly these five, newest first, each with its date.
+  expect(dayEntries.map((t) => t.slice(0, 5))).toEqual(["#0005", "#0004", "#0003", "#0002", "#0001"]);
+  const dates = await article
+    .locator("h2", { hasText: /^#\d{4}: / })
+    .evaluateAll((hs) => hs.map((h) => h.nextElementSibling?.textContent ?? ""));
+  expect(dates).toEqual(["2026-12-01", "2026-11-30", "2026-11-28", "2026-11-25", "2026-11-24"]);
+
+  // Every daily entry has "Fixes and improvements": GitHub-style -1, -2 suffixes keep the ids unique.
   const ids = await article.locator("h2[id], h3[id]").evaluateAll((hs) => hs.map((h) => h.id));
-  expect(ids.length).toBeGreaterThan(10);
   expect(new Set(ids).size, "duplicate heading ids").toBe(ids.length);
   expect(ids).toContain("fixes-and-improvements");
   expect(ids).toContain("fixes-and-improvements-1");
@@ -84,15 +107,14 @@ test("SR-097 repeated headings get unique anchors, and the page links land on th
   expect(targets.length).toBeGreaterThan(0);
   for (const t of targets) expect(ids, `link #${t} has no heading`).toContain(t);
 
-  // Each "Fixes and improvements" belongs to its own day: the plain id to the newest entry, -1 to the one before.
+  // Each "Fixes and improvements" belongs to its own day: the plain id to the newest day, -1 to the one before.
   const entryOf = (id: string) =>
     page.locator(`#${id}`).evaluate((h) => {
       let el: Element | null = h;
       while (el && el.tagName !== "H2") el = el.previousElementSibling;
       return el?.textContent ?? "";
     });
-  const days = await article.locator("h2").allTextContents();
-  expect(await entryOf("fixes-and-improvements")).toBe(days[0]);
-  expect(await entryOf("fixes-and-improvements-1")).toBe(days[1]);
+  expect(await entryOf("fixes-and-improvements")).toBe(dayEntries[0]);
+  expect(await entryOf("fixes-and-improvements-1")).toBe(dayEntries[1]);
   expect(dupKeys).toEqual([]);
 });

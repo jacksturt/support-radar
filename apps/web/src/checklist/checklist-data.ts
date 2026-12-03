@@ -643,13 +643,14 @@ export const CHECKLIST: ChecklistSection[] = [
       },
       {
         id: "SR-097",
-        label: "Repeated docs headings get their own anchors",
+        label: "Changelog: one entry per PR, earlier days by day, every heading its own anchor",
         phase: "dashboard",
         e2e: "covered",
         e2eNote: "e2e/docs.spec.ts",
         steps: [
-          'Open /docs/changelog. In the left column (or "On this page" on a narrow window), click the second "Fixes and improvements".',
-          'Confirm the address ends "#fixes-and-improvements-1" and the page scrolls to the "Fixes and improvements" under the second entry from the top (the day before the newest), not the newest one.',
+          'Click "📖" in the dashboard header, then "Changelog" in the left column. Confirm the entries at the top are headed "PR #11", "PR #9" and so on down to "PR #1", newest first, and each has a "Pull request #N" link that opens that PR on GitHub.',
+          'Scroll below "PR #1": confirm the rest are daily entries headed "#0005" down to "#0001", each with its date (2026-12-01 to 2026-11-24).',
+          'In the left column (or "On this page" on a narrow window), click the second "Fixes and improvements". Confirm the address ends "#fixes-and-improvements-1" and the page scrolls to the one under "#0004", not "#0005".',
           'Open the browser console (F12) and reload: confirm no "Encountered two children with the same key" warning.',
         ],
       },

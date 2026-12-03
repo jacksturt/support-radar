@@ -18,7 +18,7 @@ export function slugifyHeading(text: string): string {
 }
 
 // Same de-duplication as docs-plugin.ts, so the "On this page" links land:
-// repeated headings ("Fixes and improvements" on every changelog entry) get
+// repeated headings ("Fixes and improvements" on every daily changelog entry) get
 // -1, -2, ... like GitHub. Assigned on the HTML tree, in document order.
 type HastNode = { type: string; tagName?: string; value?: string; properties?: Record<string, unknown>; children?: HastNode[] };
 
