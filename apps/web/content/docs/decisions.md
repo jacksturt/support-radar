@@ -322,6 +322,15 @@ Each entry has the same parts:
 - **Move to:** a panel stack with a back button instead of overlays; a roving tab index in long lists.
 - **Effort:** small.
 
+### Moderate a scammer from the 🚨 alert
+
+- **Today:** under each scam message in a 🚨 ticket's red banner, the profile's Moderate box ([[apps/web/src/components/ModPanel.tsx#kinds = ALL_KINDS|ModPanel]]) is aimed at the poster with only ⏱ Timeout and ⛔ Ban, once per poster. It's the same component and the same queued action as the profile, so the ban confirm, lengths, message and result states match. It reads the store's live moderator actions only, like Bad actors; the profile also merges the member's older actions from its own fetch.
+- **Why:** a scam aimed at someone asking for help is the moment to act; opening the profile first is an extra panel and a delay. Helper makes no sense for a scammer.
+- **What it costs:** a ban or timeout older than the store's moderator-action list doesn't show here; the profile still shows it. A duplicate ban is a no-op in Discord and adds a second Audit row; a timeout on a banned member fails with Unknown Member. The drawer gets taller when several people post scams.
+- **Change when:** moderators report timing out someone who was already banned from the alert, or a ticket regularly collects scams from three or more posters.
+- **Move to:** fetch the poster's profile actions in the drawer; collapse the boxes behind a "Moderate <name>" button per poster.
+- **Effort:** small.
+
 ### Moderation stays suggestion-only
 
 - **Today:** the classifier labels; a person times someone out, bans them, grants the Helper role or opens a thread; everything is audited. Ban takes two clicks ("Confirm ban?") because, unlike a timeout, it doesn't wear off.

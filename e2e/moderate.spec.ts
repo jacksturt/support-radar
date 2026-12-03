@@ -1,5 +1,5 @@
-// SR-076 – SR-077: banning, timeout lengths, a message to the member, and the
-// profile's moderation box. The bot isn't running, so each action is checked up
+// SR-076 – SR-077, SR-094: banning, timeout lengths, a message to the member,
+// the profile's moderation box, and the same box under a 🚨 ticket's scam message. The bot isn't running, so each action is checked up
 // to the queued row, then the bot's result is written the way the bot does.
 import { API_URL } from "./constants.js";
 import { sql } from "./db.js";
@@ -91,6 +91,44 @@ test("SR-077 the profile's Moderate box: pick timeout, ban or Helper, a timeout 
   await expect(box.getByText("⛔ Banned")).toBeVisible();
   await expect(actions.getByRole("radio", { name: "⏱ Timeout" })).toBeDisabled();
   await expect(actions.getByRole("radio", { name: "⛔ Ban" })).toBeDisabled();
+});
+
+test("SR-094 a 🚨 ticket's scam alert has a Moderate box for the poster: timeout or ban only, admin-only", async ({ page }) => {
+  const openScamTicket = async () => {
+    await panel(page).getByRole("button").filter({ hasText: "Connecting app to Postgres" }).click();
+    const drawer = page.locator("aside").filter({ has: page.getByRole("heading", { name: "Connecting app to Postgres" }) });
+    return drawer.getByRole("region", { name: "Moderate" });
+  };
+
+  // Signed out: both options are there but off, and there's no Helper option.
+  await openDashboard(page);
+  let box = await openScamTicket();
+  const actions = () => box.getByRole("radiogroup", { name: "Action" });
+  await expect(actions().getByRole("radio")).toHaveText(["⏱ Timeout", "⛔ Ban"]);
+  await expect(actions().getByRole("radio", { name: "⏱ Timeout" })).toBeDisabled();
+  await expect(box.getByText("Unlock with the admin token to moderate.")).toBeVisible();
+  await page.keyboard.press("Escape");
+
+  // As admin: a 10m timeout with a message, aimed at the scam's poster.
+  await unlockAdmin(page);
+  await page.getByRole("button", { name: "Close", exact: true }).click();
+  box = await openScamTicket();
+  await expect(actions().getByRole("radio")).toHaveText(["⏱ Timeout", "⛔ Ban"]);
+  await actions().getByRole("radio", { name: "⏱ Timeout" }).click();
+  await expect(box.getByRole("combobox")).toHaveValue("10");
+  await box.getByLabel(/Message to scallywag-a-scammer/).fill("Impersonating staff is a timeout.");
+  await box.getByRole("button", { name: "Time out for 10m" }).click();
+  await expect(box.getByRole("button", { name: "Timing out…" })).toBeDisabled();
+  const timeout = await newestAction();
+  expect(timeout).toMatchObject({ type: "timeout", target_author_id: "demo-scallywag", params: { minutes: 10, message: "Impersonating staff is a timeout." } });
+  await finishAction(timeout.id, "done", "timed out scallywag-a-scammer for 10m; DM sent");
+  await expect(box.getByText("⏱ Timed out · 10m left")).toBeVisible();
+
+  // Ban asks to confirm here too.
+  await actions().getByRole("radio", { name: "⛔ Ban" }).click();
+  await box.getByRole("button", { name: "Ban scallywag-a-scammer" }).click();
+  await expect(box.getByRole("button", { name: "Confirm: ban scallywag-a-scammer?" })).toBeVisible();
+  expect((await sql("select 1 from mod_actions where type = 'ban'")).length).toBe(0);
 });
 
 test("SR-077 the API rejects an over-long message and a timeout past Discord's 28 days", async ({ request }) => {
