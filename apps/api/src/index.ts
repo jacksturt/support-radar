@@ -179,6 +179,14 @@ async function requestModAction(c: Context<AuthEnv>, values: typeof modActions.$
 
 app.post("/api/tickets/:id/open-thread", admin, async (c) => {
   const id = Number(c.req.param("id"));
+  const ticket = await db.query.tickets.findFirst({ columns: { discordThreadId: true }, where: (t, { eq }) => eq(t.id, id) });
+  if (ticket?.discordThreadId) {
+    // The thread exists: the dashboard sends this on every click of its link, so the bot adds
+    // the moderator if they aren't in it yet. Only a Discord sign-in has an account to add.
+    // A join_thread row stays out of Audit unless the bot added them (or failed to).
+    if (!/^\d{17,20}$/.test(c.get("moderator").id)) return c.json({ joined: false, reason: "not signed in with Discord" }, 202);
+    return c.json(await requestModAction(c, { type: "join_thread", ticketId: id }), 202);
+  }
   return c.json(await requestModAction(c, { type: "open_thread", ticketId: id }), 202);
 });
 

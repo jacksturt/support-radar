@@ -113,7 +113,7 @@ test("SR-095 a ticket's Discord thread shows in the drawer for moderators only, 
   await expect(section.getByText("Sign in to read the thread", { exact: false })).toBeVisible();
   await expect(section.getByRole("listitem")).toHaveCount(0);
   await expect(page.getByText("still 502ing after the rollback")).toHaveCount(0);
-  await expect(section.getByRole("link", { name: /Open in Discord/ })).toHaveAttribute("href", APP_LINK);
+  await expect(section.getByRole("link", { name: /Open in Discord ↗/ })).toHaveAttribute("href", APP_LINK);
   await expect(section.getByRole("button", { name: "Refresh" })).toHaveCount(0);
   await drawer.getByRole("button", { name: "Close", exact: true }).click();
 
@@ -126,9 +126,9 @@ test("SR-095 a ticket's Discord thread shows in the drawer for moderators only, 
   await expect(section.getByRole("listitem").nth(1)).toContainText("still 502ing after the rollback");
 
   // Discord links open the Discord app (discord://), with the website as a fallback.
-  await expect(section.getByRole("link", { name: /Open in Discord/ })).toHaveAttribute("href", APP_LINK);
-  await expect(section.getByRole("link", { name: "in browser" })).toHaveAttribute("href", WEB_LINK);
-  await expect(drawer.getByRole("link", { name: /Thread open in Discord/ })).toHaveAttribute("href", APP_LINK);
+  await expect(section.getByRole("link", { name: /Open in Discord ↗/ })).toHaveAttribute("href", APP_LINK);
+  await expect(section.getByRole("link", { name: "Open in Discord in browser", exact: true })).toHaveAttribute("href", WEB_LINK);
+  await expect(drawer.getByRole("link", { name: /Thread open in Discord ↗/ })).toHaveAttribute("href", APP_LINK);
 
   // A new message shows on Refresh...
   expect(await ingestMessage(discordMessage(STAFF, "looking into it now, can you share the deployment id?", 1), { selfId: SELF, parentChannelId: PARENT })).toBe(true);
