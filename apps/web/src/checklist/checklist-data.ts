@@ -635,6 +635,18 @@ export const CHECKLIST: ChecklistSection[] = [
         steps: ['Click "📖" in the dashboard header, open "Live streaming", then click "← Dashboard". Confirm you land back on a live dashboard.'],
       },
       {
+        id: "SR-097",
+        label: "Repeated docs headings get their own anchors",
+        phase: "dashboard",
+        e2e: "covered",
+        e2eNote: "e2e/docs.spec.ts",
+        steps: [
+          'Open /docs/changelog. In the left column (or "On this page" on a narrow window), click the second "Fixes and improvements".',
+          'Confirm the address ends "#fixes-and-improvements-1" and the page scrolls to the "Fixes and improvements" under #0006, not the one under #0007.',
+          'Open the browser console (F12) and reload: confirm no "Encountered two children with the same key" warning.',
+        ],
+      },
+      {
         id: "SR-029",
         label: "Docs fit a phone screen",
         phase: "dashboard",

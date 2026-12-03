@@ -62,3 +62,34 @@ test("SR-067 the glossary filters as you type and every row links to code", asyn
   await page.getByLabel("Filter table").fill("");
   await expect(rows.filter({ visible: true })).toHaveCount(total);
 });
+
+test("SR-097 repeated headings get unique anchors, and the page links land on them", async ({ page }) => {
+  const dupKeys: string[] = [];
+  page.on("console", (m) => {
+    if (m.type() === "error" && m.text().includes("same key")) dupKeys.push(m.text());
+  });
+  await page.goto("/docs/changelog");
+  const article = page.locator("article");
+  await expect(article.locator("h1")).toBeVisible();
+
+  // Every changelog entry has "Fixes and improvements": GitHub-style -1, -2 suffixes keep the ids unique.
+  const ids = await article.locator("h2[id], h3[id]").evaluateAll((hs) => hs.map((h) => h.id));
+  expect(ids.length).toBeGreaterThan(10);
+  expect(new Set(ids).size, "duplicate heading ids").toBe(ids.length);
+  expect(ids).toContain("fixes-and-improvements");
+  expect(ids).toContain("fixes-and-improvements-1");
+
+  // The section links (sidebar and "On this page") point at ids the article actually has.
+  const targets = await page.locator('a[href^="#"]').evaluateAll((as) => as.map((a) => a.getAttribute("href")!.slice(1)));
+  expect(targets.length).toBeGreaterThan(0);
+  for (const t of targets) expect(ids, `link #${t} has no heading`).toContain(t);
+
+  // The second "Fixes and improvements" is #0006's, not a second copy of #0007's.
+  const entry = await page.locator("#fixes-and-improvements-1").evaluate((h) => {
+    let el: Element | null = h;
+    while (el && el.tagName !== "H2") el = el.previousElementSibling;
+    return el?.textContent ?? "";
+  });
+  expect(entry).toContain("#0006");
+  expect(dupKeys).toEqual([]);
+});
