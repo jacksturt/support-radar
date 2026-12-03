@@ -6,7 +6,7 @@ order: 2
 
 In the spirit of [Railway's changelog](https://railway.com/changelog). Newest first, with two kinds of entry:
 
-- **PR #N: …** is one merged pull request, with a link to it on GitHub and the date it merged. Since PR #1 (2026-12-01), changes reach `main` through pull requests, so each one gets its own entry, in the words of its title and description.
+- **PR #N: …** is one merged pull request, with a link to it on GitHub and the date it merged. Since PR #1 (2026-12-01), almost every change reaches `main` through a pull request, so each one gets its own entry (the one exception, Connect Linear, was pushed straight to `main` and sits in #0005), in the words of its title and description.
 - **#000N: …** is one day of commits made straight to `main`, before pull requests. Those changes have no PR to point at, so they're grouped by the day they were built.
 
 Every entry lists its commits at the bottom. Why the split, and when to change it: [Changelog entries](/docs/decisions#changelog-entries).
@@ -75,7 +75,7 @@ _Commits: `3ceaf7a`_
 
 **2026-12-03** · [Pull request #4](https://github.com/jacksturt/support-radar/pull/4)
 
-The repo now carries its own rules for Claude Code. [[CLAUDE.md]] has the hard rules (never run the bot on the production token, `main` is production) and the definition of done (code, checklist item, spec, docs with "when to change", env sync). Four agents work to them: **test-runner** runs the suites and never edits, **reviewer** checks a diff against the rules, **feature-builder** builds end to end on a branch, and **live-qa** checks production against the live checklist without touching it. `/feature <what>` chains them: build, then test and review in parallel, with up to two rounds of fixes. PR #5 was the first thing built this way: the reviewer caught an archived-thread failure and a docs step nobody could follow before it shipped. A hook ([[.claude/hooks/guard.mjs]]) blocks starting the bot locally and pushing to `main`, however it's spelled; 42 test cases keep it honest.
+The repo now carries its own rules for Claude Code. [[CLAUDE.md]] has the hard rules (never run the bot on the production token, `main` is production) and the definition of done (code, checklist item, spec, docs with "when to change", env sync). Four agents work to them: **test-runner** runs the suites and never edits, **reviewer** checks a diff against the rules, **feature-builder** builds end to end on a branch, and **live-qa** checks production against the live checklist without touching it. `/feature <what>` chains them: build, then test and review in parallel, with up to two rounds of fixes. PR #5 was the first thing built this way: the reviewer caught an archived-thread failure and a docs step nobody could follow before it shipped. A hook ([[.claude/hooks/guard.mjs]]) blocks starting the bot locally and pushing to `main`, from Bash or PowerShell; 42 test cases keep it honest.
 
 _Commits: `08986a8`_
 
@@ -83,7 +83,7 @@ _Commits: `08986a8`_
 
 **2026-12-02** · [Pull request #3](https://github.com/jacksturt/support-radar/pull/3)
 
-Since the repo went public, `typecheck` and `e2e` are required checks on `main`: a red pull request can't be merged. With Railway's Wait for CI from PR #2, that's two gates, one in front of the merge and one in front of production. Why both, and when to change them: [CI and merge gates](/docs/decisions#ci-and-merge-gates). This was the first PR merged under the new protection.
+Since the repo went public, `typecheck` and `e2e` are required checks on `main`: a red pull request can't be merged (admins can bypass in an emergency; Railway's Wait for CI still gates the deploy). With Railway's Wait for CI from PR #2, that's two gates, one in front of the merge and one in front of production. Why both, and when to change them: [CI and merge gates](/docs/decisions#ci-and-merge-gates). This was the first PR merged under the new protection.
 
 - We gave the docs sidebar's section links a little more room.
 
@@ -93,7 +93,7 @@ _Commits: `9ff92a0`, `6619b68`_
 
 **2026-12-02** · [Pull request #2](https://github.com/jacksturt/support-radar/pull/2)
 
-Until now the test suite ran on a laptop, when someone remembered. [[.github/workflows/ci.yml|ci.yml]] runs typecheck and all 66 end-to-end tests on GitHub Actions for every pull request and every push, about five minutes a run. Postgres runs as a service container on the same port and credentials as `npm run db`, so the tests have no CI-only code paths. A failed run uploads the Playwright report and traces. On its very first run it caught a real bug: one spec passed locally only because a real Discord server id was in the local `.env`, which CI doesn't have.
+Until now the test suite ran on a laptop, when someone remembered. [[.github/workflows/ci.yml|ci.yml]] runs typecheck and all 66 end-to-end tests on GitHub Actions for every pull request and every push to `main`, about five minutes a run. Postgres runs as a service container on the same port and credentials as `npm run db`, so the tests have no CI-only code paths. A failed run uploads the Playwright report and traces. On its very first run it caught a real bug: one spec passed locally only because a real Discord server id was in the local `.env`, which CI doesn't have.
 
 Every service now has **Wait for CI** on ([[.railway/railway.ts#checkSuites|checkSuites]]). A push to `main` sits at "Waiting" until its checks pass and is skipped if they fail, so production keeps the last good version.
 
