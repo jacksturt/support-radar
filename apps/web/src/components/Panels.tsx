@@ -4,7 +4,9 @@ import { api } from "../api";
 import { Avatar, Button, cx, Empty, LabelChip, PriorityBadge, ProfileName, timeAgo, useTick } from "./ui";
 import { ReplyAssist } from "./ReplyAssist";
 import { HistoryLink } from "./MessageHistory";
+import { ModPanel } from "./ModPanel";
 import { AppLink, openInApp } from "./AppLinks";
+import { applyTicketSort, TICKET_SORTS, useTicketSort, type TicketSort } from "./ticketSort";
 
 /** After "Open ticket thread in Discord", how long the drawer will still open the new thread in the app by itself. */
 const OPEN_IN_APP_WITHIN_MS = 15_000;
@@ -17,12 +19,22 @@ const rank = (t: TicketDTO) => Math.min(PRIORITY_ORDER[t.priority] ?? 9, t.scamT
 const ANSWER_STATE: Record<string, { label: string; className: string; title: string }> = {
   unanswered: { label: "no reply", className: "text-ink-500", title: "Nobody has answered yet" },
   answered: { label: "✅ answered", className: "text-emerald-400", title: "A community answer was checked and looks correct" },
+  replied: { label: "💬 answered in thread", className: "text-emerald-300", title: "Someone other than the asker replied in the ticket's Discord thread (thread replies aren't checked)" },
   unverified: { label: "❔ answered, unverified", className: "text-sky-300", title: "Answered, but the answer is incomplete or couldn't be verified" },
   wrong_answer: { label: "⚠️ possibly wrong answer", className: "text-amber-300 font-semibold", title: "A community answer looks incorrect; support should step in" },
 };
 
+/** The tag a ticket's answer state shows as. Anything unrecognised shows as "no reply". */
+const answerTag = (state: string) => (Object.hasOwn(ANSWER_STATE, state) ? state : "unanswered");
+
+/**
+ * Whether a ticket shows the "no reply" tag. The tag (AnswerState) and the
+ * Unanswered filter both decide through this, so they can't drift apart.
+ */
+export const showsNoReply = (t: Pick<TicketDTO, "answerState">) => answerTag(t.answerState) === "unanswered";
+
 export function AnswerState({ state }: { state: string }) {
-  const s = ANSWER_STATE[state] ?? ANSWER_STATE.unanswered!;
+  const s = ANSWER_STATE[answerTag(state)]!;
   return (
     <span className={s.className} title={s.title}>
       {s.label}
@@ -42,19 +54,18 @@ const VERDICT: Record<string, { label: string; className: string }> = {
 const isActive = (t: TicketDTO) => t.status === "suggested" || t.status === "open";
 
 /**
- * The Tickets tab's filters. "Unanswered" is the tag the cards show as "no reply"
- * (answer_state = unanswered) on a ticket no moderator has picked up yet: once a
- * thread is open (status "open"), replies happen there and aren't linked as
- * answers, so the tag would never clear.
+ * The Tickets tab's filters. "Unanswered" is every Active ticket whose card
+ * shows "no reply" (showsNoReply), whatever its priority, kind or whether a
+ * thread is open: what a card says and what the filter lists must agree.
  */
 type TicketFilter = "active" | "unanswered" | "closed";
 const TICKET_FILTERS: Record<TicketFilter, { label: string; title?: string; empty: string; match: (t: TicketDTO) => boolean }> = {
   active: { label: "Active", empty: "No tickets yet. They appear when someone asks for help.", match: isActive },
   unanswered: {
     label: "Unanswered",
-    title: "Active tickets nobody has replied to yet, and no moderator has opened a thread",
-    empty: "Every open ticket has a reply or a thread.",
-    match: (t) => t.status === "suggested" && t.answerState === "unanswered",
+    title: "Active tickets tagged \"no reply\": nobody's answer has been linked to them yet",
+    empty: "Every active ticket has a reply.",
+    match: (t) => isActive(t) && showsNoReply(t),
   },
   closed: { label: "Closed", empty: "No closed tickets.", match: (t) => t.status === "resolved" || t.status === "dismissed" },
 };
@@ -62,7 +73,8 @@ const TICKET_FILTERS: Record<TicketFilter, { label: string; title?: string; empt
 export function TicketList({ tickets, onOpen, onOpenAuthor }: { tickets: TicketDTO[]; onOpen: (id: number) => void; onOpenAuthor?: (authorId: string) => void }) {
   useTick();
   const [filter, setFilter] = useState<TicketFilter>("active");
-  const visible = tickets
+  const [sort, setSort] = useTicketSort();
+  const sorted = tickets
     .filter((t) => TICKET_FILTERS[filter].match(t))
     // 1. Priority first, so an urgent outage (P0) is never buried. A ticket
     //    where a scammer is working the asker counts as at least high (P1):
@@ -80,9 +92,10 @@ export function TicketList({ tickets, onOpen, onOpenAuthor }: { tickets: TicketD
         Number(b.answerState === "wrong_answer") - Number(a.answerState === "wrong_answer") ||
         b.updatedAt.localeCompare(a.updatedAt),
     );
+  const visible = applyTicketSort(sorted, sort);
   return (
     <div>
-      <div className="flex gap-1 px-3 py-2 text-xs">
+      <div className="flex flex-wrap gap-1 px-3 py-2 text-xs">
         {(Object.keys(TICKET_FILTERS) as TicketFilter[]).map((f) => (
           <button
             key={f}
@@ -93,6 +106,18 @@ export function TicketList({ tickets, onOpen, onOpenAuthor }: { tickets: TicketD
             {TICKET_FILTERS[f].label}
           </button>
         ))}
+        <select
+          aria-label="Sort tickets"
+          value={sort}
+          onChange={(e) => setSort(e.target.value as TicketSort)}
+          className="ml-auto rounded bg-ink-850 px-1 py-1 text-ink-300 ring-1 ring-ink-700 focus:outline-none"
+        >
+          {(Object.keys(TICKET_SORTS) as TicketSort[]).map((s) => (
+            <option key={s} value={s}>
+              {TICKET_SORTS[s]}
+            </option>
+          ))}
+        </select>
       </div>
       {visible.length === 0 && <Empty>{TICKET_FILTERS[filter].empty}</Empty>}
       <ul>
@@ -118,7 +143,7 @@ export function TicketList({ tickets, onOpen, onOpenAuthor }: { tickets: TicketD
             <span>{t.category.replace("_", " ")}</span>
             {t.author.org && <OrgTag org={t.author.org} />}
             <span>·</span>
-            <span>{timeAgo(t.updatedAt)}</span>
+            {sort === "newest" ? <span title="When the ticket was opened">opened {timeAgo(t.createdAt)}</span> : <span>{timeAgo(t.updatedAt)}</span>}
             {t.selfServe && <SelfServeTag state={t.selfServe.state} />}
             {t.messageIds.length > 1 && <span>· {t.messageIds.length} msgs</span>}
             {t.status === "open" && <span className="text-emerald-400">● thread open</span>}
@@ -486,6 +511,8 @@ export function TicketDrawer({
   onOpenTicket,
   covered = false,
   linear = null,
+  actions = [],
+  act,
   thread = null,
 }: {
   ticket: TicketDTO;
@@ -504,6 +531,10 @@ export function TicketDrawer({
   /** A profile or history panel is open on top: Escape closes that, not this drawer. */
   covered?: boolean;
   onOpenHistory: (messageId: number) => void;
+  /** Live moderator actions from the store, so the scam alert's Moderate box shows a ban or timeout already in place. */
+  actions?: ModActionDTO[];
+  /** Queues a timeout or ban against a scam's poster (the same hook as the profile's Moderate box). */
+  act?: AuthorActions;
 }) {
   const [messages, setMessages] = useState<MessageDTO[]>([]);
   const [replies, setReplies] = useState<TicketReplyDTO[]>([]);
@@ -522,7 +553,8 @@ export function TicketDrawer({
   }, [ticket.id, ticket.messageIds.length, ticket.updatedAt, ticket.scamTargeted]);
 
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && !covered && onClose();
+    // Escape in a text box (e.g. the scam alert's message to the member) keeps the drawer and the half-typed text.
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && !covered && !(e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLInputElement) && onClose();
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [covered, onClose]);
@@ -592,7 +624,7 @@ export function TicketDrawer({
               🚨 Someone posted a scam-labeled message aimed at {ticket.author.displayName} (a reply or mention). Reach them before they act on it.
               {scams.length > 0 && (
                 <div className="mt-2 space-y-2">
-                  {scams.map((m) => (
+                  {scams.map((m, i) => (
                     <div key={m.id} className="rounded-md bg-ink-950/50 px-2.5 py-2 text-ink-100 ring-1 ring-red-500/30">
                       <div className="mb-0.5 flex items-center gap-2 text-[11px] text-red-200/80">
                         <ProfileName author={m.author} onOpen={onOpenAuthor} className="font-semibold text-red-200" />
@@ -600,6 +632,12 @@ export function TicketDrawer({
                       </div>
                       <div className="whitespace-pre-wrap break-words">{m.content}</div>
                       {m.analysis?.rationale && <div className="mt-1 text-xs italic text-ink-500">{m.analysis.rationale}</div>}
+                      {/* Timeout or ban the poster right here, once per poster (under their last scam message). No Helper option. */}
+                      {act && !scams.slice(i + 1).some((n) => n.author.id === m.author.id) && (
+                        <div className="mt-2">
+                          <ModPanel author={m.author} actions={actions} isAdmin={isAdmin} act={act} kinds={["timeout", "ban"]} />
+                        </div>
+                      )}
                     </div>
                   ))}
                 </div>

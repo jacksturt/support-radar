@@ -151,7 +151,7 @@ export const tickets = pgTable(
     channelId: text("channel_id").notNull(),
     messageIds: bigint("message_ids", { mode: "number" }).array().notNull().default([]),
     discordThreadId: text("discord_thread_id"),
-    // unanswered | answered (verified correct) | wrong_answer | unverified
+    // unanswered | answered (verified correct) | wrong_answer | unverified | replied (a human replied in the ticket's thread; not checked)
     answerState: text("answer_state").notNull().default("unanswered"),
     // Talk to an Engineer (/engineer, apps/bot/src/engineer.ts). The member's
     // private thread is stored in discordThreadId; these hold the rest.

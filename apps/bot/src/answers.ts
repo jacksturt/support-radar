@@ -105,6 +105,37 @@ export async function linkAnswer(
   return row!.id;
 }
 
+/**
+ * A human reply in a ticket's Discord thread is an answer: the asker has heard
+ * from someone. Marks active tickets still "unanswered" as "replied" when their
+ * thread holds a stored message from a person other than the asker (not a bot,
+ * so not this bot's own posts), and emits ticket.changed so the card updates
+ * live. No Claude call and no verdict: a thread is a conversation with staff,
+ * not a community answer to grade (see /docs/decisions#unanswered-is-a-ticket-filter).
+ * Pass a thread id for one ticket (a message just stored), or nothing to sweep
+ * every ticket thread (boot). Returns the ticket ids it changed.
+ */
+export async function markThreadReplies(tx: Tx, threadId?: string): Promise<number[]> {
+  const result = await tx.execute<{ id: number }>(sql`
+    update tickets t set answer_state = 'replied', updated_at = now()
+    where t.answer_state = 'unanswered'
+      and t.status in ('suggested', 'open')
+      and t.discord_thread_id is not null
+      ${threadId ? sql`and t.discord_thread_id = ${threadId}` : sql``}
+      and exists (
+        select 1 from messages m join authors a on a.id = m.author_id
+        where m.channel_id = t.discord_thread_id
+          and m.parent_channel_id is not null
+          and m.author_id <> t.author_id
+          and not a.is_bot
+          and m.deleted_at is null
+      )
+    returning t.id`);
+  const ids = result.rows.map((r) => Number(r.id));
+  for (const id of ids) await emit("ticket.changed", id, tx);
+  return ids;
+}
+
 const STATE: Record<string, string> = { correct: "answered", partial: "unverified", unsure: "unverified", incorrect: "wrong_answer" };
 
 /** After commit: check the linked answer and update the ticket's answer state. */

@@ -1,4 +1,4 @@
-// SR-007 – SR-011: the triage panel and incident banner, read-only. See TESTING.md.
+// SR-007 – SR-011, SR-069, SR-100: the triage panel (order, filters, sort) and incident banner. See TESTING.md.
 import { sql } from "./db.js";
 import { expect, openDashboard, panel, test } from "./helpers.js";
 
@@ -49,7 +49,7 @@ test("SR-009 bad actors are ranked by risk and the scammer is flagged", async ({
   await expect(p.getByRole("button", { name: "Timeout 10m" }).first()).toBeDisabled();
 });
 
-test("SR-010 the Unanswered filter lists tickets tagged no reply without a thread, in ticket order, and a thread opening removes one", async ({ page }) => {
+test("SR-010 the Unanswered filter lists tickets tagged no reply, in ticket order, and an answer removes one live", async ({ page }) => {
   await openDashboard(page);
   const p = panel(page);
   // exact: short labels match as substrings otherwise (see e2e/README.md).
@@ -62,26 +62,51 @@ test("SR-010 the Unanswered filter lists tickets tagged no reply without a threa
   await expect(p.getByText("Connecting app to Postgres")).toHaveCount(0);
   await expect(p.getByText("no reply")).toHaveCount(4);
 
-  // A moderator opens a thread on #5: replies happen there, so it leaves the filter.
-  await sql("update tickets set status = 'open', discord_thread_id = 'e2e-thread-5', updated_at = now() where id = 5");
-  await sql("insert into events (type, ref_id) values ('ticket.changed', '5')");
-  await expect(rows).toHaveCount(3);
-  await expect(p.getByText("Healthchecks failing in us-west")).toHaveCount(0);
-
   // Someone answers #2: it leaves the filter live.
   await sql("update tickets set answer_state = 'answered', updated_at = now() where id = 2");
   await sql("insert into events (type, ref_id) values ('ticket.changed', '2')");
-  await expect(rows).toHaveCount(2);
+  await expect(rows).toHaveCount(3);
   await expect(p.getByText("Duplicate Pro plan charge")).toHaveCount(0);
 
-  // Every open ticket answered or threaded: the empty state.
-  await sql("update tickets set answer_state = 'unverified', updated_at = now() where id in (3, 4)");
-  await sql("insert into events (type, ref_id) values ('ticket.changed', '3'), ('ticket.changed', '4')");
-  await expect(p.getByText("Every open ticket has a reply or a thread.")).toBeVisible();
+  // Every active ticket answered: the empty state.
+  await sql("update tickets set answer_state = 'unverified', updated_at = now() where id in (3, 4, 5)");
+  await sql("insert into events (type, ref_id) values ('ticket.changed', '3'), ('ticket.changed', '4'), ('ticket.changed', '5')");
+  await expect(p.getByText("Every active ticket has a reply.")).toBeVisible();
 
   // The wrong answer still shows on its card under Active.
   await p.getByRole("button", { name: "Active", exact: true }).click();
   await expect(rows.filter({ hasText: "Connecting app to Postgres" })).toContainText("possibly wrong answer");
+});
+
+test("SR-098 every Active ticket tagged no reply is under Unanswered, whatever its priority or thread, and a replied-to one isn't", async ({ page }) => {
+  await openDashboard(page);
+  const p = panel(page);
+  const rows = p.getByRole("button").filter({ hasText: /#\d+/ });
+  // #1 (low) loses its wrong answer and is "no reply" again; a moderator opens a
+  // thread on #2 (medium) and nobody has replied there yet; #5 (high) gets an answer.
+  await sql("update tickets set answer_state = 'unanswered', updated_at = now() where id = 1");
+  await sql("update tickets set status = 'open', discord_thread_id = 'e2e-thread-2', updated_at = now() where id = 2");
+  await sql("update tickets set answer_state = 'answered', updated_at = now() where id = 5");
+  await sql("insert into events (type, ref_id) values ('ticket.changed', '1'), ('ticket.changed', '2'), ('ticket.changed', '5')");
+
+  // Active: five tickets, four of them tagged "no reply".
+  await expect(rows.filter({ hasText: "Healthchecks failing in us-west" })).toContainText("answered");
+  await expect(rows).toHaveCount(5);
+  await expect(rows.filter({ hasText: "no reply" })).toHaveCount(4);
+
+  // Unanswered: exactly those four, including the low and the threaded medium one.
+  await p.getByRole("button", { name: "Unanswered", exact: true }).click();
+  await expect(rows).toHaveCount(4);
+  await expect(rows.filter({ hasText: "no reply" })).toHaveCount(4);
+  await expect(rows.filter({ hasText: "Connecting app to Postgres" })).toContainText("LOW", { ignoreCase: true });
+  await expect(rows.filter({ hasText: "Duplicate Pro plan charge" })).toContainText("● thread open");
+  await expect(p.getByText("Healthchecks failing in us-west")).toHaveCount(0);
+
+  // A reply on the threaded ticket is linked and checked: it leaves Unanswered live.
+  await sql("update tickets set answer_state = 'unverified', updated_at = now() where id = 2");
+  await sql("insert into events (type, ref_id) values ('ticket.changed', '2')");
+  await expect(rows).toHaveCount(3);
+  await expect(p.getByText("Duplicate Pro plan charge")).toHaveCount(0);
 });
 
 test("SR-011 the incident banner shows when 3 people report deploy problems", async ({ page }) => {
@@ -131,4 +156,53 @@ test("SR-069 a 🚨 ticket shows the scam message itself, and its poster opens t
   await expect(drawer.getByText(/Official Railway Support here\. DM me your account email and API token/)).toBeVisible();
   await drawer.getByRole("button", { name: "scallywag-a-scammer" }).click();
   await expect(page.getByRole("complementary", { name: "Profile: scallywag-a-scammer" })).toBeVisible();
+});
+
+test("SR-100 Newest sorts tickets by when they were opened, across filters, live updates and a reload", async ({ page }) => {
+  // Opened, newest first: #2, #1, #5, #4, #3. Priority order starts with #3 (urgent).
+  await sql(
+    "update tickets set created_at = now() - (case id when 2 then 1 when 1 then 5 when 5 then 10 when 4 then 30 else 50 end) * interval '1 minute' where id <= 5",
+  );
+  await openDashboard(page);
+  const p = panel(page);
+  const sort = p.getByLabel("Sort tickets");
+  const rows = p.getByRole("button").filter({ hasText: /#\d+/ });
+  await expect(rows).toHaveCount(5);
+  await expect(rows.nth(0)).toContainText("Production 502s after deploy");
+  await expect(sort).toHaveValue("priority");
+
+  await sort.selectOption("Newest");
+  const newest = ["Duplicate Pro plan charge", "Connecting app to Postgres", "Healthchecks failing in us-west", "502 errors after deploy", "Production 502s after deploy"];
+  for (const [i, title] of newest.entries()) await expect(rows.nth(i)).toContainText(title);
+  // The card shows the time the list is sorted by.
+  await expect(rows.nth(0)).toContainText(/opened \d+m ago/);
+
+  // Live: new activity on an old ticket doesn't move it; a new ticket lands on top.
+  await sql("update tickets set updated_at = now() where id = 3");
+  const [t] = await sql<{ id: number }>(
+    "insert into tickets (title, category, priority, summary, author_id, channel_id) values ('Brand new question', 'other', 'low', 'e2e', 'demo-newton', 'demo-help') returning id",
+  );
+  await sql("insert into events (type, ref_id) values ('ticket.changed', '3'), ('ticket.changed', $1)", [String(t!.id)]);
+  await expect(rows).toHaveCount(6);
+  await expect(rows.nth(0)).toContainText("Brand new question");
+  await expect(rows.nth(5)).toContainText("Production 502s after deploy");
+
+  // One setting for every filter: Unanswered (no #1, it has a wrong answer) keeps Newest.
+  await p.getByRole("button", { name: "Unanswered", exact: true }).click();
+  await expect(sort).toHaveValue("newest");
+  await expect(rows).toHaveCount(5);
+  await expect(rows.nth(0)).toContainText("Brand new question");
+  await expect(rows.nth(1)).toContainText("Duplicate Pro plan charge");
+  await expect(rows.nth(4)).toContainText("Production 502s after deploy");
+
+  // Remembered in this browser across a reload.
+  await page.reload();
+  await expect(page.getByTitle("Live: streaming from Discord")).toBeVisible();
+  await expect(sort).toHaveValue("newest");
+  await expect(rows.nth(0)).toContainText("Brand new question");
+
+  // Back to Priority: the urgent ticket leads again and the card shows last activity.
+  await sort.selectOption("Priority");
+  await expect(rows.nth(0)).toContainText("Production 502s after deploy");
+  await expect(rows.nth(0)).not.toContainText("opened");
 });
