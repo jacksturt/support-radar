@@ -1,6 +1,7 @@
 // SR-076 – SR-077: banning, timeout lengths, a message to the member, and the
 // profile's moderation box. The bot isn't running, so each action is checked up
 // to the queued row, then the bot's result is written the way the bot does.
+import { API_URL } from "./constants.js";
 import { sql } from "./db.js";
 import { ADMIN_TOKEN, expect, openDashboard, panel, test, unlockAdmin } from "./helpers.js";
 
@@ -94,7 +95,7 @@ test("SR-077 the profile's Moderate box: pick timeout, ban or Helper, a timeout 
 
 test("SR-077 the API rejects an over-long message and a timeout past Discord's 28 days", async ({ request }) => {
   const headers = { Authorization: `Bearer ${ADMIN_TOKEN}` };
-  const url = "http://localhost:8788/api/authors/demo-trinny";
+  const url = `${API_URL}/api/authors/demo-trinny`;
   expect((await request.post(`${url}/timeout`, { headers, data: { minutes: 40_321 } })).status()).toBe(400);
   expect((await request.post(`${url}/ban`, { headers, data: { message: "x".repeat(1001) } })).status()).toBe(400);
 });

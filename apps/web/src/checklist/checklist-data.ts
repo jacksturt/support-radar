@@ -762,7 +762,7 @@ export const CHECKLIST: ChecklistSection[] = [
         phase: "live",
         detail: "Needs Wait for CI on the Railway services and branch protection on main (Operations → CI).",
         steps: [
-          'Open any PR into main. In its Checks section, confirm "CI / typecheck" and "CI / e2e" start, and that both turn green in about 4 minutes.',
+          'Open any PR into main. In its Checks section, confirm "CI / typecheck", the three "CI / e2e-shard" jobs and "CI / e2e" start, and that both turn green in about 4 minutes.',
           "On a throwaway branch, break one assertion in an e2e spec and open a PR. Confirm e2e goes red with the failing test annotated, the run's Summary has a playwright-report artifact, and the merge button says required checks failed. Close the PR without merging.",
           "Merge a green PR. In Railway, the new main deployments wait (\"Waiting for CI\") until the checks finish, then build.",
         ],
