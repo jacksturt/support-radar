@@ -288,7 +288,7 @@ export const CHECKLIST: ChecklistSection[] = [
         e2eNote: "e2e/selfserve.spec.ts (the bot's createRequestTicket, findHelp and recordOffer; the Discord side is SR-082)",
         steps: [
           'After SR-082, confirm the new ticket with your summary in the queue, "📚 docs sent" if docs were offered, and no "● thread open".',
-          'With the Admin token, open it and click "Open ticket thread in Discord": confirm a private thread "🎫 #N …" in that channel with you added and the bot\'s pick-up message.',
+          'Signed in with "Sign in with Discord" (not the admin token, which has no Discord account to add), open it and click "Open ticket thread in Discord": confirm a private thread "🎫 #N …" in that channel with both the member and you in it, and the bot\'s pick-up message.',
         ],
       },
       {
@@ -449,7 +449,13 @@ export const CHECKLIST: ChecklistSection[] = [
         id: "SR-033",
         label: "With the bot running, Open ticket thread really opens a Discord thread",
         phase: "live",
-        steps: ["Do SR-017 against the live dashboard.", "In Discord, confirm a thread named \"🎫 #N <title>\" on the original message, where the bot tags the person and posts the summary and priority.", 'Back on the dashboard, confirm the Audit row turns "done" and the ticket shows "✓ Thread open in Discord".'],
+        detail: "The bot adds the moderator who clicked only when they signed in with Discord; with the admin token it has no Discord account to add.",
+        steps: [
+          'Do SR-017 against the live dashboard, signed in with "Sign in with Discord", on a ticket from a message in a channel you have muted (e.g. #deployments).',
+          'In Discord, confirm a thread named "🎫 #N <title>" on the original message, where the bot tags the person and posts the summary and priority, and that you were added to it (it shows in your thread list without opening the channel).',
+          'Back on the dashboard, confirm the Audit row turns "done" with "opened thread …; added <your name>" and the ticket shows "✓ Thread open in Discord".',
+          'Do the same for a /ticket request (SR-080): confirm the private thread has both the member and you in it.',
+        ],
       },
       {
         id: "SR-034",

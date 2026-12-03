@@ -293,6 +293,15 @@ Each entry has the same parts:
 - **Move to:** a `mod_templates` table picked from a dropdown; a private-thread fallback using the same code as `/engineer`.
 - **Effort:** small.
 
+### Open ticket thread adds the moderator who clicked
+
+- **Today:** after opening (or reusing) a ticket's thread, the bot adds the moderator who pressed the button ([[apps/bot/src/mod-actions.ts#async function addModerator|addModerator()]]), taken from the action's `requested_by`. If a request arrives for a ticket that already has a thread, that requester is added to it. An archived thread is unarchived first. Only a Discord user id can be added; an admin-token action adds nobody. A failed add (they left the server, the thread was deleted) is reported in the result and doesn't fail the action.
+- **Why:** without it, a private `/ticket` thread was invisible to the moderator who opened it, and a public thread in a channel they don't follow (e.g. #deployments) never showed up in their thread list. Adding them is one API call and makes "Open thread" mean "open it for me". The dashboard hides the button once a thread exists, so the already-exists branch is only a safety net (two near-simultaneous clicks, or a direct POST to the open-thread route); it costs one fetch and adds that requester too.
+- **What it costs:** Discord posts a "<bot> added <moderator> to the thread" line, so the member sees who picked it up; moderators who only wanted to start the thread for someone else still get added.
+- **Change when:** moderators ask to open threads on behalf of a colleague (add an "assign to" picker), or the member-facing "added" lines are judged noise (more than one per thread, regularly).
+- **Move to:** an assignee on the ticket, with the bot adding the assignee instead of the clicker.
+- **Effort:** small.
+
 ### Moderation stays suggestion-only
 
 - **Today:** the classifier labels; a person times someone out, bans them, grants the Helper role or opens a thread; everything is audited. Ban takes two clicks ("Confirm ban?") because, unlike a timeout, it doesn't wear off.

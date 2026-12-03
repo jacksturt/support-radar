@@ -1,7 +1,7 @@
 // Executes moderator actions requested from the dashboard. The API only writes
 // a pending row; the bot (the only process holding a Discord session) claims
 // and performs it, and records the outcome for the audit log.
-import { ChannelType, type Client, type Guild, PermissionFlagsBits, type Role, type User } from "discord.js";
+import { type AnyThreadChannel, ChannelType, type Client, type Guild, PermissionFlagsBits, type Role, type User } from "discord.js";
 import { db, emit, HELPER_ROLE, requireEnv, schema, timeoutLabel } from "@radar/shared";
 import { and, eq, sql } from "drizzle-orm";
 
@@ -23,10 +23,50 @@ async function finish(id: number, status: "done" | "failed", result: string) {
   });
 }
 
-async function openThread(client: Client, ticketId: number): Promise<string> {
+/** A Discord user id (snowflake), as opposed to "admin-token", "discord" or null. */
+const isDiscordId = (id: string | null | undefined): id is string => !!id && /^\d{17,20}$/.test(id);
+
+/** Who requested the action, from mod_actions.requested_by / requested_by_name. */
+type Moderator = { id: string | null; name: string | null };
+
+/** The name shown in the Audit result; never the raw Discord id. */
+const modName = (mod: Moderator) => mod.name ?? "the moderator";
+
+/**
+ * Add the moderator who pressed "Open ticket thread" to the thread, so a
+ * private thread (or one in a channel they don't follow) shows up for them.
+ * Best effort: the thread still counts as opened if this fails (e.g. they
+ * left the server), and the result says so.
+ */
+async function addModerator(thread: AnyThreadChannel, mod: Moderator): Promise<string> {
+  if (!isDiscordId(mod.id)) return "";
+  const who = modName(mod);
+  try {
+    // Threads auto-archive after 24 h, and Discord refuses to add members to an archived one (50083).
+    if (thread.archived) await thread.setArchived(false, "Moderator joined ticket thread");
+    await thread.members.add(mod.id);
+    return `; added ${who}`;
+  } catch (err) {
+    return `; couldn't add ${who} (${(err as Error).message})`;
+  }
+}
+
+async function openThread(client: Client, ticketId: number, mod: Moderator): Promise<string> {
   const ticket = await db.query.tickets.findFirst({ where: (t, { eq }) => eq(t.id, ticketId) });
   if (!ticket) throw new Error(`ticket ${ticketId} not found`);
-  if (ticket.discordThreadId) return `thread already exists (${ticket.discordThreadId})`;
+  if (ticket.discordThreadId) {
+    // The dashboard hides the button once a thread exists, so this is a safety net for two
+    // near-simultaneous clicks or a direct POST to the open-thread route: add the requester anyway.
+    const exists = `thread already exists (${ticket.discordThreadId})`;
+    if (!isDiscordId(mod.id)) return exists;
+    try {
+      const existing = await client.channels.fetch(ticket.discordThreadId);
+      if (!existing?.isThread()) return `${exists}; couldn't add ${modName(mod)} (it is no longer a thread)`;
+      return `${exists}${await addModerator(existing, mod)}`;
+    } catch (err) {
+      return `${exists}; couldn't add ${modName(mod)} (${(err as Error).message})`;
+    }
+  }
 
   const channel = await client.channels.fetch(ticket.channelId);
   if (!channel || channel.type !== ChannelType.GuildText) throw new Error("source channel is not a text channel");
@@ -50,12 +90,13 @@ async function openThread(client: Client, ticketId: number): Promise<string> {
       `> ${ticket.summary}\n` +
       `Priority **${ticket.priority}** · ${ticket.category}. We'll follow up here.`,
   );
+  const added = await addModerator(thread, mod);
 
   await db.transaction(async (tx) => {
     await tx.update(tickets).set({ status: "open", discordThreadId: thread.id, updatedAt: new Date() }).where(eq(tickets.id, ticket.id));
     await emit("ticket.changed", ticket.id, tx);
   });
-  return `opened thread ${thread.id}`;
+  return `opened thread ${thread.id}${added}`;
 }
 
 const DEFAULT_REASON = "Flagged by Sturt's Station";
@@ -141,7 +182,7 @@ export async function runModAction(client: Client, id: number): Promise<void> {
   try {
     let result: string;
     if (action.type === "open_thread" && action.ticketId) {
-      result = await openThread(client, action.ticketId);
+      result = await openThread(client, action.ticketId, { id: action.requestedBy, name: action.requestedByName });
     } else if (action.type === "timeout" && action.targetAuthorId) {
       const minutes = Number(action.params.minutes ?? 10);
       result = await timeout(client, action.targetAuthorId, minutes, message);
