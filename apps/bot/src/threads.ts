@@ -7,8 +7,8 @@
 // /docs/decisions#ticket-threads-in-the-drawer.
 import type { AnyThreadChannel, Channel, Client, GuildBasedChannel } from "discord.js";
 import { db, schema } from "@radar/shared";
-import { and, desc, eq, gt, isNotNull } from "drizzle-orm";
-import { markThreadReplies } from "./answers.js";
+import { and, desc, eq, gt, inArray, isNotNull } from "drizzle-orm";
+import { markReplies } from "./answers.js";
 import { ingestMessage } from "./ingest.js";
 
 const { tickets } = schema;
@@ -84,9 +84,6 @@ export async function onTicketChanged(client: Client, ticketId: number, parentWa
 
 /** On boot: re-read the threads of recently active tickets, closing the gap left by downtime. */
 export async function backfillTicketThreads(client: Client, parentWatched: (c: GuildBasedChannel | null) => boolean): Promise<void> {
-  // First, from what's already stored: tickets whose thread already has a human reply count as answered.
-  const replied = await db.transaction((tx) => markThreadReplies(tx));
-  if (replied.length) console.log(`[threads] ${replied.length} tickets already replied to in their thread: marked replied`);
   const rows = await db
     .select({ threadId: tickets.discordThreadId })
     .from(tickets)
@@ -96,4 +93,29 @@ export async function backfillTicketThreads(client: Client, parentWatched: (c: G
   let added = 0;
   for (const { threadId } of rows) if (threadId) added += await syncTicketThread(client, threadId, parentWatched);
   console.log(`[threads] backfill complete: ${rows.length} ticket threads, ${added} new messages`);
+  await sweepReplies();
+}
+
+/**
+ * After the thread backfill: tickets already replied to on Discord (in their
+ * thread, or with a reply to one of their messages) stored before this rule
+ * existed count as answered. Runs last so the threads it can read are read.
+ * Each change emits ticket.changed, which this bot also hears; the swept
+ * threads are marked read before commit, so that doesn't fetch them from
+ * Discord again, past the backfill's 14-day and 100-thread caps.
+ */
+async function sweepReplies(): Promise<void> {
+  try {
+    const replied = await db.transaction(async (tx) => {
+      const ids = await markReplies(tx);
+      if (ids.length) {
+        const threads = await tx.select({ threadId: tickets.discordThreadId }).from(tickets).where(inArray(tickets.id, ids));
+        for (const { threadId } of threads) if (threadId) backfilled.add(threadId);
+      }
+      return ids;
+    });
+    if (replied.length) console.log(`[threads] ${replied.length} tickets already replied to on Discord: marked replied`);
+  } catch (err) {
+    console.error("[threads] reply sweep failed:", (err as Error).message);
+  }
 }

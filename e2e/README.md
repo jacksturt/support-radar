@@ -55,7 +55,7 @@ After `reset()`, ticket ids are fixed because identities restart: **#1** Connect
 | `linear.spec.ts` | SR-024–026: issue link, signed webhook resolves and reopens live, bad signature and replay rejected |
 | `docs.spec.ts` | SR-027–028: every `/docs` page renders with all code refs resolved; navigation |
 | `engineer.spec.ts` | SR-066: a /engineer request becomes a 🛠 ticket (calls the bot's real `upsertEngineerTicket()`), merges into an open ticket, leads its priority |
-| `thread.spec.ts` | SR-095: a ticket's Discord thread in the drawer's Thread section (calls the bot's real `backfillThread()`, `ingestMessage()` and `ticketThreadParent()` with stand-in Discord objects), moderators only (401 signed out, not on the public stream), Refresh and the 10 s poll, app links, not in the feed, not analyzed; SR-098: a thread reply from anyone but the asker answers the ticket (live, and the boot sweep) |
+| `thread.spec.ts` | SR-095: a ticket's Discord thread in the drawer's Thread section (calls the bot's real `backfillThread()`, `ingestMessage()` and `ticketThreadParent()` with stand-in Discord objects), moderators only (401 signed out, not on the public stream), Refresh and the 10 s poll, app links, not in the feed, not analyzed; SR-098: a Discord reply from anyone but the asker, in the thread or to the ticket's message in the channel, answers the ticket (live, and the boot sweep) |
 | `checklist.spec.ts` | Checklist ↔ spec agreement; SR-064: the checklist page itself |
 | `db.ts`, `prepare.ts`, `helpers.ts`, `constants.ts` | Database helpers, the reset, fixtures, shared constants |
 

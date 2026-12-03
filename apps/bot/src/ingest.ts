@@ -1,7 +1,7 @@
 import type { Message, PartialMessage, User, GuildMember } from "discord.js";
 import { BEHAVIOR_SIGNALS, db, emit, schema, type BehaviorSignal, type Tx } from "@radar/shared";
 import { and, eq, sql } from "drizzle-orm";
-import { markThreadReplies } from "./answers.js";
+import { markReplies } from "./answers.js";
 import { addRisk, lockAuthor } from "./risk.js";
 
 const { authors, messages, messageRevisions, riskEvents } = schema;
@@ -69,8 +69,12 @@ export async function ingestMessage(msg: Message, opts: IngestOptions): Promise<
     const row = inserted[0];
     if (!row) return false;
     await emit("message.created", row.id, tx);
-    // A person other than the asker replied in the ticket's thread: the ticket has an answer.
-    if (opts.parentChannelId && !msg.author.bot && msg.author.id !== opts.selfId) await markThreadReplies(tx, msg.channelId);
+    // A person replied on Discord, in a ticket's thread or with a reply to one of
+    // a ticket's messages: that ticket has an answer (markReplies excludes the asker).
+    if (!msg.author.bot && msg.author.id !== opts.selfId) {
+      if (opts.parentChannelId) await markReplies(tx, { threadId: msg.channelId });
+      else if (msg.reference?.messageId) await markReplies(tx, { replyToDiscordId: msg.reference.messageId });
+    }
     return true;
   });
 }

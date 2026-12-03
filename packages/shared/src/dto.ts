@@ -137,7 +137,7 @@ export type TicketDTO = {
   discordThreadId: string | null;
   /** Link to the ticket's Discord thread (null without a thread or GUILD_ID). Its messages load with GET /api/messages?channel=<discordThreadId>. */
   threadUrl: string | null;
-  /** unanswered | answered | wrong_answer | unverified | replied (a human replied in the ticket thread) */
+  /** unanswered | answered | wrong_answer | unverified | replied (a human replied on Discord: a reply to the asker's message or in the ticket thread) */
   answerState: string;
   /**
    * Someone posted a message labeled scam_phishing that replies to the asker or

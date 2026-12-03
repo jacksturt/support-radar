@@ -6,6 +6,7 @@ import {
   type TicketStatus,
 } from "@radar/shared";
 import { and, desc, eq, gt, inArray, ne, sql } from "drizzle-orm";
+import { markReplies } from "./answers.js";
 import type { Classification } from "./classify.js";
 
 const { tickets, incidents } = schema;
@@ -64,6 +65,8 @@ export async function upsertTicket(
       })
       .where(eq(tickets.id, existing.id));
     await emit("ticket.changed", existing.id, tx);
+    // Someone may have replied to this message before it joined the ticket (analysis runs after ingest).
+    await markReplies(tx, { ticketId: existing.id });
     return { ticketId: existing.id, created: false };
   }
 
@@ -80,6 +83,8 @@ export async function upsertTicket(
     })
     .returning({ id: tickets.id });
   await emit("ticket.changed", row!.id, tx);
+  // A reply that landed before the ticket existed (analysis runs after ingest) still counts.
+  await markReplies(tx, { ticketId: row!.id });
   await detectIncident(tx, suggestion.category);
   return { ticketId: row!.id, created: true };
 }

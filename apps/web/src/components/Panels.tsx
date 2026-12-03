@@ -14,7 +14,7 @@ const rank = (t: TicketDTO) => Math.min(PRIORITY_ORDER[t.priority] ?? 9, t.scamT
 const ANSWER_STATE: Record<string, { label: string; className: string; title: string }> = {
   unanswered: { label: "no reply", className: "text-ink-500", title: "Nobody has answered yet" },
   answered: { label: "✅ answered", className: "text-emerald-400", title: "A community answer was checked and looks correct" },
-  replied: { label: "💬 answered in thread", className: "text-emerald-300", title: "Someone other than the asker replied in the ticket's Discord thread (thread replies aren't checked)" },
+  replied: { label: "💬 replied", className: "text-emerald-300", title: "Someone other than the asker replied on Discord: a reply to their message, or in the ticket's thread (not checked)" },
   unverified: { label: "❔ answered, unverified", className: "text-sky-300", title: "Answered, but the answer is incomplete or couldn't be verified" },
   wrong_answer: { label: "⚠️ possibly wrong answer", className: "text-amber-300 font-semibold", title: "A community answer looks incorrect; support should step in" },
 };
