@@ -106,6 +106,19 @@ The project is defined as code in [`.railway/railway.ts`](.railway/railway.ts) (
 
 [`CLAUDE.md`](CLAUDE.md) holds the hard rules (never run the bot on production tokens, `main` is production, keep the LLM budget guard) and the definition of done: code, a checklist item, an e2e spec, docs with a "when to change" trigger, env vars kept in sync. Four agents in [`.claude/agents/`](.claude/agents) work to it: **test-runner** runs the suites (never edits), **reviewer** checks a diff against the rules, **feature-builder** builds a feature end to end on a branch, and **live-qa** checks production against the live checklist items (observes only). **`/feature <what>`** chains them: build, then test and review in parallel, with up to two fix rounds. A hook blocks starting the bot locally and pushing to `main`. See [`.claude/README.md`](.claude/README.md).
 
+## Alternatives considered
+
+The first plan was WebSocket + Redis. Two swaps came out of planning, and each has a written trigger for switching back ([decisions](https://web-production-53dfcafc.up.railway.app/docs/decisions)):
+
+| Considered | Chosen | Why | Switch back when |
+|---|---|---|---|
+| **WebSocket** between api and browser | **SSE** + REST for actions | Traffic is almost all server → browser; the browser reconnects and resumes from the last event it saw (`?since=`), and the api replays the gap from the outbox | The browser needs to send frequent messages (presence, typing, co-editing) |
+| **Redis pub/sub** (or a broker) to fan events out | **Postgres outbox + `LISTEN/NOTIFY`** | The event is written in the same transaction as the message, so nothing is lost between "saved" and "published", and the outbox doubles as the replay log; one less service to run | Sustained hundreds of events/sec, or dozens of listening processes: keep the outbox, add a relay into Redis/NATS |
+| **Polling** a REST endpoint from the browser | Push over SSE | Messages should appear as they're posted, without a poll interval or wasted requests | Never for the feed (the drawer's private Thread section does poll, because SSE can't carry a sign-in token) |
+| **Discord webhooks / interactions only** | A gateway bot | Only the gateway delivers every message, edit and delete as it happens | n/a: the gateway is required to read a channel |
+| **A job queue** (BullMQ, pg-boss) for analysis | `FOR UPDATE SKIP LOCKED` on the messages table | One table, no extra service, safe with several workers | Delayed jobs, priorities or more job types: pg-boss (still Postgres) |
+| **An LLM on every message** | Regex pre-filter first, then Claude Haiku, under a daily budget | Floods and copy-paste spam are caught for free; a hard spend cap | LLM spend becomes a real line item: prompt caching, then a trained first pass |
+
 ## Known problems
 
 - **One gateway session.** If the bot is down, the restart backfills only the last 50 messages per channel.
