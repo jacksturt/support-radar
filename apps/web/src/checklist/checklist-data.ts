@@ -465,6 +465,19 @@ export const CHECKLIST: ChecklistSection[] = [
         ],
       },
       {
+        id: "SR-094",
+        label: "A 🚨 SCAM ticket's alert has a Moderate box under the scam message: timeout or ban the poster, no Helper option",
+        phase: "dashboard",
+        e2e: "partial",
+        e2eNote: "e2e/moderate.spec.ts checks the box shows in the 🚨 ticket's drawer, has no Helper option, is off when signed out, and queues a timeout with its length, message and target; the Discord side is SR-078.",
+        steps: [
+          'Without unlocking Admin, open the ticket marked "🚨 SCAM" (in the demo, "Connecting app to Postgres"). Under the scam message in the red banner, confirm a "Moderate" box with only ⏱ Timeout and ⛔ Ban (no ⭐ Helper), both greyed out, and "Unlock with the admin token to moderate."',
+          UNLOCK,
+          'Open the ticket again. In the box under the scam message, pick ⛔ Ban, click "Ban <poster>" and confirm it changes to "Confirm: ban <poster>?" (don\'t click it). Pick ⛔ Ban again to deselect it.',
+          'Pick ⏱ Timeout, leave the length at 10m, type a message in "Message to <poster> (optional)" and click "Time out for 10m". Confirm the button shows "Timing out…" (without the bot it stays there). Once the bot does it, the button goes back to "Send" and a "⏱ Timed out · N left" chip appears at the top right of the box.',
+        ],
+      },
+      {
         id: "SR-033",
         label: "With the bot running, Open ticket thread really opens a Discord thread",
         phase: "live",
